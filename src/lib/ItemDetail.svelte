@@ -1,9 +1,11 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { updateItem, ValidationError } from './db';
-  import { STATUS_LABELS, TYPE_ICONS, TYPE_LABELS, validateItem, type FieldError, type Item } from './model';
+  import { STATUS_LABELS, TYPE_LABELS, validateItem, type FieldError, type Item } from './model';
   import { draftFromItem, draftToInput, type Draft } from './draft';
   import ItemFields from './ItemFields.svelte';
+  import Cover from './Cover.svelte';
+  import { setCover } from './db';
 
   interface Props {
     item: Item;
@@ -26,6 +28,7 @@
   let root: HTMLElement;
   let form = $state<Draft>(draftFromItem(untrack(() => item)));
   let errors = $state<FieldError[]>([]);
+  let cover = $state<Blob | null>(untrack(() => item.cover ?? null));
   let saving = $state(false);
 
   const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'long', timeZone: 'UTC' });
@@ -38,6 +41,7 @@
   $effect(() => {
     if (!editing) return;
     form = draftFromItem(item);
+    cover = untrack(() => item.cover ?? null);
     errors = [];
     void tick().then(() => root.querySelector<HTMLElement>('[data-field="title"]')?.focus());
   });
@@ -54,7 +58,13 @@
     }
     saving = true;
     try {
-      const saved = await updateItem(item.id, draftToInput(form));
+      let saved = await updateItem(item.id, draftToInput(form));
+      if (cover !== (item.cover ?? null)) {
+        await setCover(item.id, cover);
+        saved = { ...saved };
+        if (cover) saved.cover = cover;
+        else delete saved.cover;
+      }
       errors = [];
       onsaved(saved);
       ondone();
@@ -87,11 +97,11 @@
           <button type="submit" class="primary" disabled={saving}>Save</button>
         </div>
       </div>
-      <ItemFields bind:form {errors} idPrefix="edit" collapsible={false} />
+      <ItemFields bind:form bind:cover {errors} idPrefix="edit" collapsible={false} />
     </form>
   {:else}
     <div class="hero" style:--c={`var(--type-${item.type})`}>
-      <span class="icon" aria-hidden="true">{TYPE_ICONS[item.type]}</span>
+      <span class="icon"><Cover cover={item.cover} type={item.type} alt={`Cover of ${item.title}`} /></span>
       <div>
         <p class="kind">{TYPE_LABELS[item.type]}{#if item.status !== 'finished'}{' · '}{STATUS_LABELS[item.status]}{/if}</p>
         <h2 class="title" tabindex="-1">{item.title}</h2>
@@ -197,6 +207,7 @@
     background: var(--surface-2);
     border-left: 6px solid var(--c);
     font-size: 2rem;
+    overflow: hidden;
   }
 
   .hero > div {

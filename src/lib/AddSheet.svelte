@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { addItem, ValidationError } from './db';
+  import { addItem, setCover, ValidationError } from './db';
   import { today, validateItem, type FieldError, type Item } from './model';
   import { clearDraft, draftToInput, hasContent, loadDraft, saveDraft, type Draft } from './draft';
   import ItemFields from './ItemFields.svelte';
@@ -21,6 +21,7 @@
   let restored = $state(false);
   let saving = $state(false);
   let detailsOpen = $state(false);
+  let cover = $state<Blob | null>(null);
 
   // Save the draft as it changes, so an accidental close loses nothing.
   $effect(() => {
@@ -37,6 +38,7 @@
     form = restored && draft ? { ...blank(), ...draft, type: draft.type || 'book', status: draft.status || 'finished', dateFinished: draft.dateFinished || today() } : blank();
     detailsOpen = restored && !!(form.creator || form.note || form.tags || form.rating || form.status !== 'finished');
     errors = [];
+    cover = null;
     dialog.showModal();
     await tick();
     focusField('title');
@@ -76,6 +78,10 @@
     saving = true;
     try {
       const item = await addItem(draftToInput(form));
+      if (cover) {
+        // A cover that fails to store never blocks saving the item.
+        await setCover(item.id, cover).then(() => (item.cover = cover ?? undefined)).catch(() => {});
+      }
       clearDraft();
       errors = [];
       close();
@@ -122,7 +128,7 @@
       </p>
     {/if}
 
-    <ItemFields bind:form bind:detailsOpen {errors} idPrefix="add" />
+    <ItemFields bind:form bind:detailsOpen bind:cover {errors} idPrefix="add" />
   </form>
 </dialog>
 

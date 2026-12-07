@@ -118,4 +118,18 @@ export async function importItems(items: Omit<Item, 'cover' | 'deletedAt'>[], da
   return checked.length;
 }
 
+export const MAX_COVER_BYTES = 2 * 1024 * 1024;
+
+/** Sets or removes an item's cover. Only real images up to 2 MB are kept. */
+export async function setCover(id: string, cover: Blob | null, database: ConsumedDB = db): Promise<void> {
+  if (cover && (!/^image\/(jpeg|png|webp)$/.test(cover.type) || cover.size === 0 || cover.size > MAX_COVER_BYTES)) {
+    throw new Error('Not an image we can store');
+  }
+  await database.items.where('id').equals(id).modify((item) => {
+    if (cover) item.cover = cover;
+    else delete item.cover;
+    item.updatedAt = Date.now();
+  });
+}
+
 export { SCHEMA_VERSION };

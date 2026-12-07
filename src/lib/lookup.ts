@@ -1,0 +1,251 @@
+/**
+ * Optional lookup of creator and cover. OFF by default.
+ *
+ * When on, and only when the user taps "Look up", the typed title (and
+ * nothing else) is sent to:
+ *   - Open Library (books): openlibrary.org, covers from covers.openlibrary.org
+ *   - Wikidata (films and series): www.wikidata.org
+ *
+ * Every response is untrusted: fields are checked and length-limited,
+ * images are only fetched over HTTPS from allowlisted hosts, must really be
+ * images, and are stored on the device so they work offline.
+ */
+import type { ItemType } from './model';
+
+const KEY = 'consumed:lookup';
+const TIMEOUT_MS = 8000;
+export const MAX_COVER_BYTES = 2 * 1024 * 1024;
+
+/** Hosts a cover may come from (Open Library redirects to archive.org). */
+const COVER_HOSTS = [/^covers\.openlibrary\.org$/, /^([a-z0-9-]+\.)*archive\.org$/];
+
+export function isLookupOn(): boolean {
+  try {
+    return localStorage.getItem(KEY) === 'on';
+  } catch {
+    return false;
+  }
+}
+
+export function setLookupOn(on: boolean): void {
+  try {
+    if (on) localStorage.setItem(KEY, 'on');
+    else localStorage.removeItem(KEY);
+  } catch {
+    /* stays off */
+  }
+}
+
+export const LOOKUP_TYPES: ItemType[] = ['book', 'movie', 'series'];
+export const lookupService = (type: ItemType) => (type === 'book' ? 'Open Library' : 'Wikidata');
+
+export interface LookupResult {
+  title: string;
+  creator?: string;
+  year?: number;
+  /** Remote cover URL; only ever fetched through fetchCover(). */
+  coverUrl?: string;
+}
+
+export class LookupError extends Error {}
+
+// --- Response checking -------------------------------------------------
+
+const text = (v: unknown, max = 200): string | undefined => {
+  if (typeof v !== 'string') return undefined;
+  const t = v.trim().replace(/\s+/g, ' ');
+  return t && t.length <= max ? t : undefined;
+};
+
+const year = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isInteger(v) && v >= 1000 && v <= 2100 ? v : undefined;
+
+/** Open Library search.json → results. Anything unexpected is dropped. */
+export function parseOpenLibrary(data: unknown): LookupResult[] {
+  if (typeof data !== 'object' || data === null) return [];
+  const docs = (data as { docs?: unknown }).docs;
+  if (!Array.isArray(docs)) return [];
+  const out: LookupResult[] = [];
+  for (const d of docs.slice(0, 8)) {
+    if (typeof d !== 'object' || d === null) continue;
+    const r = d as Record<string, unknown>;
+    const title = text(r.title);
+    if (!title) continue;
+    const result: LookupResult = { title };
+    const author = Array.isArray(r.author_name) ? text(r.author_name[0]) : undefined;
+    if (author) result.creator = author;
+    const y = year(r.first_publish_year);
+    if (y) result.year = y;
+    if (typeof r.cover_i === 'number' && Number.isInteger(r.cover_i) && r.cover_i > 0) {
+      result.coverUrl = `https://covers.openlibrary.org/b/id/${r.cover_i}-M.jpg?default=false`; // 404 instead of a blank image
+    }
+    out.push(result);
+  }
+  return out;
+}
+
+const QID = /^Q\d{1,12}$/;
+/** Wikidata "instance of" values we accept, by type. */
+const KINDS: Record<'movie' | 'series', string[]> = {
+  movie: ['Q11424', 'Q506240', 'Q24869', 'Q202866', 'Q93204'], // film, TV film, feature film, animated film, documentary film
+  series: ['Q5398426', 'Q1259759', 'Q63952888', 'Q581714'], // TV series, miniseries, anime TV series, animated series
+};
+
+type Claims = Record<string, unknown>;
+const claimValues = (claims: Claims, prop: string): unknown[] => {
+  const list = claims[prop];
+  if (!Array.isArray(list)) return [];
+  return list.map((c) => (c as { mainsnak?: { datavalue?: { value?: unknown } } })?.mainsnak?.datavalue?.value);
+};
+const claimIds = (claims: Claims, prop: string) =>
+  claimValues(claims, prop)
+    .map((v) => (typeof v === 'object' && v !== null ? (v as { id?: unknown }).id : undefined))
+    .filter((id): id is string => typeof id === 'string' && QID.test(id));
+const claimYear = (claims: Claims, prop: string) => {
+  for (const v of claimValues(claims, prop)) {
+    const t = typeof v === 'object' && v !== null ? (v as { time?: unknown }).time : undefined;
+    const m = typeof t === 'string' ? /^\+(\d{4})-/.exec(t) : null;
+    if (m) return year(Number(m[1]));
+  }
+  return undefined;
+};
+
+export interface WikidataEntity {
+  id: string;
+  label: string;
+  directorIds: string[];
+  year?: number;
+}
+
+/** wbgetentities → films or series of the right kind, in the given order. */
+export function parseWikidataEntities(data: unknown, type: 'movie' | 'series', order: string[]): WikidataEntity[] {
+  if (typeof data !== 'object' || data === null) return [];
+  const entities = (data as { entities?: unknown }).entities;
+  if (typeof entities !== 'object' || entities === null) return [];
+  const out: WikidataEntity[] = [];
+  for (const id of order) {
+    if (!QID.test(id) || !Object.hasOwn(entities, id)) continue;
+    const e = (entities as Record<string, unknown>)[id];
+    if (typeof e !== 'object' || e === null) continue;
+    const ent = e as { labels?: { en?: { value?: unknown } }; claims?: unknown };
+    const label = text(ent.labels?.en?.value);
+    const claims = (typeof ent.claims === 'object' && ent.claims !== null ? ent.claims : {}) as Claims;
+    if (!label || !claimIds(claims, 'P31').some((k) => KINDS[type].includes(k))) continue;
+    const y = type === 'movie' ? claimYear(claims, 'P577') : claimYear(claims, 'P580') ?? claimYear(claims, 'P577');
+    const directors = type === 'movie' ? claimIds(claims, 'P57') : claimIds(claims, 'P170');
+    out.push({ id, label, directorIds: directors.slice(0, 2), ...(y ? { year: y } : {}) });
+  }
+  return out;
+}
+
+/** wbsearchentities → candidate ids. */
+export function parseWikidataSearch(data: unknown): string[] {
+  const list = typeof data === 'object' && data !== null ? (data as { search?: unknown }).search : undefined;
+  if (!Array.isArray(list)) return [];
+  return list
+    .map((s) => (typeof s === 'object' && s !== null ? (s as { id?: unknown }).id : undefined))
+    .filter((id): id is string => typeof id === 'string' && QID.test(id))
+    .slice(0, 10);
+}
+
+/** wbgetentities (labels only) → id → name. */
+export function parseLabels(data: unknown): Map<string, string> {
+  const map = new Map<string, string>();
+  const entities = typeof data === 'object' && data !== null ? (data as { entities?: unknown }).entities : undefined;
+  if (typeof entities !== 'object' || entities === null) return map;
+  for (const [id, e] of Object.entries(entities)) {
+    const label = text((e as { labels?: { en?: { value?: unknown } } })?.labels?.en?.value);
+    if (QID.test(id) && label) map.set(id, label);
+  }
+  return map;
+}
+
+export function isAllowedCoverUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' && !url.username && !url.password && COVER_HOSTS.some((re) => re.test(url.hostname));
+  } catch {
+    return false;
+  }
+}
+
+// --- Network -----------------------------------------------------------
+
+type Fetch = typeof fetch;
+
+async function getJSON(url: string, f: Fetch): Promise<unknown> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  try {
+    const res = await f(url, {
+      signal: ctrl.signal,
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) throw new LookupError('bad status');
+    return await res.json();
+  } catch {
+    throw new LookupError("Lookup isn't available right now. You can still save.");
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function guard(title: string): string {
+  if (!isLookupOn()) throw new LookupError('Lookup is off.');
+  const q = title.trim();
+  if (!q) throw new LookupError('Type a title first.');
+  return q.slice(0, 200);
+}
+
+/** Sends only the title. */
+export async function lookup(type: ItemType, title: string, f: Fetch = fetch): Promise<LookupResult[]> {
+  const q = guard(title);
+  if (type === 'book') {
+    const url = `https://openlibrary.org/search.json?${new URLSearchParams({
+      title: q, fields: 'title,author_name,first_publish_year,cover_i', limit: '8',
+    })}`;
+    return parseOpenLibrary(await getJSON(url, f));
+  }
+  if (type !== 'movie' && type !== 'series') return [];
+
+  const api = 'https://www.wikidata.org/w/api.php?';
+  const ids = parseWikidataSearch(await getJSON(api + new URLSearchParams({
+    action: 'wbsearchentities', search: q, language: 'en', type: 'item', limit: '10', format: 'json', origin: '*',
+  }), f));
+  if (ids.length === 0) return [];
+  const entities = parseWikidataEntities(await getJSON(api + new URLSearchParams({
+    action: 'wbgetentities', ids: ids.join('|'), props: 'labels|claims', languages: 'en', format: 'json', origin: '*',
+  }), f), type, ids).slice(0, 6);
+  const people = [...new Set(entities.flatMap((e) => e.directorIds))];
+  const names = people.length
+    ? parseLabels(await getJSON(api + new URLSearchParams({
+        action: 'wbgetentities', ids: people.join('|'), props: 'labels', languages: 'en', format: 'json', origin: '*',
+      }), f))
+    : new Map<string, string>();
+  return entities.map((e) => {
+    const creator = e.directorIds.map((id) => names.get(id)).filter(Boolean).join(', ');
+    return { title: e.label, ...(creator ? { creator } : {}), ...(e.year ? { year: e.year } : {}) };
+  });
+}
+
+/** Downloads a cover so it can be stored on the device. */
+export async function fetchCover(url: string, f: Fetch = fetch): Promise<Blob> {
+  if (!isLookupOn()) throw new LookupError('Lookup is off.');
+  if (!isAllowedCoverUrl(url)) throw new LookupError('That cover is from a site we don’t load images from.');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  try {
+    const res = await f(url, { signal: ctrl.signal, credentials: 'omit', referrerPolicy: 'no-referrer' });
+    // Redirects must stay on allowlisted hosts too.
+    if (!res.ok || (res.url && !isAllowedCoverUrl(res.url))) throw new Error();
+    const blob = await res.blob();
+    if (!/^image\/(jpeg|png|webp)$/.test(blob.type) || blob.size === 0 || blob.size > MAX_COVER_BYTES) throw new Error();
+    return blob;
+  } catch {
+    throw new LookupError("Couldn't get the cover. You can still save.");
+  } finally {
+    clearTimeout(timer);
+  }
+}

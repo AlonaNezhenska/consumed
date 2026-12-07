@@ -11,6 +11,9 @@
     type FieldError,
   } from './model';
   import type { Draft } from './draft';
+  import { LOOKUP_TYPES, LookupError, fetchCover, lookup, lookupService, type LookupResult } from './lookup';
+  import { lookupSetting } from './lookupSetting.svelte';
+  import Cover from './Cover.svelte';
 
   /**
    * The item fields, shared by the add sheet and inline editing so both
@@ -25,8 +28,65 @@
     /** When false, the optional fields are always shown. */
     collapsible?: boolean;
     detailsOpen?: boolean;
+    /** Cover image: a Blob, or null for none. */
+    cover?: Blob | null;
   }
-  let { form = $bindable(), errors, idPrefix, collapsible = true, detailsOpen = $bindable(false) }: Props = $props();
+  let {
+    form = $bindable(), errors, idPrefix, collapsible = true,
+    detailsOpen = $bindable(false), cover = $bindable(null),
+  }: Props = $props();
+
+  // --- Optional lookup (off unless turned on in Settings) ---
+  let results = $state<LookupResult[] | null>(null);
+  let busy = $state(false);
+  let lookupMessage = $state('');
+  let filled = $state<{ title: string; creator: string; cover: Blob | null; from: string } | null>(null);
+  const canLookUp = $derived(lookupSetting.on && (LOOKUP_TYPES as string[]).includes(form.type));
+
+  async function runLookup() {
+    if (busy || !form.title.trim()) {
+      lookupMessage = form.title.trim() ? '' : 'Type a title first.';
+      return;
+    }
+    busy = true;
+    lookupMessage = '';
+    results = null;
+    try {
+      results = await lookup(form.type as never, form.title);
+      if (results.length === 0) lookupMessage = 'Nothing found. You can fill it in yourself.';
+    } catch (e) {
+      lookupMessage = e instanceof LookupError ? e.message : "Lookup isn't available right now. You can still save.";
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function pick(r: LookupResult) {
+    const before = { title: form.title, creator: form.creator, cover, from: lookupService(form.type as never) };
+    results = null;
+    form.title = r.title;
+    if (r.creator) form.creator = r.creator;
+    filled = before;
+    if (r.creator) detailsOpen = true;
+    if (r.coverUrl) {
+      busy = true;
+      try {
+        cover = await fetchCover(r.coverUrl);
+      } catch (e) {
+        lookupMessage = e instanceof LookupError ? e.message : "Couldn't get the cover. You can still save.";
+      } finally {
+        busy = false;
+      }
+    }
+  }
+
+  function undoFill() {
+    if (!filled) return;
+    form.title = filled.title;
+    form.creator = filled.creator;
+    cover = filled.cover;
+    filled = null;
+  }
 
   const id = (name: string) => `${idPrefix}-${name}`;
   const errorFor = (field: string) => errors.find((e) => e.field === field)?.message;
@@ -96,7 +156,40 @@
     placeholder="What did you finish?"
   />
   {#if errorFor('title')}<p class="error" id={id('e-title')}>{errorFor('title')}</p>{/if}
+
+  {#if canLookUp}
+    <div class="lookup">
+      <button type="button" class="link" onclick={runLookup} disabled={busy} aria-describedby={id('lookup-what')}>
+        {busy ? 'Looking up…' : `Look up on ${lookupService(form.type as never)}`}
+      </button>
+      <span class="hint" id={id('lookup-what')}>Sends only the title.</span>
+    </div>
+  {/if}
+  <p class="hint" role="status">{lookupMessage}</p>
+  {#if results && results.length > 0}
+    <ul class="results" aria-label="Lookup results">
+      {#each results as r, i (i)}
+        <li>
+          <button type="button" onclick={() => pick(r)}>
+            <span class="r-title">{r.title}</span>
+            <span class="r-meta">{[r.creator, r.year].filter(Boolean).join(' · ')}{r.coverUrl ? ' · has cover' : ''}</span>
+          </button>
+        </li>
+      {/each}
+      <li><button type="button" class="link" onclick={() => (results = null)}>None of these</button></li>
+    </ul>
+  {/if}
+  {#if filled}
+    <p class="hint">Filled from {filled.from}. Everything stays editable. <button type="button" class="link" onclick={undoFill}>Undo</button></p>
+  {/if}
 </div>
+
+{#if cover}
+  <div class="field cover-row">
+    <span class="cover-box"><Cover {cover} type={form.type as never} alt="Cover" /></span>
+    <button type="button" class="link" onclick={() => (cover = null)}>Remove cover</button>
+  </div>
+{/if}
 
 <fieldset class="field" data-field="type" tabindex="-1">
   <legend>Type</legend>
@@ -296,6 +389,69 @@
     margin-left: var(--space-1);
     color: var(--text-muted);
     font-size: var(--text-sm);
+  }
+
+  .lookup {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--space-2);
+    margin-top: var(--space-1);
+  }
+
+  .lookup .link {
+    padding-left: 0;
+  }
+
+  .results {
+    margin: var(--space-2) 0 0;
+    padding: var(--space-1);
+    list-style: none;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+  }
+
+  .results button:not(.link) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    width: 100%;
+    padding: var(--space-2) var(--space-3);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    text-align: left;
+  }
+
+  .results button:not(.link):hover {
+    background: var(--surface-2);
+  }
+
+  .r-title {
+    font-weight: 600;
+  }
+
+  .r-meta {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .cover-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .cover-box {
+    display: grid;
+    place-items: center;
+    width: 4rem;
+    height: 5.5rem;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    overflow: hidden;
+    font-size: 2rem;
   }
 
   .star.on {

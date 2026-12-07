@@ -2,6 +2,7 @@
   import { loadTheme, saveTheme, type ThemeChoice } from './theme';
   import type { Item } from './model';
   import DataSettings from './DataSettings.svelte';
+  import LookupSettings from './LookupSettings.svelte';
 
   interface Props {
     all: Item[];
@@ -40,12 +41,14 @@
 
 <DataSettings {all} {onimported} />
 
+<LookupSettings />
+
 <section aria-labelledby="s-privacy">
   <h2 id="s-privacy">Privacy</h2>
   <ul class="facts">
     <li><strong>Everything stays on this device.</strong> Your library lives in this browser's storage. There's no account and no server.</li>
     <li><strong>Nothing is sent anywhere.</strong> No analytics, no ads, no tracking, and no outside scripts or fonts.</li>
-    <li><strong>Cover and title lookup</strong> isn't available yet. When it comes, it will be off until you turn it on, and this page will list exactly what it sends and to whom.</li>
+    <li><strong>Except lookup, if you turn it on.</strong> Then the title you type is sent to Open Library or Wikidata when you tap “Look up”. The Lookup section above says exactly what is sent and where.</li>
     <li><strong>Backups are yours.</strong> Exported files are saved where you choose. Anyone with the file can read it, so keep it somewhere private.</li>
   </ul>
 </section>

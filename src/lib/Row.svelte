@@ -1,8 +1,9 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { STATUS_LABELS, TYPE_ICONS, TYPE_LABELS, type Item } from './model';
+  import { STATUS_LABELS, TYPE_LABELS, type Item } from './model';
   import { fold, highlight, snippet } from './library';
   import { routeHash } from './router.svelte';
+  import Cover from './Cover.svelte';
 
   interface Props {
     item: Item;
@@ -174,7 +175,7 @@
     role="presentation"
   >
     <a class="open" href={routeHash.item(item.id)} {onclick} data-item={item.id}>
-      <span class="icon" style:--c={`var(--type-${item.type})`} aria-hidden="true">{TYPE_ICONS[item.type]}</span>
+      <span class="icon" style:--c={`var(--type-${item.type})`} aria-hidden="true"><Cover cover={item.cover} type={item.type} /></span>
       <span class="text">
         <span class="title">{@render marked(item.title)}</span>
         <span class="meta">
@@ -288,6 +289,7 @@
     background: var(--surface-2);
     border-left: 4px solid var(--c);
     font-size: 1.25rem;
+    overflow: hidden;
   }
 
   .text {
