@@ -1,0 +1,279 @@
+<script lang="ts">
+  import { tick, untrack } from 'svelte';
+  import { updateItem, ValidationError } from './db';
+  import { STATUS_LABELS, TYPE_ICONS, TYPE_LABELS, validateItem, type FieldError, type Item } from './model';
+  import { draftFromItem, draftToInput, type Draft } from './draft';
+  import ItemFields from './ItemFields.svelte';
+
+  interface Props {
+    item: Item;
+    editing: boolean;
+    onedit: () => void;
+    /** Leave edit mode (Cancel, or after saving). */
+    ondone: () => void;
+    onsaved: (item: Item) => void;
+    ondelete: (item: Item) => void;
+  }
+  let { item, editing, onedit, ondone, onsaved, ondelete }: Props = $props();
+
+  let root: HTMLElement;
+  let form = $state<Draft>(draftFromItem(untrack(() => item)));
+  let errors = $state<FieldError[]>([]);
+  let saving = $state(false);
+
+  const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'long', timeZone: 'UTC' });
+  const longDate = (ymd: string) => {
+    const [y, m, d] = ymd.split('-').map(Number) as [number, number, number];
+    return dateFormat.format(new Date(Date.UTC(y, m - 1, d)));
+  };
+
+  // Entering edit mode starts from the saved values and focuses the title.
+  $effect(() => {
+    if (!editing) return;
+    form = draftFromItem(item);
+    errors = [];
+    void tick().then(() => root.querySelector<HTMLElement>('[data-field="title"]')?.focus());
+  });
+
+  async function save(e?: SubmitEvent) {
+    e?.preventDefault();
+    if (saving) return;
+    const check = validateItem(draftToInput(form));
+    if (!check.ok) {
+      errors = check.errors;
+      await tick();
+      root.querySelector<HTMLElement>(`[data-field="${errors[0]?.field}"]`)?.focus();
+      return;
+    }
+    saving = true;
+    try {
+      const saved = await updateItem(item.id, draftToInput(form));
+      errors = [];
+      onsaved(saved);
+      ondone();
+    } catch (err) {
+      errors = err instanceof ValidationError ? err.errors : [{ field: 'title', message: "Couldn't save. Try again." }];
+    } finally {
+      saving = false;
+    }
+  }
+
+  function onKeydown(e: KeyboardEvent) {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      void save();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      ondone();
+    }
+  }
+</script>
+
+<article class="detail" bind:this={root}>
+  {#if editing}
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+    <form onsubmit={save} onkeydown={onKeydown} novalidate aria-labelledby="edit-heading">
+      <div class="bar">
+        <h2 id="edit-heading">Edit</h2>
+        <div class="actions">
+          <button type="button" class="ghost" onclick={ondone}>Cancel</button>
+          <button type="submit" class="primary" disabled={saving}>Save</button>
+        </div>
+      </div>
+      <ItemFields bind:form {errors} idPrefix="edit" collapsible={false} />
+    </form>
+  {:else}
+    <div class="hero" style:--c={`var(--type-${item.type})`}>
+      <span class="icon" aria-hidden="true">{TYPE_ICONS[item.type]}</span>
+      <div>
+        <p class="kind">{TYPE_LABELS[item.type]}{#if item.status !== 'finished'}{' · '}{STATUS_LABELS[item.status]}{/if}</p>
+        <h2 class="title" tabindex="-1">{item.title}</h2>
+        {#if item.creator}<p class="creator">{item.creator}</p>{/if}
+      </div>
+    </div>
+
+    <dl class="facts">
+      <div>
+        <dt>{item.status === 'finished' ? 'Finished' : 'Date'}</dt>
+        <dd>{longDate(item.dateFinished)}</dd>
+      </div>
+      {#if item.rating}
+        <div>
+          <dt>Rating</dt>
+          <dd><span class="stars" aria-hidden="true">{'★'.repeat(item.rating)}<span class="off">{'★'.repeat(5 - item.rating)}</span></span><span class="visually-hidden">{item.rating} of 5 stars</span></dd>
+        </div>
+      {/if}
+      {#if item.tags.length}
+        <div>
+          <dt>Tags</dt>
+          <dd class="tags">{#each item.tags as t (t)}<span class="tag">{t}</span>{/each}</dd>
+        </div>
+      {/if}
+    </dl>
+
+    {#if item.note}
+      <section class="note" aria-label="Note">
+        <p>{item.note}</p>
+      </section>
+    {/if}
+
+    <div class="buttons">
+      <button type="button" class="primary" onclick={onedit}>Edit</button>
+      <button type="button" class="danger" onclick={() => ondelete(item)}>Delete</button>
+    </div>
+  {/if}
+</article>
+
+<style>
+  button {
+    min-height: var(--target);
+    padding: 0 var(--space-5);
+    border-radius: var(--radius-pill);
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .primary {
+    border: 0;
+    background: var(--accent);
+    color: var(--accent-text);
+  }
+
+  .primary:disabled {
+    opacity: 0.6;
+  }
+
+  .ghost {
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+  }
+
+  .danger {
+    border: 1px solid var(--danger);
+    background: transparent;
+    color: var(--danger);
+  }
+
+  .bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: var(--space-4);
+  }
+
+  .bar h2 {
+    font-size: var(--text-lg);
+  }
+
+  .actions {
+    display: flex;
+    gap: var(--space-2);
+  }
+
+  .hero {
+    display: flex;
+    gap: var(--space-4);
+    align-items: flex-start;
+    margin-bottom: var(--space-5);
+  }
+
+  .icon {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 4rem;
+    height: 5.5rem;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    border-left: 6px solid var(--c);
+    font-size: 2rem;
+  }
+
+  .kind {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .title {
+    margin: var(--space-1) 0;
+    font-family: var(--font-display);
+    font-size: var(--text-2xl);
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+
+  .title:focus {
+    outline: none;
+  }
+
+  .creator {
+    margin: 0;
+    color: var(--text-muted);
+  }
+
+  .facts {
+    margin: 0 0 var(--space-5);
+  }
+
+  .facts div {
+    display: grid;
+    grid-template-columns: 6rem 1fr;
+    gap: var(--space-3);
+    padding: var(--space-2) 0;
+    border-top: 1px solid var(--border);
+  }
+
+  dt {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  dd {
+    margin: 0;
+  }
+
+  .stars {
+    color: var(--type-album);
+    letter-spacing: 0.05em;
+  }
+
+  .stars .off {
+    color: var(--border);
+  }
+
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+
+  .tag {
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    font-size: var(--text-sm);
+  }
+
+  .note {
+    margin-bottom: var(--space-5);
+    padding: var(--space-4);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+  }
+
+  .note p {
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .buttons {
+    display: flex;
+    gap: var(--space-3);
+  }
+</style>

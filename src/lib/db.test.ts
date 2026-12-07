@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { ConsumedDB, ValidationError, addItem, listItems, restore, softDelete, updateItem } from './db';
+import { ConsumedDB, ValidationError, addItem, listDeleted, listItems, purgeExpired, purgeItem, restore, softDelete, updateItem } from './db';
 
 let n = 0;
 const fresh = () => new ConsumedDB(`test-${n++}`);
@@ -39,5 +39,27 @@ describe('storage layer', () => {
     expect(updated.id).toBe(item.id);
     expect(updated.createdAt).toBe(item.createdAt);
     expect((await d.items.get(item.id))?.title).toBe('Dune Messiah');
+  });
+
+  it('lists deleted items and only purges deleted ones', async () => {
+    const d = fresh(); open.push(d);
+    const a = await addItem({ type: 'book', title: 'Keep' }, d);
+    const b = await addItem({ type: 'book', title: 'Gone' }, d);
+    await expect(purgeItem(a.id, d)).rejects.toThrow();
+    await softDelete(b.id, d);
+    expect((await listDeleted(d)).map((i) => i.title)).toEqual(['Gone']);
+    await purgeItem(b.id, d);
+    expect(await d.items.count()).toBe(1);
+  });
+
+  it('purges items deleted more than 30 days ago', async () => {
+    const d = fresh(); open.push(d);
+    const old = await addItem({ type: 'book', title: 'Old' }, d);
+    const recent = await addItem({ type: 'book', title: 'Recent' }, d);
+    const now = Date.now();
+    await d.items.update(old.id, { deletedAt: now - 31 * 86_400_000 });
+    await d.items.update(recent.id, { deletedAt: now - 2 * 86_400_000 });
+    expect(await purgeExpired(now, d)).toBe(1);
+    expect((await listDeleted(d)).map((i) => i.title)).toEqual(['Recent']);
   });
 });

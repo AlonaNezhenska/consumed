@@ -1,4 +1,5 @@
 import { Dexie, type EntityTable } from 'dexie';
+import { isExpired } from './library';
 import { SCHEMA_VERSION, validateItem, type Item, type ItemInput, type FieldError } from './model';
 
 /**
@@ -71,6 +72,36 @@ export async function restore(id: string, database: ConsumedDB = db): Promise<vo
 export async function listItems(database: ConsumedDB = db): Promise<Item[]> {
   const all = await database.items.orderBy('dateFinished').reverse().toArray();
   return all.filter((item) => item.deletedAt === undefined);
+}
+
+export async function getItem(id: string, database: ConsumedDB = db): Promise<Item | undefined> {
+  return database.items.get(id);
+}
+
+/** Items in Recently deleted, most recently deleted first. */
+export async function listDeleted(database: ConsumedDB = db): Promise<Item[]> {
+  const all = await database.items.toArray();
+  return all
+    .filter((item) => item.deletedAt !== undefined)
+    .sort((a, b) => (b.deletedAt ?? 0) - (a.deletedAt ?? 0));
+}
+
+/**
+ * Removes an item for good. Only allowed for items already in Recently
+ * deleted, so a single tap can never destroy an active item.
+ */
+export async function purgeItem(id: string, database: ConsumedDB = db): Promise<void> {
+  const item = await database.items.get(id);
+  if (!item || item.deletedAt === undefined) throw new Error('Only deleted items can be removed for good');
+  await database.items.delete(id);
+}
+
+/** Removes items that have been in Recently deleted for 30 days. Returns how many. */
+export async function purgeExpired(now = Date.now(), database: ConsumedDB = db): Promise<number> {
+  const deleted = await listDeleted(database);
+  const expired = deleted.filter((i) => i.deletedAt !== undefined && isExpired(i.deletedAt, now)).map((i) => i.id);
+  await database.items.bulkDelete(expired);
+  return expired.length;
 }
 
 export { SCHEMA_VERSION };

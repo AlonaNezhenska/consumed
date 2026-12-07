@@ -37,6 +37,12 @@ export const TYPE_LABELS: Record<ItemType, string> = {
   other: 'Other',
 };
 
+/** Decorative only; always shown next to the text label. */
+export const TYPE_ICONS: Record<ItemType, string> = {
+  book: '📖', movie: '🎬', series: '📺', podcast: '🎧', article: '📰',
+  game: '🎮', album: '💿', course: '🎓', other: '✨',
+};
+
 export const STATUS_LABELS: Record<ItemStatus, string> = {
   finished: 'Finished',
   in_progress: 'In progress',

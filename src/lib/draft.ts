@@ -4,6 +4,8 @@
  * windows, blocked site data), so every access is wrapped and failure is silent.
  */
 
+import { parseTags, type Item, type ItemInput } from './model';
+
 const KEY = 'consumed:add-draft';
 
 export interface Draft {
@@ -60,4 +62,32 @@ export function clearDraft(): void {
 /** A draft is worth restoring only if something was actually typed. */
 export function hasContent(d: Draft): boolean {
   return [d.title, d.creator, d.note, d.tags].some((v) => v.trim() !== '') || d.rating !== null;
+}
+
+/** Form state -> what validation and storage expect. Shared by add and edit. */
+export function draftToInput(d: Draft): ItemInput {
+  return {
+    type: d.type,
+    title: d.title,
+    creator: d.creator,
+    status: d.status,
+    dateFinished: d.dateFinished,
+    rating: d.rating ?? undefined,
+    note: d.note,
+    tags: parseTags(d.tags),
+  };
+}
+
+/** A saved item -> form state, for editing. */
+export function draftFromItem(item: Item): Draft {
+  return {
+    type: item.type,
+    title: item.title,
+    creator: item.creator ?? '',
+    status: item.status,
+    dateFinished: item.dateFinished,
+    rating: item.rating ?? null,
+    note: item.note ?? '',
+    tags: item.tags.join(', '),
+  };
 }
