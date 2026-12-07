@@ -1,0 +1,44 @@
+# Data model
+
+Code: [src/lib/model.ts](../src/lib/model.ts) (types and validation) and [src/lib/db.ts](../src/lib/db.ts) (storage).
+
+## Item
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string (UUID) | yes | Generated with `crypto.randomUUID()` |
+| `type` | enum | yes | `book`, `movie`, `series`, `podcast`, `article`, `game`, `album`, `course`, `other` |
+| `title` | string | yes | Trimmed, 1–200 characters |
+| `creator` | string | no | Author, director, host. Up to 200 characters |
+| `status` | enum | yes | `finished` (default), `in_progress`, `abandoned`, `want` |
+| `dateFinished` | `YYYY-MM-DD` | yes | Defaults to today. A plain calendar date, so no time-zone shifts. Future dates are allowed with a warning |
+| `rating` | integer 1–5 | no | |
+| `note` | string | no | Up to 5000 characters |
+| `tags` | string[] | yes (may be empty) | Trimmed, each up to 40 characters, at most 20, duplicates removed ignoring case |
+| `cover` | Blob | no | Stored locally. Never a remote URL |
+| `createdAt` | number (ms) | yes | Set once |
+| `updatedAt` | number (ms) | yes | Set on every change |
+| `deletedAt` | number (ms) | no | Present while the item is in Recently deleted |
+
+## Validation rules
+
+- **Allowlist, not cleanup.** Values outside the expected shape are rejected, never silently fixed.
+- **Validated twice.** The form validates for quick feedback, and the storage layer (`addItem`, `updateItem`) validates again, so nothing invalid can be saved from any path (form, import, share target).
+- **Fixed error messages.** Errors are plain sentences like "Add a title." They never include what the user typed.
+- **Rendering.** Stored text is raw. It is only ever displayed as text (Svelte `{value}`, `textContent`), never as HTML.
+
+## Schema versions and migrations
+
+`SCHEMA_VERSION` in `model.ts` matches the latest Dexie version in `db.ts`.
+
+To change the schema:
+
+1. Add a new `this.version(n).stores({...}).upgrade(tx => ...)` in `db.ts`. Never edit an existing version.
+2. Bump `SCHEMA_VERSION`.
+3. Add a test that opens a database at the old version, migrates it, and checks the data.
+
+Exports (M4) include `schemaVersion`, so imports from older versions can be migrated too.
+
+## Indexes
+
+`id` (primary key), `type`, `status`, `dateFinished`, `updatedAt`, `deletedAt`, and `*tags` (multi-entry, so filtering by tag is fast). Free text and blobs are not indexed.
