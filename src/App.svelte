@@ -1,14 +1,47 @@
 <script lang="ts">
-  import { listItems } from './lib/db';
-  import type { Item } from './lib/model';
+  import { db, listItems } from './lib/db';
+  import { TYPE_LABELS, type Item } from './lib/model';
+  import AddSheet from './lib/AddSheet.svelte';
+  import Toast from './lib/Toast.svelte';
+  import { showToast } from './lib/toasts.svelte';
 
   let items = $state<Item[] | null>(null);
   let failed = $state(false);
+  let sheet: AddSheet;
 
-  listItems()
-    .then((list) => (items = list))
-    .catch(() => (failed = true));
+  async function refresh() {
+    try {
+      items = await listItems();
+    } catch {
+      failed = true;
+    }
+  }
+  refresh();
+
+  function onsaved(item: Item) {
+    refresh();
+    showToast(`Added “${item.title}”`, {
+      label: 'Undo',
+      run: async () => {
+        await db.items.delete(item.id);
+        await refresh();
+        showToast(`Removed “${item.title}”`);
+      },
+    });
+  }
+
+  // "N" opens the add sheet, unless the user is typing somewhere.
+  function onKeydown(e: KeyboardEvent) {
+    if (e.key !== 'n' && e.key !== 'N') return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const el = e.target as HTMLElement | null;
+    if (el?.closest('input, textarea, select, [contenteditable="true"], dialog[open]')) return;
+    e.preventDefault();
+    sheet.open();
+  }
 </script>
+
+<svelte:window onkeydown={onKeydown} />
 
 <header class="top">
   <h1>consumed</h1>
@@ -31,14 +64,31 @@
       <p class="muted">Everything you log stays on this device.</p>
     </section>
   {:else}
-    <p class="message">{items.length} items</p>
+    <h2 class="visually-hidden">Your library</h2>
+    <ul class="list">
+      {#each items as item (item.id)}
+        <li class="row">
+          <span class="type" style:--c={`var(--type-${item.type})`}>{TYPE_LABELS[item.type]}</span>
+          <span class="title">{item.title}</span>
+          {#if item.creator}<span class="creator">{item.creator}</span>{/if}
+        </li>
+      {/each}
+    </ul>
   {/if}
 </main>
+
+<button type="button" class="fab" onclick={() => sheet.open()} aria-keyshortcuts="N">
+  <span aria-hidden="true">＋</span> Add
+</button>
+
+<AddSheet bind:this={sheet} {onsaved} />
+<Toast />
 
 <style>
   .top {
     position: sticky;
     top: 0;
+    z-index: 10;
     padding: calc(var(--space-4) + env(safe-area-inset-top)) var(--space-4) var(--space-3);
     background: var(--bg);
     border-bottom: 1px solid var(--border);
@@ -52,7 +102,7 @@
   .content {
     max-width: 40rem;
     margin: 0 auto;
-    padding: var(--space-5) var(--space-4) var(--space-7);
+    padding: var(--space-5) var(--space-4) calc(var(--space-7) * 2.5);
   }
 
   .message {
@@ -97,4 +147,66 @@
   .shelf span:nth-child(1) { height: 3.2rem; }
   .shelf span:nth-child(2) { height: 2.6rem; background: var(--type-album); }
   .shelf span:nth-child(3) { height: 3.6rem; background: var(--type-podcast); transform: rotate(8deg); transform-origin: bottom left; }
+
+  .list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: var(--space-3);
+    align-items: baseline;
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .type {
+    grid-row: span 2;
+    padding: 0 var(--space-2);
+    border-left: 4px solid var(--c);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  .title {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .creator {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .fab {
+    position: fixed;
+    left: 50%;
+    bottom: calc(var(--space-5) + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    z-index: 20;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: calc(var(--target) + 0.5rem);
+    padding: 0 var(--space-6);
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: var(--accent-text);
+    font-size: var(--text-md);
+    font-weight: 700;
+    box-shadow: var(--shadow);
+    cursor: pointer;
+  }
+
+  .fab span {
+    font-size: 1.25rem;
+    line-height: 1;
+  }
 </style>

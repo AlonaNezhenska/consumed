@@ -1,0 +1,76 @@
+<script lang="ts">
+  import { dismissToast, toastState } from './toasts.svelte';
+
+  async function act() {
+    const action = toastState.current?.action;
+    dismissToast();
+    await action?.run();
+  }
+</script>
+
+<!-- Always in the page so screen readers announce changes to it. -->
+<div class="region" role="status" aria-live="polite">
+  {#if toastState.current}
+    {#key toastState.current.id}
+      <div class="toast">
+        <span class="msg">{toastState.current.message}</span>
+        {#if toastState.current.action}
+          <button type="button" class="action" onclick={act}>{toastState.current.action.label}</button>
+        {/if}
+      </div>
+    {/key}
+  {/if}
+</div>
+
+<style>
+  .region {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--space-7) + var(--target) + env(safe-area-inset-bottom));
+    display: flex;
+    justify-content: center;
+    padding: 0 var(--space-4);
+    pointer-events: none;
+    z-index: 30;
+  }
+
+  .toast {
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    max-width: 30rem;
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+    border-radius: var(--radius-md);
+    background: var(--text);
+    color: var(--bg);
+    box-shadow: var(--shadow);
+    animation: rise var(--duration) var(--ease);
+  }
+
+  .msg {
+    overflow-wrap: anywhere;
+  }
+
+  .action {
+    min-height: var(--target);
+    padding: 0 var(--space-4);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--bg);
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+
+  .action:focus-visible {
+    outline-color: var(--bg);
+  }
+
+  @keyframes rise {
+    from { transform: translateY(0.5rem); opacity: 0; }
+  }
+</style>
