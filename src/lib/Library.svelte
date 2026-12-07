@@ -7,12 +7,13 @@
     items: Item[];
     filters: Filters;
     deletedCount: number;
+    celebrate?: string | null;
     onopen: (item: Item) => void;
     onedit: (item: Item) => void;
     ondelete: (item: Item) => void;
     onshowdeleted: () => void;
   }
-  let { items, filters = $bindable(), deletedCount, onopen, onedit, ondelete, onshowdeleted }: Props = $props();
+  let { items, filters = $bindable(), deletedCount, celebrate = null, onopen, onedit, ondelete, onshowdeleted }: Props = $props();
 
   let search = $state<HTMLInputElement>();
 
@@ -127,7 +128,7 @@
           <h2 id={`m-${group.key}`}>{group.label} <span class="count">{group.items.length}</span></h2>
           <ul class="list">
             {#each group.items as item (item.id)}
-              <Row {item} query={filters.query} {onopen} {onedit} {ondelete} />
+              <Row {item} query={filters.query} celebrate={celebrate === item.id} {onopen} {onedit} {ondelete} />
             {/each}
           </ul>
         </section>

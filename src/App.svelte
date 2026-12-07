@@ -9,6 +9,9 @@
   import ItemDetail from './lib/ItemDetail.svelte';
   import RecentlyDeleted from './lib/RecentlyDeleted.svelte';
   import Settings from './lib/Settings.svelte';
+  import YearView from './lib/YearView.svelte';
+  import { onThisDay } from './lib/insights';
+  import { today } from './lib/model';
   import Toast from './lib/Toast.svelte';
   import { showToast } from './lib/toasts.svelte';
   import { loadBackupPrefs, saveBackupPrefs, shouldRemind, snoozeMonth } from './lib/backup';
@@ -22,6 +25,7 @@
   let headerHeight = $state(0);
   /** The item last opened from the list, so focus can return to its row. */
   let lastOpened: string | null = null;
+  const memories = $derived(items ? onThisDay(items, today()) : []);
 
   // Checked when the library loads; dismissing it hides it until next month.
   let remindDismissed = $state(false);
@@ -82,14 +86,14 @@
         row?.focus({ preventScroll: true });
       } else if (route.name === 'item' && !route.edit) {
         document.querySelector<HTMLElement>('.detail .title')?.focus({ preventScroll: true });
-      } else if (route.name === 'deleted' || route.name === 'settings') {
+      } else if (route.name === 'deleted' || route.name === 'settings' || route.name === 'year') {
         document.getElementById('page-heading')?.focus({ preventScroll: true });
       }
     });
   });
 
   const title = $derived(
-    router.route.name === 'deleted' ? 'Recently deleted' : router.route.name === 'settings' ? 'Settings' : router.route.name === 'item' ? (router.route.edit ? 'Edit' : 'Details') : 'consumed',
+    router.route.name === 'deleted' ? 'Recently deleted' : router.route.name === 'settings' ? 'Settings' : router.route.name === 'year' ? 'Your year' : router.route.name === 'item' ? (router.route.edit ? 'Edit' : 'Details') : 'consumed',
   );
 
   function open(item: Item) {
@@ -136,8 +140,18 @@
     showToast(`Deleted “${item.title}” for good`);
   }
 
+  /** The item just marked finished, for a small one-off celebration in its row. */
+  let celebrate = $state<string | null>(null);
+  function cheer(id: string) {
+    celebrate = id;
+    setTimeout(() => {
+      if (celebrate === id) celebrate = null;
+    }, 1600);
+  }
+
   function onadded(item: Item) {
     void refresh();
+    if (item.status === 'finished') cheer(item.id);
     showToast(`Added “${item.title}”`, {
       label: 'Undo',
       run: async () => {
@@ -149,6 +163,7 @@
   }
 
   function onedited(item: Item) {
+    if (item.status === 'finished' && current?.status !== 'finished') cheer(item.id);
     void refresh();
     current = item;
     showToast('Saved');
@@ -176,6 +191,9 @@
   {/if}
   {#if router.route.name === 'list'}
     <h1>consumed</h1>
+    <a class="icon-btn year-btn" href={routeHash.year} onclick={(e) => { e.preventDefault(); navigate(routeHash.year); }}>
+      <span aria-hidden="true">▦</span><span class="visually-hidden">Your year</span>
+    </a>
     <a class="icon-btn" href={routeHash.settings} onclick={(e) => { e.preventDefault(); navigate(routeHash.settings); }}>
       <span aria-hidden="true">⚙</span><span class="visually-hidden">Settings</span>
     </a>
@@ -203,11 +221,22 @@
         </div>
       </aside>
     {/if}
+    {#if memories.length > 0}
+      {@const m = memories[0]!}
+      <aside class="memory" aria-label="On this day">
+        <span aria-hidden="true">🕰️</span>
+        <p>
+          {m.yearsAgo === 1 ? 'A year ago today' : `${m.yearsAgo} years ago today`} you finished
+          <a href={routeHash.item(m.item.id)} onclick={(e) => { e.preventDefault(); open(m.item); }}>{m.item.title}</a>{memories.length > 1 ? ` and ${memories.length - 1} more` : ''}.
+        </p>
+      </aside>
+    {/if}
     <h2 class="visually-hidden">Your library</h2>
     <Library
       {items}
       bind:filters
       deletedCount={deleted.length}
+      {celebrate}
       onopen={open}
       onedit={edit}
       ondelete={remove}
@@ -239,6 +268,8 @@
     {/if}
   {:else if router.route.name === 'deleted'}
     <RecentlyDeleted items={deleted} onrestore={undelete} onpurge={purge} />
+  {:else if router.route.name === 'year'}
+    <YearView {items} onopen={open} />
   {:else if router.route.name === 'settings'}
     <Settings all={[...items, ...deleted]} onimported={refresh} />
   {/if}
@@ -310,6 +341,31 @@
   .top.sub h1 {
     font-size: var(--text-md);
     text-align: center;
+  }
+
+  .year-btn {
+    margin-left: auto;
+    margin-right: 0;
+  }
+
+  .memory {
+    display: flex;
+    gap: var(--space-3);
+    align-items: flex-start;
+    margin-bottom: var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    border-left: 4px solid var(--accent);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+  }
+
+  .memory p {
+    margin: 0;
+  }
+
+  .memory a {
+    color: var(--accent);
+    font-weight: 700;
   }
 
   .icon-btn {

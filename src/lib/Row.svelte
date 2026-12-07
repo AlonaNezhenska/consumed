@@ -8,11 +8,13 @@
   interface Props {
     item: Item;
     query: string;
+    /** Plays a small one-off animation (only without reduce motion). */
+    celebrate?: boolean;
     onopen: (item: Item) => void;
     onedit: (item: Item) => void;
     ondelete: (item: Item) => void;
   }
-  let { item, query, onopen, onedit, ondelete }: Props = $props();
+  let { item, query, celebrate = false, onopen, onedit, ondelete }: Props = $props();
 
   const SWIPE = 80; // px past which a swipe acts
   const MAX = 120;
@@ -154,7 +156,7 @@
   {#each highlight(text, query) as seg, i (i)}{#if seg.match}<mark>{seg.text}</mark>{:else}{seg.text}{/if}{/each}
 {/snippet}
 
-<li class="row" class:menu-open={menuOpen}>
+<li class="row" class:menu-open={menuOpen} class:celebrate>
   {#if dx !== 0}
     <!-- Only exists mid-swipe, so it can't show through at the edges. -->
     <div class="behind" class:left={dx < 0} aria-hidden="true">
@@ -399,5 +401,43 @@
     .front {
       transition: none;
     }
+  }
+
+  /* A small "done!" moment. Never runs with reduce motion, and nothing is
+     lost if you miss it: no streaks, no badges. */
+  @media (prefers-reduced-motion: no-preference) {
+    .celebrate .front {
+      animation: glow 1.4s var(--ease);
+    }
+
+    .celebrate .icon {
+      animation: pop 0.6s var(--ease);
+    }
+
+    .celebrate .front::after {
+      content: '✨';
+      position: absolute;
+      left: 2.2rem;
+      top: 0.2rem;
+      pointer-events: none;
+      animation: sparkle 1.2s var(--ease) forwards;
+    }
+  }
+
+  @keyframes glow {
+    0% { background: color-mix(in srgb, var(--accent) 18%, var(--bg)); }
+    100% { background: var(--bg); }
+  }
+
+  @keyframes pop {
+    0% { transform: scale(0.6); }
+    60% { transform: scale(1.15); }
+    100% { transform: scale(1); }
+  }
+
+  @keyframes sparkle {
+    0% { opacity: 0; transform: translateY(0.5rem) scale(0.5); }
+    30% { opacity: 1; transform: translateY(-0.2rem) scale(1.1); }
+    100% { opacity: 0; transform: translateY(-1rem) scale(1); }
   }
 </style>
