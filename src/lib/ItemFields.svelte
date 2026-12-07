@@ -59,8 +59,10 @@
           <span class="visually-hidden">{n} of 5</span>
         </label>
       {/each}
+      <!-- Text as well as color, so the choice is clear without seeing the stars' color. -->
+      <span class="rating-text" aria-hidden="true">{form.rating ? `${form.rating} of 5` : 'Not rated'}</span>
       {#if form.rating !== null}
-        <button type="button" class="link" onclick={() => (form.rating = null)}>Clear</button>
+        <button type="button" class="link" onclick={() => (form.rating = null)}>Clear<span class="visually-hidden"> rating</span></button>
       {/if}
     </div>
   </fieldset>
@@ -144,8 +146,9 @@
   }
 
   .link {
-    min-height: auto;
-    padding: var(--space-1);
+    min-height: var(--target);
+    min-width: var(--target);
+    padding: 0 var(--space-2);
     border: 0;
     background: none;
     color: var(--accent);
@@ -287,6 +290,12 @@
     font-size: 1.5rem;
     color: var(--border);
     cursor: pointer;
+  }
+
+  .rating-text {
+    margin-left: var(--space-1);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
   }
 
   .star.on {

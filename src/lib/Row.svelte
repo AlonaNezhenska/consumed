@@ -182,7 +182,8 @@
           {#if item.creator}<span>{@render marked(item.creator)}</span>{/if}
           {#if item.status !== 'finished'}<span class="status">{STATUS_LABELS[item.status]}</span>{/if}
           {#if item.rating}
-            <span class="rating" aria-label={`${item.rating} of 5 stars`}>{'★'.repeat(item.rating)}<span class="off">{'★'.repeat(5 - item.rating)}</span></span>
+            <!-- aria-label is ignored on a plain span, so the words are real (hidden) text. -->
+            <span class="rating"><span aria-hidden="true">{'★'.repeat(item.rating)}<span class="off">{'★'.repeat(5 - item.rating)}</span></span><span class="visually-hidden">{item.rating} of 5 stars</span></span>
           {/if}
         </span>
         {#if noteHit}<span class="hit">{@render marked(noteHit)}</span>{/if}

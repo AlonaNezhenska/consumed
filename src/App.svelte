@@ -8,6 +8,7 @@
   import Library from './lib/Library.svelte';
   import ItemDetail from './lib/ItemDetail.svelte';
   import RecentlyDeleted from './lib/RecentlyDeleted.svelte';
+  import Settings from './lib/Settings.svelte';
   import Toast from './lib/Toast.svelte';
   import { showToast } from './lib/toasts.svelte';
 
@@ -61,14 +62,14 @@
         row?.focus({ preventScroll: true });
       } else if (route.name === 'item' && !route.edit) {
         document.querySelector<HTMLElement>('.detail .title')?.focus({ preventScroll: true });
-      } else if (route.name === 'deleted') {
+      } else if (route.name === 'deleted' || route.name === 'settings') {
         document.getElementById('page-heading')?.focus({ preventScroll: true });
       }
     });
   });
 
   const title = $derived(
-    router.route.name === 'deleted' ? 'Recently deleted' : router.route.name === 'item' ? (router.route.edit ? 'Edit' : 'Details') : 'consumed',
+    router.route.name === 'deleted' ? 'Recently deleted' : router.route.name === 'settings' ? 'Settings' : router.route.name === 'item' ? (router.route.edit ? 'Edit' : 'Details') : 'consumed',
   );
 
   function open(item: Item) {
@@ -82,9 +83,17 @@
   }
 
   async function remove(item: Item) {
+    // Remember the row's place, so keyboard focus can move to its neighbour.
+    const rows = () => [...document.querySelectorAll<HTMLElement>('a[data-item]')];
+    const index = rows().findIndex((a) => a.dataset.item === item.id);
     await softDelete(item.id);
     await refresh();
     if (router.route.name === 'item') goBack();
+    else if (index >= 0) {
+      await tick();
+      const left = rows();
+      (left[Math.min(index, left.length - 1)] ?? document.getElementById('q'))?.focus();
+    }
     showToast(`Deleted “${item.title}”`, {
       label: 'Undo',
       run: async () => {
@@ -104,7 +113,7 @@
   async function purge(item: Item) {
     await purgeItem(item.id);
     await refresh();
-    showToast(`“${item.title}” was deleted forever`);
+    showToast(`Deleted “${item.title}” for good`);
   }
 
   function onadded(item: Item) {
@@ -139,7 +148,7 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<header class="top" bind:clientHeight={headerHeight}>
+<header class="top" class:sub={router.route.name !== 'list'} bind:clientHeight={headerHeight}>
   {#if router.route.name !== 'list'}
     <button type="button" class="back" onclick={() => goBack()} aria-label="Back to library">
       <span aria-hidden="true">‹</span> Library
@@ -147,8 +156,12 @@
   {/if}
   {#if router.route.name === 'list'}
     <h1>consumed</h1>
+    <a class="icon-btn" href={routeHash.settings} onclick={(e) => { e.preventDefault(); navigate(routeHash.settings); }}>
+      <span aria-hidden="true">⚙</span><span class="visually-hidden">Settings</span>
+    </a>
   {:else}
     <h1 id="page-heading" tabindex="-1">{title}</h1>
+    <span aria-hidden="true"></span>
   {/if}
 </header>
 
@@ -176,7 +189,8 @@
       <p class="message">Opening…</p>
     {:else if current === null || current.id !== route.id}
       {#if current === null}
-        <p class="message">This item isn't here anymore.</p>
+        <p class="message">This one isn't in your library anymore.</p>
+        <button type="button" class="restore" onclick={() => goBack()}>Back to your library</button>
       {/if}
     {:else if current.deletedAt !== undefined}
       <p class="message">“{current.title}” is in Recently deleted.</p>
@@ -195,6 +209,8 @@
     {/if}
   {:else if router.route.name === 'deleted'}
     <RecentlyDeleted items={deleted} onrestore={undelete} onpurge={purge} />
+  {:else if router.route.name === 'settings'}
+    <Settings />
   {/if}
 </main>
 
@@ -214,6 +230,7 @@
     z-index: 10;
     display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: var(--space-2);
     min-height: calc(var(--target) + var(--space-4));
     padding: calc(var(--space-2) + env(safe-area-inset-top)) var(--space-4) var(--space-2);
@@ -222,6 +239,8 @@
   }
 
   h1 {
+    min-width: 0;
+    overflow-wrap: break-word; /* only splits a word that can't fit on any line */
     font-size: var(--text-xl);
     letter-spacing: -0.01em;
   }
@@ -231,6 +250,8 @@
   }
 
   .back {
+    justify-self: start;
+    white-space: nowrap;
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
@@ -249,11 +270,33 @@
     line-height: 1;
   }
 
-  .back + h1 {
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
+  /* Back | title | balance: the title stays centred and wraps instead of
+     overlapping when text is large. */
+  .top.sub {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+  }
+
+  .top.sub h1 {
     font-size: var(--text-md);
+    text-align: center;
+  }
+
+  .icon-btn {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: var(--target);
+    height: var(--target);
+    margin-right: calc(-1 * var(--space-2));
+    border-radius: var(--radius-pill);
+    color: var(--text-muted);
+    font-size: 1.4rem;
+    text-decoration: none;
+  }
+
+  .icon-btn:hover {
+    background: var(--surface-2);
   }
 
   .content {

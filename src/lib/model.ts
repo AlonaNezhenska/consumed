@@ -47,7 +47,7 @@ export const STATUS_LABELS: Record<ItemStatus, string> = {
   finished: 'Finished',
   in_progress: 'In progress',
   abandoned: 'Stopped',
-  want: 'Want to',
+  want: 'Want to try',
 };
 
 export const LIMITS = {

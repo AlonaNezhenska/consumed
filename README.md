@@ -33,8 +33,19 @@ npm run check    # type check
 npm run build    # production build in dist/ (adds a strict Content Security Policy)
 ```
 
+## Keyboard
+
+| Key | Does |
+|---|---|
+| N | Add something |
+| / | Search |
+| Ctrl/⌘ + Enter | Save the form |
+| Esc | Close the form or menu, cancel editing |
+| Ctrl/⌘ + Z | Undo, while an Undo message is showing |
+
 ## Docs
 
 - [ROADMAP.md](ROADMAP.md): the plan, milestone by milestone
 - [docs/DATA_MODEL.md](docs/DATA_MODEL.md): what an item looks like and how it's validated
+- [docs/VOICE.md](docs/VOICE.md): how the app talks (labels, messages, words we use)
 - [src/styles/tokens.css](src/styles/tokens.css): colors, type and spacing (light and dark)

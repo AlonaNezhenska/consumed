@@ -44,6 +44,25 @@ textarea {
   border-radius: var(--radius-sm);
 }
 
+/*
+ * Reduce motion: tokens.css already sets --duration to 0, which covers our
+ * own transitions. This is the safety net for anything else (native
+ * <details>, smooth scrolling, future animations).
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Sizes are rem so they follow the user's text size. Only hairlines
+   (borders, focus outlines) are in px, so they stay crisp. */
+
 .visually-hidden {
   position: absolute;
   width: 1px;
