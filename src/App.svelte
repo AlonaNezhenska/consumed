@@ -11,6 +11,7 @@
   import Settings from './lib/Settings.svelte';
   import Toast from './lib/Toast.svelte';
   import { showToast } from './lib/toasts.svelte';
+  import { loadBackupPrefs, saveBackupPrefs, shouldRemind, snoozeMonth } from './lib/backup';
 
   let items = $state<Item[] | null>(null);
   let deleted = $state<Item[]>([]);
@@ -21,6 +22,25 @@
   let headerHeight = $state(0);
   /** The item last opened from the list, so focus can return to its row. */
   let lastOpened: string | null = null;
+
+  // Checked when the library loads; dismissing it hides it until next month.
+  let remindDismissed = $state(false);
+  const remind = $derived(
+    !remindDismissed &&
+      items !== null &&
+      shouldRemind(loadBackupPrefs(), items.length, items.reduce<number | undefined>((m, i) => (m === undefined || i.createdAt < m ? i.createdAt : m), undefined)),
+  );
+
+  function snoozeReminder() {
+    saveBackupPrefs({ ...loadBackupPrefs(), snoozedUntil: snoozeMonth() });
+    remindDismissed = true;
+  }
+
+  function stopReminders() {
+    saveBackupPrefs({ ...loadBackupPrefs(), off: true });
+    remindDismissed = true;
+    showToast('Backup reminders are off. You can turn them on in Settings');
+  }
 
   async function refresh() {
     try {
@@ -173,6 +193,16 @@
   {:else if items === null}
     <p class="message" aria-live="polite">Opening your library…</p>
   {:else if router.route.name === 'list'}
+    {#if remind}
+      <aside class="reminder" aria-labelledby="remind-title">
+        <p id="remind-title"><strong>Time for a backup?</strong> It's been a month. A copy keeps your library safe if this browser's data is cleared.</p>
+        <div class="reminder-actions">
+          <button type="button" class="restore" onclick={() => { remindDismissed = true; navigate(routeHash.settings); }}>Back up now</button>
+          <button type="button" class="plain" onclick={snoozeReminder}>Not now</button>
+          <button type="button" class="plain" onclick={stopReminders}>Don't remind me</button>
+        </div>
+      </aside>
+    {/if}
     <h2 class="visually-hidden">Your library</h2>
     <Library
       {items}
@@ -210,7 +240,7 @@
   {:else if router.route.name === 'deleted'}
     <RecentlyDeleted items={deleted} onrestore={undelete} onpurge={purge} />
   {:else if router.route.name === 'settings'}
-    <Settings />
+    <Settings all={[...items, ...deleted]} onimported={refresh} />
   {/if}
 </main>
 
@@ -317,6 +347,37 @@
     background: var(--surface);
     color: var(--accent);
     font-weight: 700;
+    cursor: pointer;
+  }
+
+  .reminder {
+    margin-bottom: var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+    font-size: var(--text-sm);
+  }
+
+  .reminder p {
+    margin: 0;
+  }
+
+  .reminder-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-2);
+    margin-top: var(--space-2);
+  }
+
+  .plain {
+    min-height: var(--target);
+    padding: 0 var(--space-2);
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
     cursor: pointer;
   }
 

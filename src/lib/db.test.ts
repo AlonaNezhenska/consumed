@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { ConsumedDB, ValidationError, addItem, listDeleted, listItems, purgeExpired, purgeItem, restore, softDelete, updateItem } from './db';
+import { ConsumedDB, ValidationError, addItem, importItems, listDeleted, listItems, purgeExpired, purgeItem, restore, softDelete, updateItem } from './db';
 
 let n = 0;
 const fresh = () => new ConsumedDB(`test-${n++}`);
@@ -61,5 +61,14 @@ describe('storage layer', () => {
     await d.items.update(recent.id, { deletedAt: now - 2 * 86_400_000 });
     expect(await purgeExpired(now, d)).toBe(1);
     expect((await listDeleted(d)).map((i) => i.title)).toEqual(['Recent']);
+  });
+
+  it('imports all or nothing, validating again', async () => {
+    const d = fresh(); open.push(d);
+    const ok = { id: crypto.randomUUID(), type: 'book' as const, title: 'A', status: 'finished' as const, dateFinished: '2026-01-01', tags: [], createdAt: 1, updatedAt: 1 };
+    const bad = { ...ok, id: crypto.randomUUID(), title: '' };
+    await expect(importItems([ok, bad], d)).rejects.toBeInstanceOf(ValidationError);
+    expect(await d.items.count()).toBe(0);
+    expect(await importItems([ok], d)).toBe(1);
   });
 });

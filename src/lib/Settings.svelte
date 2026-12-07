@@ -1,5 +1,13 @@
 <script lang="ts">
   import { loadTheme, saveTheme, type ThemeChoice } from './theme';
+  import type { Item } from './model';
+  import DataSettings from './DataSettings.svelte';
+
+  interface Props {
+    all: Item[];
+    onimported: () => void;
+  }
+  let { all, onimported }: Props = $props();
 
   const OPTIONS: { value: ThemeChoice; label: string; hint: string }[] = [
     { value: 'system', label: 'Match device', hint: 'Light or dark, following your device settings' },
@@ -30,9 +38,16 @@
   </p>
 </section>
 
+<DataSettings {all} {onimported} />
+
 <section aria-labelledby="s-privacy">
   <h2 id="s-privacy">Privacy</h2>
-  <p class="note">Everything you log stays in this browser on this device. There's no account and nothing is sent anywhere.</p>
+  <ul class="facts">
+    <li><strong>Everything stays on this device.</strong> Your library lives in this browser's storage. There's no account and no server.</li>
+    <li><strong>Nothing is sent anywhere.</strong> No analytics, no ads, no tracking, and no outside scripts or fonts.</li>
+    <li><strong>Cover and title lookup</strong> isn't available yet. When it comes, it will be off until you turn it on, and this page will list exactly what it sends and to whom.</li>
+    <li><strong>Backups are yours.</strong> Exported files are saved where you choose. Anyone with the file can read it, so keep it somewhere private.</li>
+  </ul>
 </section>
 
 <style>
@@ -97,5 +112,14 @@
 
   .note {
     margin: var(--space-3) 0 0;
+  }
+
+  .facts {
+    margin: 0;
+    padding-left: var(--space-5);
+  }
+
+  .facts li {
+    margin-bottom: var(--space-2);
   }
 </style>

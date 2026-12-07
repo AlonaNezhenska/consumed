@@ -104,4 +104,18 @@ export async function purgeExpired(now = Date.now(), database: ConsumedDB = db):
   return expired.length;
 }
 
+/**
+ * Saves items from an import preview, all or nothing. Each one is
+ * validated again here, like every other way into storage.
+ */
+export async function importItems(items: Omit<Item, 'cover' | 'deletedAt'>[], database: ConsumedDB = db): Promise<number> {
+  const checked: Item[] = items.map((raw) => {
+    const result = validateItem(raw);
+    if (!result.ok) throw new ValidationError(result.errors);
+    return { ...result.value, id: raw.id, createdAt: raw.createdAt, updatedAt: raw.updatedAt };
+  });
+  await database.transaction('rw', database.items, () => database.items.bulkAdd(checked));
+  return checked.length;
+}
+
 export { SCHEMA_VERSION };

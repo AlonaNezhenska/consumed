@@ -1,0 +1,12 @@
+# Keeps the few dependencies current. Security alerts are switched on in the
+# repository settings (Settings → Code security → Dependabot alerts).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      dev-tools:
+        dependency-type: development
