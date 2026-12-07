@@ -10,7 +10,9 @@
   import RecentlyDeleted from './lib/RecentlyDeleted.svelte';
   import Settings from './lib/Settings.svelte';
   import YearView from './lib/YearView.svelte';
+  import ShortcutsHelp from './lib/ShortcutsHelp.svelte';
   import { onThisDay } from './lib/insights';
+  import { parseLaunch } from './lib/launch';
   import { today } from './lib/model';
   import Toast from './lib/Toast.svelte';
   import { showToast } from './lib/toasts.svelte';
@@ -55,6 +57,16 @@
   }
 
   onMount(() => {
+    // Opened from a home-screen shortcut or a shared link?
+    const launch = parseLaunch(location.search);
+    if (location.search) history.replaceState(history.state, '', location.pathname + location.hash);
+    if (launch) {
+      void tick().then(() => sheet.open({
+        ...(launch.type ? { type: launch.type } : {}),
+        ...(launch.title !== undefined ? { title: launch.title } : {}),
+        ...(launch.note ? { note: launch.note } : {}),
+      }));
+    }
     const stop = startRouter();
     void purgeExpired().catch(() => 0).then(refresh);
     return stop;
@@ -282,6 +294,7 @@
 {/if}
 
 <AddSheet bind:this={sheet} onsaved={onadded} />
+<ShortcutsHelp />
 <Toast />
 
 <style>

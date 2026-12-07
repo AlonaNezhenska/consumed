@@ -1,0 +1,29 @@
+{
+  "name": "consumed",
+  "short_name": "consumed",
+  "description": "A calm, private log of everything you read, watch and listen to.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f6f1ea",
+  "theme_color": "#f6f1ea",
+  "lang": "en",
+  "categories": ["books", "entertainment", "lifestyle"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ],
+  "shortcuts": [
+    { "name": "Add book", "short_name": "Book", "url": "./?add=book", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Add movie", "short_name": "Movie", "url": "./?add=movie", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+  ],
+  "share_target": {
+    "action": "./",
+    "method": "GET",
+    "params": { "title": "share_title", "text": "share_text", "url": "share_url" }
+  }
+}

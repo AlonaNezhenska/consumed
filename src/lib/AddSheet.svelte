@@ -31,12 +31,13 @@
 
   const focusField = (field: string) => dialog.querySelector<HTMLElement>(`[data-field="${field}"]`)?.focus();
 
-  export async function open() {
+  /** Opens the sheet. `prefill` (from a shortcut or a shared link) wins over a saved draft. */
+  export async function open(prefill?: Partial<Draft>) {
     if (dialog.open) return;
-    const draft = loadDraft();
+    const draft = prefill ? null : loadDraft();
     restored = draft !== null && hasContent(draft);
-    form = restored && draft ? { ...blank(), ...draft, type: draft.type || 'book', status: draft.status || 'finished', dateFinished: draft.dateFinished || today() } : blank();
-    detailsOpen = restored && !!(form.creator || form.note || form.tags || form.rating || form.status !== 'finished');
+    form = restored && draft ? { ...blank(), ...draft, type: draft.type || 'book', status: draft.status || 'finished', dateFinished: draft.dateFinished || today() } : { ...blank(), ...prefill };
+    detailsOpen = (restored || !!prefill) && !!(form.creator || form.note || form.tags || form.rating || form.status !== 'finished');
     errors = [];
     cover = null;
     dialog.showModal();

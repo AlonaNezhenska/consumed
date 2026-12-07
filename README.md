@@ -42,6 +42,13 @@ npm run build    # production build in dist/ (adds a strict Content Security Pol
 | Ctrl/⌘ + Enter | Save the form |
 | Esc | Close the form or menu, cancel editing |
 | Ctrl/⌘ + Z | Undo, while an Undo message is showing |
+| ? | Show all shortcuts |
+
+## Install it
+
+consumed is a Progressive Web App. Open it in a browser and choose "Install" (Chrome, Edge) or Share → "Add to Home Screen" (iPhone, iPad). It then works fully offline. On Android and desktop, long-press the icon for **Add book** and **Add movie**, and share a link from another app into consumed to start an entry.
+
+Icons are drawn by `node scripts/make-icons.mjs` (no dependencies).
 
 ## Docs
 
