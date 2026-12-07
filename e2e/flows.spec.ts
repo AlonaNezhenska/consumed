@@ -1,0 +1,110 @@
+import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { addItem, toast } from './helpers';
+
+test.beforeEach(async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Your shelf is empty' })).toBeVisible();
+});
+
+test('add, then undo', async ({ page }) => {
+  await addItem(page, 'Dune');
+  await expect(toast(page)).toContainText('Added “Dune”');
+  await toast(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('heading', { name: 'Your shelf is empty' })).toBeVisible();
+});
+
+test('a title is required', async ({ page }) => {
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Add a title.')).toBeVisible();
+  await expect(page.getByLabel('Title')).toBeFocused();
+});
+
+test('edit an item', async ({ page }) => {
+  await addItem(page, 'Dune');
+  await page.getByRole('link', { name: /Dune/ }).click();
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Dune Messiah');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(toast(page)).toContainText('Saved');
+  await expect(page.getByRole('heading', { name: 'Dune Messiah' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('link', { name: /Dune Messiah/ })).toBeVisible();
+});
+
+test('delete, undo, then delete and restore from Recently deleted', async ({ page }) => {
+  await addItem(page, 'Arrival', 'Movie');
+  await page.getByRole('button', { name: 'Actions for Arrival' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await expect(toast(page)).toContainText('Deleted “Arrival”');
+  await toast(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('link', { name: /Arrival/ })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Actions for Arrival' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('button', { name: 'Recently deleted (1)' }).click();
+  await page.getByRole('button', { name: 'Restore Arrival' }).click();
+  await expect(toast(page)).toContainText('Restored “Arrival”');
+  await page.getByRole('button', { name: 'Back to library' }).click();
+  await expect(page.getByRole('link', { name: /Arrival/ })).toBeVisible();
+});
+
+test('search and filter', async ({ page }) => {
+  await addItem(page, 'Dune');
+  await addItem(page, 'Arrival', 'Movie');
+  await addItem(page, 'Pokémon Red', 'Game');
+
+  const search = page.getByRole('searchbox', { name: 'Search your library' });
+  await search.fill('pokemon');
+  await expect(page.getByText('Showing 1 of 3')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Pokémon Red/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear search' }).click();
+
+  await page.getByRole('group', { name: 'Filters' }).getByRole('button', { name: 'Movie' }).click();
+  await expect(page.getByText('Showing 1 of 3')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Arrival/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /Dune/ })).toBeHidden();
+  await page.getByRole('button', { name: 'Clear all' }).click();
+  await expect(page.getByRole('link', { name: /Dune/ })).toBeVisible();
+});
+
+test('export, then import into an empty library', async ({ page, browser }) => {
+  await addItem(page, 'Dune');
+  await addItem(page, 'Arrival', 'Movie');
+  await page.getByRole('link', { name: 'Settings' }).click();
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Back up (JSON)' }).click(),
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^consumed-\d{4}-\d{2}-\d{2}\.json$/);
+  const file = await download.path();
+  const data = JSON.parse(readFileSync(file, 'utf8'));
+  expect(data.items).toHaveLength(2);
+
+  // A fresh browser profile: nothing stored yet.
+  const ctx = await browser.newContext();
+  const fresh = await ctx.newPage();
+  await fresh.goto('/#/settings');
+  await fresh.locator('input[type=file]').setInputFiles(file);
+  await expect(fresh.getByText('2 new.')).toBeVisible();
+  await fresh.getByRole('button', { name: 'Import 2 items' }).click();
+  await expect(fresh.locator('.toast')).toContainText('Imported 2 items');
+  await fresh.getByRole('button', { name: 'Back to library' }).click();
+  await expect(fresh.getByRole('link', { name: /Dune/ })).toBeVisible();
+
+  // Importing the same file again adds nothing.
+  await fresh.goto('/#/settings');
+  await fresh.locator('input[type=file]').setInputFiles(file);
+  await expect(fresh.getByText('0 new, 2 already in your library.')).toBeVisible();
+  await ctx.close();
+});
+
+test('back button keeps filters', async ({ page }) => {
+  await addItem(page, 'Dune');
+  await addItem(page, 'Arrival', 'Movie');
+  await page.getByRole('group', { name: 'Filters' }).getByRole('button', { name: 'Movie' }).click();
+  await page.getByRole('link', { name: /Arrival/ }).click();
+  await page.goBack();
+  await expect(page.getByRole('group', { name: 'Filters' }).getByRole('button', { name: 'Movie' })).toHaveAttribute('aria-pressed', 'true');
+});

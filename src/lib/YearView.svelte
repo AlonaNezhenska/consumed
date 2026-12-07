@@ -141,10 +141,11 @@
                       class:multi={hits.length > 1}
                       style:--c={`var(--type-${hits[0]!.type})`}
                       aria-pressed={selected === d}
-                      aria-label={describeDay(d, hits)}
                       onclick={() => (selected = selected === d ? null : d)}
                     >
-                      <span aria-hidden="true">{hits.length > 1 ? `×${hits.length}` : TYPE_ICONS[hits[0]!.type]}</span>
+                      <!-- Visible count first, so the spoken name starts with what's on screen (voice control). -->
+                      {#if hits.length > 1}×{hits.length}<span class="visually-hidden"> items. </span>{:else}<span aria-hidden="true">{TYPE_ICONS[hits[0]!.type]}</span>{/if}
+                      <span class="visually-hidden">{describeDay(d, hits)}</span>
                     </button>
                   {:else if d}
                     <span class="day" aria-hidden="true">{Number(d.slice(8))}</span>

@@ -139,7 +139,8 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
       ...check.value,
       id: finalId,
       createdAt: (r.createdAt as number | undefined) ?? now,
-      updatedAt: now,
+      // Keep the file's times so export → import gives identical data.
+      updatedAt: (r.updatedAt as number | undefined) ?? (r.createdAt as number | undefined) ?? now,
     });
   }
 

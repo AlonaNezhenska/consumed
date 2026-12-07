@@ -31,6 +31,7 @@ npm run dev      # open the printed address; --host makes it reachable from your
 npm test         # unit tests
 npm run check    # type check
 npm run build    # production build in dist/ (adds a strict Content Security Policy)
+npm run e2e      # browser tests + accessibility checks (first time: npx playwright install chromium)
 ```
 
 ## Keyboard

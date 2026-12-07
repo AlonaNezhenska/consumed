@@ -85,5 +85,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     setupFiles: ['fake-indexeddb/auto'],
+    // Browser tests in e2e/ run with Playwright, not Vitest.
+    include: ['src/**/*.test.ts'],
   },
 });

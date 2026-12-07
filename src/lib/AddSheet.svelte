@@ -114,11 +114,11 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog bind:this={dialog} aria-labelledby="add-title" onclick={onDialogClick} onkeydown={onKeydown}>
+<dialog bind:this={dialog} aria-labelledby="add-heading" onclick={onDialogClick} onkeydown={onKeydown}>
   <form class="sheet" onsubmit={save} novalidate>
     <header class="sheet-head">
       <button type="button" class="ghost" onclick={close}>Cancel</button>
-      <h2 id="add-title">Add</h2>
+      <h2 id="add-heading">Add</h2>
       <button type="submit" class="primary" disabled={saving}>Save</button>
     </header>
 
