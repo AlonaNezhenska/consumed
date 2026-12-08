@@ -1,9 +1,11 @@
 /**
  * A tiny hash router on top of the History API, so browser back, the
  * back gesture and reloads all work. Each history entry remembers its
- * scroll position, so returning to the list puts you where you were.
+ * scroll position, so returning puts you where you were.
  *
- *   #/                 the library
+ *   #/                 the new home screen (energy + wall + filter ball)
+ *   #/?types=...&genre=...  home with filter ball state in the address
+ *   #/library          the full searchable/editable library timeline
  *   #/item/<id>        one item
  *   #/item/<id>/edit   editing it
  *   #/deleted          Recently deleted
@@ -13,8 +15,10 @@
  *   #/notebook         Every notebook page, to leaf through
  *   #/item/<id>/notebook[/<n>]  One item's notebook, at page n
  */
+import { ITEM_TYPES, type ItemType } from './model';
 
 export type Route =
+  | { name: 'home'; types: ItemType[]; genre: string | null }
   | { name: 'list' }
   | { name: 'item'; id: string; edit: boolean }
   | { name: 'notebook'; id: string; page: number }
@@ -29,21 +33,45 @@ const ITEM_RE = /^#\/item\/([0-9a-f-]{36})(\/edit)?$/i;
 
 const NOTEBOOK_RE = /^#\/item\/([0-9a-f-]{36})\/notebook(?:\/(\d{1,3}))?$/i;
 
+function parseHomeQuery(query: string): { types: ItemType[]; genre: string | null } {
+  const params = new URLSearchParams(query);
+  const rawTypes = params.get('types') ?? '';
+  const types = rawTypes
+    .split(',')
+    .map((t) => t.trim())
+    .filter((t): t is ItemType => (ITEM_TYPES as readonly string[]).includes(t));
+  const uniqueTypes = [...new Set(types)];
+  const rawGenre = params.get('genre')?.trim() ?? '';
+  const genre = rawGenre.length > 0 && rawGenre.length <= 40 ? rawGenre : null;
+  return { types: uniqueTypes, genre };
+}
+
 export function parseHash(hash: string): Route {
   const nb = NOTEBOOK_RE.exec(hash);
   if (nb) return { name: 'notebook', id: nb[1]!.toLowerCase(), page: Math.max(0, Number(nb[2] ?? 1) - 1) };
   if (hash === '#/notebook') return { name: 'notebooks' };
   const m = ITEM_RE.exec(hash);
   if (m) return { name: 'item', id: m[1]!.toLowerCase(), edit: m[2] !== undefined };
+  if (hash === '#/library') return { name: 'list' };
   if (hash === '#/deleted') return { name: 'deleted' };
   if (hash === '#/settings') return { name: 'settings' };
   if (hash === '#/year') return { name: 'year' };
   if (hash === '#/shelf') return { name: 'shelf' };
-  return { name: 'list' };
+  const qIdx = hash.indexOf('?');
+  const query = qIdx >= 0 ? hash.slice(qIdx + 1) : '';
+  const { types, genre } = parseHomeQuery(query);
+  return { name: 'home', types, genre };
 }
 
 export const routeHash = {
-  list: '#/',
+  home: (types: ItemType[] = [], genre: string | null = null) => {
+    const params = new URLSearchParams();
+    if (types.length > 0) params.set('types', types.join(','));
+    if (genre) params.set('genre', genre);
+    const qs = params.toString();
+    return qs ? `#/?${qs}` : '#/';
+  },
+  list: '#/library',
   item: (id: string) => `#/item/${id}`,
   edit: (id: string) => `#/item/${id}/edit`,
   deleted: '#/deleted',
@@ -67,7 +95,7 @@ const current = (): EntryState => {
 };
 
 export const router = $state<{ route: Route; /** Scroll to apply after the new page renders. */ scrollTo: number }>({
-  route: { name: 'list' },
+  route: { name: 'home', types: [], genre: null },
   scrollTo: 0,
 });
 
@@ -99,7 +127,7 @@ export function navigate(hash: string, { replace = false } = {}): void {
  * Like the back button, but never leaves the app: if this page was opened
  * directly (a reload or a shared link), go to `fallback` instead.
  */
-export function goBack(fallback = routeHash.list): void {
+export function goBack(fallback = routeHash.home()): void {
   if (current().depth > 0) history.back();
   else navigate(fallback, { replace: true });
 }

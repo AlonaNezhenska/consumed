@@ -6,6 +6,8 @@
   import { goBack, navigate, routeHash, router, startRouter } from './lib/router.svelte';
   import AddSheet from './lib/AddSheet.svelte';
   import Library from './lib/Library.svelte';
+  import HomeWall from './lib/HomeWall.svelte';
+  import Opening from './lib/Opening.svelte';
   import ItemDetail from './lib/ItemDetail.svelte';
   import RecentlyDeleted from './lib/RecentlyDeleted.svelte';
   import Settings from './lib/Settings.svelte';
@@ -26,6 +28,7 @@
   let items = $state<Item[] | null>(null);
   let deleted = $state<Item[]>([]);
   let failed = $state(false);
+  let showOpening = $state(false);
   // Lives here, not in the list, so it survives visiting an item and coming back.
   let filters = $state<Filters>(emptyFilters());
   let sheet: AddSheet;
@@ -97,6 +100,10 @@
       }));
     }
     const stop = startRouter();
+    // Play the CNSMD opening animation when landing on home (not on deep links).
+    if (router.route.name === 'home' && !launch) {
+      showOpening = true;
+    }
     void purgeExpired().catch(() => 0).then(() => refresh());
     return stop;
   });
@@ -134,7 +141,7 @@
   });
 
   const title = $derived(
-    router.route.name === 'deleted' ? 'Recently deleted' : router.route.name === 'settings' ? 'Settings' : router.route.name === 'year' ? 'Your year' : router.route.name === 'shelf' ? 'Your shelf' : router.route.name === 'notebook' || router.route.name === 'notebooks' ? 'Notebook' : router.route.name === 'item' ? (router.route.edit ? 'Edit' : 'Details') : 'consumed',
+    router.route.name === 'list' ? 'Library' : router.route.name === 'deleted' ? 'Recently deleted' : router.route.name === 'settings' ? 'Settings' : router.route.name === 'year' ? 'Your year' : router.route.name === 'shelf' ? 'Your shelf' : router.route.name === 'notebook' || router.route.name === 'notebooks' ? 'Notebook' : router.route.name === 'item' ? (router.route.edit ? 'Edit' : 'Details') : 'consumed',
   );
 
   function open(item: Item) {
@@ -224,15 +231,24 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<header class="top" class:sub={router.route.name !== 'list'} bind:clientHeight={headerHeight}>
-  {#if router.route.name !== 'list'}
-    <button type="button" class="back" onclick={() => goBack()} aria-label="Back to library">
-      <span aria-hidden="true">‹</span> Library
+<header class="top" class:sub={router.route.name !== 'home' && router.route.name !== 'list'} bind:clientHeight={headerHeight}>
+  {#if router.route.name !== 'home'}
+    <button type="button" class="back" onclick={() => goBack()} aria-label="Back">
+      <span aria-hidden="true">‹</span> {router.route.name === 'list' ? 'Home' : 'Back'}
     </button>
   {/if}
-  {#if router.route.name === 'list'}
-    <h1>consumed</h1>
-    <a class="icon-btn shelf-btn" href={routeHash.shelf} onclick={(e) => { e.preventDefault(); navigate(routeHash.shelf); }}>
+  {#if router.route.name === 'home' || router.route.name === 'list'}
+    <h1>{router.route.name === 'list' ? 'Library' : 'consumed'}</h1>
+    {#if router.route.name === 'home'}
+      <a class="icon-btn shelf-btn" href={routeHash.list} onclick={(e) => { e.preventDefault(); navigate(routeHash.list); }}>
+        <span aria-hidden="true">☰</span><span class="visually-hidden">Library</span>
+      </a>
+    {:else}
+      <a class="icon-btn shelf-btn" href={routeHash.home()} onclick={(e) => { e.preventDefault(); navigate(routeHash.home()); }}>
+        <span aria-hidden="true">✦</span><span class="visually-hidden">Home</span>
+      </a>
+    {/if}
+    <a class="icon-btn" href={routeHash.shelf} onclick={(e) => { e.preventDefault(); navigate(routeHash.shelf); }}>
       <span aria-hidden="true">📚</span><span class="visually-hidden">Your shelf</span>
     </a>
     <a class="icon-btn" href={routeHash.notebooks} onclick={(e) => { e.preventDefault(); navigate(routeHash.notebooks); }}>
@@ -250,13 +266,21 @@
   {/if}
 </header>
 
-<main class="content" class:wide={router.route.name === 'notebooks'} style:--header-h={`${headerHeight}px`}>
+<main class="content" class:wide={router.route.name === 'notebooks' || router.route.name === 'home'} style:--header-h={`${headerHeight}px`}>
   {#if failed}
     <p class="message" role="alert">
       Your library couldn't be opened. Private browsing can block storage; try a normal window.
     </p>
   {:else if items === null}
     <p class="message" aria-live="polite">Opening your library…</p>
+  {:else if router.route.name === 'home'}
+    <HomeWall
+      allItems={items}
+      {items}
+      onopen={open}
+      onadd={() => sheet.open()}
+      onlibrary={() => navigate(routeHash.list)}
+    />
   {:else if router.route.name === 'list'}
     {#if remind}
       <aside class="reminder" aria-labelledby="remind-title">
@@ -337,10 +361,14 @@
   {/if}
 </main>
 
-{#if router.route.name === 'list'}
-  <button type="button" class="fab" onclick={() => sheet.open()} aria-keyshortcuts="N">
+{#if router.route.name === 'list' || router.route.name === 'home'}
+  <button type="button" class="fab" class:fab-corner={router.route.name === 'home'} onclick={() => sheet.open()} aria-keyshortcuts="N">
     <span aria-hidden="true">＋</span> Add
   </button>
+{/if}
+
+{#if showOpening && items !== null}
+  <Opening {items} ondone={() => (showOpening = false)} />
 {/if}
 
 <AddSheet bind:this={sheet} onsaved={onadded} />
@@ -523,6 +551,12 @@
     font-weight: 700;
     box-shadow: var(--shadow);
     cursor: pointer;
+  }
+
+  .fab.fab-corner {
+    left: auto;
+    right: var(--space-4);
+    transform: none;
   }
 
   .fab span {
