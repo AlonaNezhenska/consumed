@@ -137,17 +137,57 @@ Each milestone below matches a GitHub milestone, and each bullet group has its o
    - Secrets in environment variables or a vault. No personal content in logs.
    - Consider end-to-end encryption.
 
+## M11: The energy
+*Delight, purpose.*
+
+The living center of the new home screen, built on its own first so everything else can sit around it.
+
+- **Colors from what you consume:** each type gets its own color (for example books purple, films red, series green, podcasts butter). The energy mixes them by how much of each you finished in the last 30 days, so a month of reading melts purple.
+- **Movement:** a slow, melting gradient drawn on the graphics chip (WebGL), with a plain CSS gradient where WebGL isn't available.
+- **Empty state:** with nothing logged yet, the energy is a dark eclipse with light leaking round its edge, plus a short invitation to add the first thing.
+- **Calm by default:** a still image when reduced motion is on. It pauses when the app is in the background and never drains the battery.
+- **Done when:** the energy changes color as you log different types, the eclipse shows on a fresh install, and it stays smooth on a mid-range phone.
+
+## M12: Opening animation
+*Delight, familiarity.*
+
+- **Your content first:** small cover images fly in, cluster in the middle of a white page, overlap and drift apart. On a fresh install it uses a few built-in placeholder shapes.
+- **The page turns pink-white.**
+- **The letters drop:** huge, bold, cropped letters fall one by one in the order **D, M, S, N, C**, then settle into **CNSMD** and open into the home screen.
+- **Not in the way:** the full version plays on first launch, a short version after that, and a tap skips it. With reduced motion on, it's a simple fade. Screen readers hear just "consumed".
+- **Done when:** first launch plays the whole sequence in under about 4 seconds, later launches are quick, and skipping always works.
+
+## M13: Home screen: your content around the energy
+*Purpose, delight.*
+
+- **The wall:** your consumed items float as cards on a curved wall around the energy. Drag or scroll to move through them, and the cards bend as they pass the center.
+- **Tap a card** to open the item (and from there, its notebook).
+- **Fast with big libraries:** only the cards on screen are drawn, so hundreds of items stay smooth.
+- **Always usable:** a plain list version of the same content for keyboard and screen-reader users, and when reduced motion is on.
+- **The old library stays** one tap away for searching and editing.
+- **Done when:** a library of 500 items scrolls smoothly on a phone, and every item can be reached without a mouse or touch.
+
+## M14: The filter ball
+*Agency, flexibility.*
+
+- **The ball** sits at the bottom of the screen, with type bubbles on a curved ring above it: Literature, Films, Series and so on. Swipe to turn the ring.
+- **Choosing:** tap a bubble to filter the wall. It sparkles lightly and shows on the ball's face. You can choose several at once.
+- **Genres:** open a bubble to narrow it down, for example Literature → Horror.
+- **One bubble filters by genre only,** across every type: All content → Horror.
+- **Accessible:** bubbles are real toggle buttons with spoken names and states. Filters are kept in the address, so Back works.
+- **Done when:** you can get to "only horror books and films" in three taps, and the tests and axe checks pass on phone and desktop.
+
 ---
 
 ## Where each principle shows up
 
 | Principle | Milestones |
 |---|---|
-| Purpose | M0, M6 |
-| Agency (undo, no lock-in) | M1, M2, M5 |
+| Purpose | M0, M6, M11, M13 |
+| Agency (undo, no lock-in) | M1, M2, M5, M14 |
 | Responsibility (privacy, security) | M4, M5, M10 |
-| Familiarity | M2, M7 |
-| Flexibility and accessibility | M3, M7 |
+| Familiarity | M2, M7, M12 |
+| Flexibility and accessibility | M3, M7, M14 |
 | Simplicity | M0, M1 |
 | Craft | M3, M8 |
-| Delight | M6 |
+| Delight | M6, M11, M12, M13 |
