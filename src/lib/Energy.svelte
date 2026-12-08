@@ -234,12 +234,15 @@
   );
 </script>
 
-<div class="energy-wrap" class:floating={!mix.empty} style:--energy-size={`${size}px`}>
+<div class="energy-wrap" class:floating={!mix.empty} class:empty={mix.empty} style:--energy-size={`${size}px`}>
   {#if mix.empty}
+    <!-- A crisp sphere drifting over a slow, liquid field of colour (materials/16.55.48.mp4, 16.55.56.mp4). -->
     <div class="eclipse-stage">
-      <div class="eclipse-corona" aria-hidden="true"></div>
-      <div class="eclipse-rim" aria-hidden="true"></div>
-      <div class="eclipse-disc" role="img" aria-label={mix.description}></div>
+      <div class="eclipse-field" aria-hidden="true">
+        <span class="flow flow-a"></span>
+        <span class="flow flow-b"></span>
+      </div>
+      <div class="eclipse-sphere" role="img" aria-label={mix.description}></div>
       {#if onadd}
         <button type="button" class="eclipse-cta" onclick={onadd}>
           Add your first item
@@ -268,6 +271,13 @@
     width: var(--energy-size);
     height: var(--energy-size);
     user-select: none;
+  }
+
+  /* The empty state is a framed picture, so it can take more of the screen. */
+  .energy-wrap.empty {
+    width: min(86vw, 420px, 62dvh);
+    height: auto;
+    aspect-ratio: 5 / 6;
   }
 
   /* The energy drifts and turns a little, as if floating. */
@@ -333,74 +343,86 @@
     to { transform: scale(1.04) rotate(22deg); }
   }
 
-  /* M11 #60: Sweeping luminous solar-eclipse empty state (materials/16.55.48.mp4) */
+  /* M11 #60: empty state, after materials/16.55.48.mp4 and 16.55.56.mp4: a crisp sphere
+     with a thin bright rim, drifting over a flowing field of vertical colour bands.
+     The palette moves slowly through the five moods of the reference. */
+  @property --f1 { syntax: '<color>'; inherits: true; initial-value: #e2541c; }
+  @property --f2 { syntax: '<color>'; inherits: true; initial-value: #c23ab0; }
+  @property --f3 { syntax: '<color>'; inherits: true; initial-value: #f1dcef; }
+  @property --s1 { syntax: '<color>'; inherits: true; initial-value: #3b2c8c; }
+  @property --s2 { syntax: '<color>'; inherits: true; initial-value: #141a4e; }
+  @property --rim { syntax: '<color>'; inherits: true; initial-value: #ff6a3c; }
+
   .eclipse-stage {
     position: relative;
     display: grid;
     place-items: center;
     width: 100%;
     height: 100%;
+    overflow: hidden;
+    border-radius: 28px;
+    isolation: isolate;
+    box-shadow: 0 24px 60px rgb(20 10 30 / 0.22);
+    animation: moods 40s ease-in-out infinite;
   }
 
-  .eclipse-corona {
-    position: absolute;
-    inset: -16%;
-    border-radius: 50%;
-    background: conic-gradient(
-      from 20deg,
-      #d4e157,
-      #7cb342,
-      #e65100,
-      #c2185b,
-      #7c3aed,
-      #d4e157
-    );
-    filter: blur(26px);
-    opacity: 0.9;
-    animation: corona 16s linear infinite;
-  }
-
-  .eclipse-rim {
-    position: absolute;
-    inset: 2%;
-    border-radius: 50%;
-    background: conic-gradient(
-      from 200deg,
-      rgb(212 225 87 / 0.95) 0deg,
-      rgb(255 255 255 / 0.9) 40deg,
-      rgb(229 115 115 / 0.4) 130deg,
-      transparent 220deg,
-      rgb(212 225 87 / 0.85) 360deg
-    );
-    filter: blur(3px);
-    animation: corona 16s linear infinite;
-  }
-
-  /* Disc and button share one grid cell, so the button sits on the disc. */
   .eclipse-stage > * {
     grid-area: 1 / 1;
   }
 
-  .eclipse-disc {
+  .eclipse-field {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, var(--f1) 0%, var(--f1) 18%, var(--f2) 55%, var(--f3) 88%);
+  }
+
+  /* Soft vertical bands that sway, so the field reads as liquid rather than a flat gradient. */
+  .flow {
+    position: absolute;
+    top: -20%;
+    bottom: -20%;
+    width: 46%;
+    border-radius: 50%;
+    filter: blur(28px);
+  }
+
+  .flow-a {
+    left: 8%;
+    background: var(--f2);
+    opacity: 0.75;
+    animation: sway 17s ease-in-out infinite alternate;
+  }
+
+  .flow-b {
+    right: -6%;
+    background: var(--f3);
+    opacity: 0.7;
+    animation: sway 23s ease-in-out -7s infinite alternate-reverse;
+  }
+
+  .eclipse-sphere {
     position: relative;
-    width: 90%;
-    height: 90%;
+    width: 58%;
     aspect-ratio: 1;
     border-radius: 50%;
-    background: radial-gradient(circle at 26% 34%, #6a4c7a 0%, #24262b 48%, #131c17 100%);
+    background: radial-gradient(circle at 64% 70%, var(--s2) 0%, var(--s1) 78%);
     box-shadow:
-      inset -12px -12px 28px rgb(0 0 0 / 0.7),
-      0 0 0 1px rgb(255 255 255 / 0.16);
+      0 0 0 1.5px var(--rim),
+      0 0 22px 3px color-mix(in srgb, var(--rim) 55%, transparent),
+      0 18px 40px rgb(10 6 20 / 0.28);
+    animation: drift 19s ease-in-out infinite alternate;
   }
 
   .eclipse-cta {
     position: relative;
     z-index: 2;
+    align-self: end;
+    margin-bottom: 9%;
     min-height: var(--target);
     padding: 0 var(--space-4);
-    border: 1px solid rgb(255 255 255 / 0.34);
+    border: 1px solid rgb(255 255 255 / 0.4);
     border-radius: var(--radius-pill);
-    background: rgb(16 14 20 / 0.72);
+    background: rgb(16 14 20 / 0.62);
     color: #fff;
     font-size: var(--text-sm);
     font-weight: 700;
@@ -409,17 +431,31 @@
   }
 
   .eclipse-cta:hover {
-    background: rgb(16 14 20 / 0.9);
+    background: rgb(16 14 20 / 0.82);
   }
 
-  @keyframes corona {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
+  @keyframes sway {
+    from { transform: translateX(-14%) scaleX(0.85); }
+    to { transform: translateX(18%) scaleX(1.15); }
+  }
+
+  @keyframes drift {
+    from { transform: translate(-10%, -8%); }
+    to { transform: translate(9%, -2%); }
+  }
+
+  @keyframes moods {
+    0%, 100% { --f1: #e2541c; --f2: #c23ab0; --f3: #f1dcef; --s1: #3b2c8c; --s2: #141a4e; --rim: #ff6a3c; }
+    20% { --f1: #f3d4e4; --f2: #d8661e; --f3: #f3d4e4; --s1: #e8a33a; --s2: #c0571c; --rim: #fff4e6; }
+    40% { --f1: #4d6fc4; --f2: #8e3aa6; --f3: #f07a2a; --s1: #a6cf3c; --s2: #e4ef5a; --rim: #fff7b0; }
+    60% { --f1: #e8705c; --f2: #e9d64c; --f3: #86bf4a; --s1: #2f3d2c; --s2: #e48ab4; --rim: #d8f05a; }
+    80% { --f1: #a9e4cd; --f2: #7d8b85; --f3: #b4ead6; --s1: #9b6a28; --s2: #d4923a; --rim: #ffffff; }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .eclipse-corona,
-    .eclipse-rim,
+    .eclipse-stage,
+    .eclipse-sphere,
+    .flow,
     .fallback,
     .orb-halo,
     .energy-wrap.floating {
