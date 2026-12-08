@@ -14,7 +14,7 @@
   import { LOOKUP_TYPES, LookupError, fetchCover, lookup, lookupService, type LookupResult } from './lookup';
   import { lookupSetting, setLookup } from './lookupSetting.svelte';
   import Cover from './Cover.svelte';
-  import { GENRES } from './genres';
+  import { GENRES, genrePillsFor } from './genres';
   import { LENGTH_FIELDS, WORDS_PER_PAGE, type ItemType } from './model';
   import { ImageError, prepareCover } from './image';
 
@@ -155,9 +155,9 @@
       : '',
   );
 
-  /** A short set of common genres as pills; the one filled in (if any) always shows. */
+  /** Common genres for the chosen type as pills; the one filled in (if any) always shows. */
   const genrePills = $derived.by(() => {
-    const top = GENRES.slice(0, 8) as readonly string[];
+    const top = genrePillsFor(form.type) as readonly string[];
     const g = form.genre.trim();
     return g && !top.some((t) => t.toLowerCase() === g.toLowerCase()) ? [g, ...top] : [...top];
   });

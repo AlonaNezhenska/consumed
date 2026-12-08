@@ -9,6 +9,25 @@ export const GENRES = [
   'Business', 'Politics', 'Travel', 'Comedy', 'Drama', 'Action', 'Animation', 'Documentary',
 ] as const;
 
+type Genre = (typeof GENRES)[number];
+
+/** The quick-pick genres shown for each type, most likely first. */
+const PILLS_BY_TYPE: Record<string, readonly Genre[]> = {
+  book: ['Fantasy', 'Science fiction', 'Mystery', 'Thriller', 'Romance', 'Literary fiction', 'Historical fiction', 'Classics', 'Young adult', 'Biography'],
+  fanfiction: ['Romance', 'Fantasy', 'Drama', 'Comedy', 'Action', 'Science fiction', 'Horror', 'Young adult'],
+  movie: ['Drama', 'Comedy', 'Action', 'Thriller', 'Horror', 'Science fiction', 'Romance', 'Animation', 'Documentary', 'Crime'],
+  series: ['Drama', 'Comedy', 'Crime', 'Thriller', 'Science fiction', 'Fantasy', 'Animation', 'Documentary', 'Romance', 'Horror'],
+  game: ['Action', 'Fantasy', 'Science fiction', 'Horror', 'Mystery', 'Comedy', 'Drama'],
+  podcast: ['Comedy', 'Crime', 'History', 'Science', 'Politics', 'Business', 'Self-help', 'Philosophy'],
+  article: ['Science', 'Politics', 'Business', 'History', 'Philosophy', 'Self-help', 'Travel', 'Biography'],
+  course: ['Science', 'Business', 'History', 'Philosophy', 'Self-help', 'Politics'],
+};
+
+/** Genres to offer as pills for a type (all types share the same list of names). */
+export function genrePillsFor(type: string): readonly Genre[] {
+  return PILLS_BY_TYPE[type] ?? GENRES.slice(0, 8);
+}
+
 /** Keywords (lower case, matched inside subject names) → category. First match wins. */
 const RULES: [RegExp, string][] = [
   [/science fiction|sci-fi|space opera|dystopi|cyberpunk/, 'Science fiction'],
