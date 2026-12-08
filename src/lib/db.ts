@@ -1,6 +1,6 @@
 import { Dexie, type EntityTable } from 'dexie';
 import { isExpired } from './library';
-import { LIMITS, SCHEMA_VERSION, validateItem, type Item, type ItemInput, type FieldError } from './model';
+import { LIMITS, SCHEMA_VERSION, newId, validateItem, type Item, type ItemInput, type FieldError } from './model';
 import { validatePages, type Page } from './notebook/page';
 
 /**
@@ -40,7 +40,7 @@ export async function addItem(input: ItemInput, database: ConsumedDB = db): Prom
   const result = validateItem(input);
   if (!result.ok) throw new ValidationError(result.errors);
   const now = Date.now();
-  const item: Item = { ...result.value, id: crypto.randomUUID(), createdAt: now, updatedAt: now };
+  const item: Item = { ...result.value, id: newId(), createdAt: now, updatedAt: now };
   await database.items.add(item);
   return item;
 }

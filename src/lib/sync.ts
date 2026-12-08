@@ -7,7 +7,7 @@
  * the same rules as import. Conflicts are resolved per item using the
  * newest updatedAt timestamp, including soft-delete tombstones.
  */
-import { SCHEMA_VERSION, validateItem, type Item } from './model';
+import { SCHEMA_VERSION, newId, validateItem, type Item } from './model';
 import { fold, isExpired } from './library';
 import { mapImages, validatePages } from './notebook/page';
 import { MAX_IMPORT_BYTES, MAX_IMPORT_ITEMS, dataUrlToBlob } from './portability';
@@ -151,7 +151,7 @@ export function parseSyncFile(text: string, now = Date.now()): ParseSyncResult {
       invalid++;
       continue;
     }
-    const id = typeof r.id === 'string' && UUID_RE.test(r.id) ? r.id.toLowerCase() : crypto.randomUUID();
+    const id = typeof r.id === 'string' && UUID_RE.test(r.id) ? r.id.toLowerCase() : newId();
     const createdAt = (r.createdAt as number | undefined) ?? now;
     const updatedAt = (r.updatedAt as number | undefined) ?? createdAt;
     const deletedAt = r.deletedAt as number | undefined;

@@ -4,7 +4,7 @@
  * validation as the add form. Nothing is saved here; the caller shows a
  * preview and saves only after the user confirms.
  */
-import { SCHEMA_VERSION, validateItem, type Item } from './model';
+import { SCHEMA_VERSION, newId, validateItem, type Item } from './model';
 import { mapImages, validatePages } from './notebook/page';
 import { fold } from './library';
 
@@ -182,7 +182,7 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
       duplicates++;
       continue;
     }
-    const finalId = id ?? crypto.randomUUID();
+    const finalId = id ?? newId();
     ids.add(finalId);
     keys.add(key);
     fresh.push({

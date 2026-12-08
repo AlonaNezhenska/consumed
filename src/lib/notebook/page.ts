@@ -104,7 +104,9 @@ export interface Page {
 export const PAGE_W = 1000;
 export const PAGE_H = 1333;
 
-const uuid = () => crypto.randomUUID();
+import { newId } from '../model';
+
+const uuid = () => newId();
 
 // --- Text runs ----------------------------------------------------------
 
