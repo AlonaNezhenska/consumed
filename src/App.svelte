@@ -20,6 +20,7 @@
   import Toast from './lib/Toast.svelte';
   import { showToast } from './lib/toasts.svelte';
   import { loadBackupPrefs, saveBackupPrefs, shouldRemind, snoozeMonth } from './lib/backup';
+  import { postWidgetSnapshot } from './lib/widget';
 
   let items = $state<Item[] | null>(null);
   let deleted = $state<Item[]>([]);
@@ -54,6 +55,7 @@
   async function refresh() {
     try {
       [items, deleted] = await Promise.all([listItems(), listDeleted()]);
+      postWidgetSnapshot(items);
     } catch {
       failed = true;
     }

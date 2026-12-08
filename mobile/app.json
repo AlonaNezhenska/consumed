@@ -2,14 +2,20 @@
   "expo": {
     "name": "consumed",
     "slug": "consumed",
+    "scheme": "consumed",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.consumed.app",
+      "entitlements": {
+        "com.apple.security.application-groups": ["group.com.consumed.app"]
+      }
     },
     "android": {
+      "package": "com.consumed.app",
       "adaptiveIcon": {
         "backgroundColor": "#F6F1E7",
         "foregroundImage": "./assets/android-icon-foreground.png",

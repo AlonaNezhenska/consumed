@@ -1,9 +1,15 @@
-import { useRef, useState, type ComponentType, type Ref } from 'react';
+import { useEffect, useRef, useState, type ComponentType, type Ref } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { WebView as RNWebView, type WebViewNavigation, type WebViewProps } from 'react-native-webview';
+import {
+  WebView as RNWebView,
+  type WebViewMessageEvent,
+  type WebViewNavigation,
+  type WebViewProps,
+} from 'react-native-webview';
 import Constants from 'expo-constants';
+import { parseWidgetMessage, resolveWidgetLink, type WidgetSnapshot } from './widgetSnapshot';
 
 /**
  * consumed on the phone: the web app, full screen.
@@ -18,13 +24,33 @@ const WebView = RNWebView as unknown as ComponentType<WebViewProps & { ref?: Ref
 
 export default function App() {
   const web = useRef<RNWebView>(null);
+  const [uri, setUri] = useState(WEB_URL);
   const [failed, setFailed] = useState(false);
+  const [widget, setWidget] = useState<WidgetSnapshot | null>(null);
+
+  // Open deep links from home-screen widgets (consumed://add, consumed://item/<id>).
+  useEffect(() => {
+    const openLink = (url: string | null | undefined) => {
+      const target = resolveWidgetLink(url ?? null, WEB_URL);
+      if (target) setUri(target);
+    };
+    void Linking.getInitialURL().then(openLink);
+    const sub = Linking.addEventListener('url', ({ url }) => openLink(url));
+    return () => sub.remove();
+  }, []);
 
   // Stay inside consumed; anything else (Open Library, ollama.com…) opens in the browser.
   const onNavigate = (req: WebViewNavigation) => {
     if (req.url.startsWith(ORIGIN) || req.url.startsWith('blob:') || req.url.startsWith('data:') || req.url === 'about:blank') return true;
     void Linking.openURL(req.url);
     return false;
+  };
+
+  // Receive widget snapshots posted by the web app. Only accept messages from our own origin.
+  const onMessage = (event: WebViewMessageEvent) => {
+    if (!event.nativeEvent.url.startsWith(ORIGIN)) return;
+    const snap = parseWidgetMessage(event.nativeEvent.data);
+    if (snap) setWidget(snap);
   };
 
   return (
@@ -37,6 +63,16 @@ export default function App() {
             <Text style={styles.body}>
               Make sure your computer is on, the app is running there, and your phone is on the same Wi-Fi.
             </Text>
+            {widget && (
+              <View style={styles.widgetCard}>
+                <Text style={styles.widgetSummary}>{widget.summary}</Text>
+                {widget.inProgress[0] && (
+                  <Text style={styles.widgetCurrent}>
+                    {widget.inProgress[0].icon} {widget.inProgress[0].title}
+                  </Text>
+                )}
+              </View>
+            )}
             <Text style={styles.small}>{WEB_URL}</Text>
             <Pressable
               accessibilityRole="button"
@@ -52,9 +88,10 @@ export default function App() {
         ) : (
           <WebView
             ref={web}
-            source={{ uri: WEB_URL }}
+            source={{ uri }}
             originWhitelist={['http://*', 'https://*', 'blob:*', 'data:*', 'about:*']}
             onShouldStartLoadWithRequest={onNavigate}
+            onMessage={onMessage}
             onError={() => setFailed(true)}
             onHttpError={(e) => e.nativeEvent.statusCode >= 500 && setFailed(true)}
             javaScriptEnabled
@@ -74,6 +111,9 @@ const styles = StyleSheet.create({
   offline: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 12 },
   title: { fontSize: 22, fontWeight: '700', color: '#2b2620' },
   body: { fontSize: 16, lineHeight: 22, textAlign: 'center', color: '#4a4237' },
+  widgetCard: { width: '100%', padding: 16, borderRadius: 14, backgroundColor: '#efe7d8', gap: 4 },
+  widgetSummary: { fontSize: 15, fontWeight: '700', color: '#8a4b26' },
+  widgetCurrent: { fontSize: 15, color: '#2b2620' },
   small: { fontSize: 13, color: '#6b6153' },
   button: { marginTop: 8, minHeight: 48, paddingHorizontal: 24, borderRadius: 999, backgroundColor: '#8a4b26', justifyContent: 'center' },
   buttonText: { color: '#fff', fontSize: 16, fontWeight: '700' },

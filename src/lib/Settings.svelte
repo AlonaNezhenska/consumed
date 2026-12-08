@@ -4,6 +4,7 @@
   import DataSettings from './DataSettings.svelte';
   import LookupSettings from './LookupSettings.svelte';
   import AISettings from './AISettings.svelte';
+  import WidgetSettings from './WidgetSettings.svelte';
 
   interface Props {
     all: Item[];
@@ -45,6 +46,8 @@
 <LookupSettings />
 
 <AISettings />
+
+<WidgetSettings {all} />
 
 <section aria-labelledby="s-privacy">
   <h2 id="s-privacy">Privacy</h2>
