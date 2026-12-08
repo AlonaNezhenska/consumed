@@ -112,7 +112,7 @@
     bloom = { id, key };
     setTimeout(() => {
       if (bloom?.key === key) bloom = null;
-    }, 1300);
+    }, 750);
     setTimeout(() => {
       if (sparkleKey === key) sparkleId = null;
     }, 900);
@@ -884,29 +884,26 @@
       inset 0 -12px 26px rgb(0 0 0 / 0.35),
       0 10px 30px rgb(0 0 0 / 0.25);
     pointer-events: none;
-    animation: bloom 1250ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    animation: bloom 700ms ease-out forwards;
   }
 
   .bloom .puffy {
-    font-size: calc(var(--d) * 0.26);
+    font-size: calc(var(--d) * 0.19);
     max-width: none;
   }
 
+  /* Subtle: the face grows just to the edge of the black screen (never over the rim) and fades. */
   @keyframes bloom {
     0% {
-      transform: scale(0.6);
-      opacity: 0.6;
+      transform: scale(0.66);
+      opacity: 0;
     }
-    28% {
-      transform: scale(1.03);
-      opacity: 1;
-    }
-    68% {
-      transform: scale(1);
-      opacity: 1;
+    35% {
+      transform: scale(0.84);
+      opacity: 0.85;
     }
     100% {
-      transform: scale(0.6);
+      transform: scale(0.7);
       opacity: 0;
     }
   }
