@@ -77,3 +77,13 @@ describe('dates', () => {
     expect(isValidDate('7/12/2026')).toBe(false);
   });
 });
+
+describe('form helpers', async () => {
+  const { yesterday, parseTags } = await import('./model');
+  it('gives yesterday across a month boundary', () => {
+    expect(yesterday(new Date(2026, 11, 1))).toBe('2026-11-30');
+  });
+  it('parses comma-separated tags', () => {
+    expect(parseTags(' sci-fi, Rome ,, ')).toEqual(['sci-fi', 'Rome']);
+  });
+});

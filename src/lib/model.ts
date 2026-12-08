@@ -100,6 +100,18 @@ export function today(now = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+/** Yesterday as YYYY-MM-DD in local time. */
+export function yesterday(now = new Date()): string {
+  const d = new Date(now);
+  d.setDate(d.getDate() - 1);
+  return today(d);
+}
+
+/** Splits "sci-fi, Rome ,  " into ["sci-fi", "Rome"]. Validation happens later. */
+export function parseTags(text: string): string[] {
+  return text.split(',').map((t) => t.trim()).filter((t) => t !== '');
+}
+
 export function isValidDate(value: string): boolean {
   if (!DATE_RE.test(value)) return false;
   const [y, m, d] = value.split('-').map(Number) as [number, number, number];
