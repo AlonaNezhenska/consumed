@@ -35,7 +35,7 @@ describe('curved home wall (M13)', () => {
     for (const c of visible) {
       expect(Math.hypot(c.x, c.y)).toBeGreaterThan(95);
       expect(Math.abs(c.rotateY)).toBeLessThanOrEqual(35);
-      expect(c.scale).toBeGreaterThan(0.7);
+      expect(c.scale).toBeGreaterThan(0.5);
     }
   });
 

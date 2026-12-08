@@ -7,8 +7,10 @@
     decideOpeningMode,
     getOpeningTimings,
     hasSeenOpening,
+    layoutPoster,
     markOpeningSeen,
     type OpeningMode,
+    type PosterLetter,
   } from './opening';
 
   interface Props {
@@ -17,32 +19,57 @@
   }
   let { items, ondone }: Props = $props();
 
+  const FONT = "'Arial Black', 'Helvetica Neue', Helvetica, Arial, system-ui, sans-serif";
+  const TILE_COUNT = 12;
+  const FALLBACK = ['#e85d3f', '#2b59c3', '#f2c14e', '#1d1d24', '#7fb069', '#c03fa1', '#ef8a62', '#4ecdc4', '#6b4e9b', '#ff6b9a', '#3a86ff', '#ffbe0b'];
+
   let mode = $state<OpeningMode>('full');
   let phase = $state<'covers' | 'pink' | 'fade'>('covers');
-  let visibleLetters = $state<Set<string>>(new Set());
+  let dropped = $state<Set<string>>(new Set());
   let coverUrls = $state<string[]>([]);
+  let poster = $state<PosterLetter[]>([]);
+  let dropMs = $state(560);
 
-  // Horizontal editorial filmstrip burst across the center of the white page (materials/16.56.01.mp4):
-  // small tiles at outer edges, larger overlapping covers through the center.
-  const SLOTS = [
-    { x: -38, y: 2, w: 28, h: 40, color: '#1b1d22' },
-    { x: -29, y: -4, w: 46, h: 64, color: '#7c3aed' },
-    { x: -18, y: 5, w: 66, h: 90, color: '#dc2626' },
-    { x: -7, y: -6, w: 82, h: 112, color: '#2563eb' },
-    { x: 5, y: 4, w: 86, h: 118, color: '#141418' },
-    { x: 17, y: -5, w: 68, h: 94, color: '#65c828' },
-    { x: 28, y: 6, w: 48, h: 68, color: '#f5c842' },
-    { x: 37, y: -2, w: 26, h: 38, color: '#c026d3' },
-  ] as const;
-
-  // Massive, cropped, nearly-touching poster grid (inspired by materials/16.56.09.jpeg CREATE cover).
-  const LETTER_POS: Record<(typeof LETTER_DROP_ORDER)[number], { area: string; tx: string; ty: string; rot: string }> = {
-    C: { area: 'c', tx: '-10%', ty: '-6%', rot: '-1.5deg' },
-    N: { area: 'n', tx: '8%', ty: '-4%', rot: '1.5deg' },
-    S: { area: 's', tx: '-8%', ty: '0%', rot: '1deg' },
-    M: { area: 'm', tx: '8%', ty: '2%', rot: '-1deg' },
-    D: { area: 'd', tx: '0%', ty: '6%', rot: '0deg' },
+  /** Deterministic scatter, so the pile looks hand-thrown but the same every time. */
+  const rand = (i: number, salt: number) => {
+    const v = Math.sin(i * 12.9898 + salt * 78.233) * 43758.5453;
+    return v - Math.floor(v);
   };
+  const tiles = Array.from({ length: TILE_COUNT }, (_, i) => {
+    const angle = i * 2.39996; // golden angle: arrivals from all around the page
+    return {
+      sx: Math.cos(angle) * 75,
+      sy: Math.sin(angle) * 75,
+      sr: (rand(i, 1) - 0.5) * 80,
+      ex: (rand(i, 2) - 0.5) * 34,
+      ey: (rand(i, 3) - 0.5) * 30,
+      er: (rand(i, 4) - 0.5) * 26,
+      delay: i * 55,
+    };
+  });
+
+  const tileColors = $derived.by(() => {
+    const live = items.filter((i) => i.deletedAt === undefined);
+    return tiles.map((_, i) => (live[i] ? TYPE_ENERGY_COLORS[live[i]!.type].hex : FALLBACK[i % FALLBACK.length]!));
+  });
+
+  /** Glyph bounds measured in this browser's own font, so each letter can be stretched to fill its cell. */
+  function measure(letter: string) {
+    const ctx = document.createElement('canvas').getContext('2d');
+    if (!ctx) return { left: 0, top: -72, width: 72, height: 72 };
+    ctx.font = `900 100px ${FONT}`;
+    const m = ctx.measureText(letter);
+    const left = m.actualBoundingBoxLeft ?? 0;
+    const right = m.actualBoundingBoxRight ?? m.width;
+    const asc = m.actualBoundingBoxAscent ?? 72;
+    const desc = m.actualBoundingBoxDescent ?? 0;
+    return { left: -left, top: -asc, width: left + right, height: asc + desc };
+  }
+  const boxes: Record<string, ReturnType<typeof measure>> = {};
+
+  function relayout() {
+    poster = layoutPoster(window.innerWidth, window.innerHeight);
+  }
 
   let finished = false;
   function finish() {
@@ -53,7 +80,10 @@
   }
 
   onMount(() => {
-    const withCovers = items.filter((i) => i.cover && i.deletedAt === undefined).slice(0, SLOTS.length);
+    for (const l of LETTER_DROP_ORDER) boxes[l] = measure(l);
+    relayout();
+
+    const withCovers = items.filter((i) => i.cover && i.deletedAt === undefined).slice(0, TILE_COUNT);
     const urls = withCovers.map((i) => URL.createObjectURL(i.cover!));
     coverUrls = urls;
 
@@ -61,31 +91,21 @@
     const chosen = decideOpeningMode(reduced, hasSeenOpening());
     mode = chosen;
     const t = getOpeningTimings(chosen);
+    dropMs = t.dropMs;
     const timers: ReturnType<typeof setTimeout>[] = [];
 
     if (chosen === 'reduced') {
       phase = 'pink';
-      visibleLetters = new Set(LETTER_DROP_ORDER);
-      timers.push(setTimeout(() => (phase = 'fade'), t.fadeOutAtMs));
-      timers.push(setTimeout(finish, t.totalMs));
+      dropped = new Set(LETTER_DROP_ORDER);
     } else {
-      if (chosen === 'short') {
-        phase = 'pink';
-      } else {
-        timers.push(setTimeout(() => (phase = 'pink'), t.pinkAtMs));
-      }
-
+      if (chosen === 'short') phase = 'pink';
+      else timers.push(setTimeout(() => (phase = 'pink'), t.pinkAtMs));
       LETTER_DROP_ORDER.forEach((letter, idx) => {
-        timers.push(
-          setTimeout(() => {
-            visibleLetters = new Set([...visibleLetters, letter]);
-          }, t.lettersStartMs + idx * t.letterStepMs),
-        );
+        timers.push(setTimeout(() => (dropped = new Set([...dropped, letter])), t.lettersStartMs + idx * t.letterStepMs));
       });
-
-      timers.push(setTimeout(() => (phase = 'fade'), t.fadeOutAtMs));
-      timers.push(setTimeout(finish, t.totalMs));
     }
+    timers.push(setTimeout(() => (phase = 'fade'), t.fadeOutAtMs));
+    timers.push(setTimeout(finish, t.totalMs));
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' || e.key === ' ' || e.key === 'Enter') {
@@ -94,74 +114,73 @@
       }
     };
     window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', relayout);
 
     return () => {
       timers.forEach(clearTimeout);
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', relayout);
       urls.forEach((u) => URL.revokeObjectURL(u));
     };
   });
-
-  const placeholderColors = $derived(
-    items.length > 0
-      ? items.slice(0, SLOTS.length).map((i) => TYPE_ENERGY_COLORS[i.type].hex)
-      : SLOTS.map((s) => s.color),
-  );
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <div
   class="opening"
-  class:pink={phase === 'pink' || phase === 'fade'}
+  class:pink={phase !== 'covers'}
   class:fade={phase === 'fade'}
   class:reduced={mode === 'reduced'}
   onclick={finish}
   role="region"
   aria-label="consumed"
+  style:--drop-ms={`${dropMs}ms`}
 >
   <span class="visually-hidden">consumed</span>
 
-  {#if mode === 'full' && phase === 'covers'}
-    <div class="covers-stage" aria-hidden="true">
-      {#each SLOTS as slot, i (i)}
+  {#if mode === 'full'}
+    <!-- Your covers gather on a white page (materials/16.56.01.mp4). -->
+    <div class="pile" aria-hidden="true">
+      {#each tiles as tile, i (i)}
         <div
-          class="cover-tile"
-          style:--x={`${slot.x}vw`}
-          style:--y={`${slot.y}vh`}
-          style:--w={`${slot.w}px`}
-          style:--h={`${slot.h}px`}
-          style:--delay={`${i * 55}ms`}
-          style:background={placeholderColors[i] ?? slot.color}
+          class="tile"
+          style:--sx={`${tile.sx}vmax`}
+          style:--sy={`${tile.sy}vmax`}
+          style:--sr={`${tile.sr}deg`}
+          style:--ex={`${tile.ex}vmin`}
+          style:--ey={`${tile.ey}vmin`}
+          style:--er={`${tile.er}deg`}
+          style:--delay={`${tile.delay}ms`}
+          style:background={tileColors[i]}
         >
-          {#if coverUrls[i]}
-            <img src={coverUrls[i]} alt="" />
-          {/if}
+          {#if coverUrls[i]}<img src={coverUrls[i]} alt="" />{:else}<span class="tile-lines"></span>{/if}
         </div>
       {/each}
     </div>
   {/if}
 
-  {#if phase === 'pink' || phase === 'fade'}
-    <div class="poster" aria-hidden="true">
-      {#each ['C', 'N', 'S', 'M', 'D'] as const as letter (letter)}
-        {@const pos = LETTER_POS[letter]}
-        <span
-          class="glyph"
-          class:dropped={visibleLetters.has(letter)}
-          style:grid-area={pos.area}
-          style:--tx={pos.tx}
-          style:--ty={pos.ty}
-          style:--rot={pos.rot}
+  <!-- Then huge letters drop in, one after another: D, M, S, N, C (materials/16.56.09.jpeg). -->
+  <div class="poster" aria-hidden="true">
+    {#each poster as cell (cell.letter)}
+      {#if dropped.has(cell.letter) && boxes[cell.letter]}
+        {@const b = boxes[cell.letter]!}
+        <div
+          class="cell"
+          style:left={`${cell.x}px`}
+          style:top={`${cell.y}px`}
+          style:width={`${cell.w}px`}
+          style:height={`${cell.h}px`}
+          style:--rot={`${cell.rot}deg`}
         >
-          {letter}
-        </span>
-      {/each}
-    </div>
-  {/if}
+          <svg class="glyph" viewBox={`${b.left} ${b.top} ${b.width} ${b.height}`} preserveAspectRatio="none">
+            <text x="0" y="0" font-family={FONT} font-weight="900" font-size="100">{cell.letter}</text>
+          </svg>
+        </div>
+      {/if}
+    {/each}
+  </div>
 
-  <button type="button" class="skip" onclick={(e) => { e.stopPropagation(); finish(); }}>
-    Skip
-  </button>
+  <button type="button" class="skip" onclick={(e) => { e.stopPropagation(); finish(); }}>Skip</button>
 </div>
 
 <style>
@@ -169,16 +188,14 @@
     position: fixed;
     inset: 0;
     z-index: 100;
-    display: grid;
-    place-items: center;
     overflow: hidden;
     background: #ffffff;
-    transition: background-color 320ms ease, opacity 360ms ease;
+    transition: background-color 420ms ease, opacity 380ms ease;
     cursor: pointer;
   }
 
   .opening.pink {
-    background: #fdf0f4;
+    background: #fdeef2;
   }
 
   .opening.fade {
@@ -186,86 +203,114 @@
     pointer-events: none;
   }
 
-  .covers-stage {
-    position: relative;
-    width: 100%;
-    height: 100%;
+  /* ---------- Covers gather ---------- */
+  .pile {
+    position: absolute;
+    inset: 0;
     display: grid;
     place-items: center;
+    transition:
+      transform 420ms cubic-bezier(0.5, 0, 0.75, 0),
+      opacity 380ms ease;
   }
 
-  .cover-tile {
+  .opening.pink .pile {
+    transform: scale(0.7);
+    opacity: 0;
+  }
+
+  .tile {
     position: absolute;
-    width: var(--w);
-    height: var(--h);
-    border-radius: 2px;
+    width: clamp(84px, 24vmin, 200px);
+    aspect-ratio: 3 / 4;
+    border-radius: 4px;
     overflow: hidden;
-    box-shadow: 0 8px 20px rgb(0 0 0 / 0.14);
-    animation: filmstrip 1150ms cubic-bezier(0.25, 0.9, 0.3, 1) var(--delay) both;
+    box-shadow:
+      0 18px 40px rgb(20 10 20 / 0.18),
+      0 2px 6px rgb(20 10 20 / 0.1);
+    animation: gather 900ms cubic-bezier(0.18, 0.85, 0.25, 1) var(--delay) both;
   }
 
-  .cover-tile img {
+  .tile img {
+    display: block;
     width: 100%;
     height: 100%;
     object-fit: cover;
-    display: block;
   }
 
-  @keyframes filmstrip {
-    0% {
+  /* Placeholder covers: a hint of a title block, like a real jacket. */
+  .tile-lines {
+    position: absolute;
+    left: 12%;
+    right: 22%;
+    bottom: 12%;
+    height: 14%;
+    border-top: 3px solid rgb(255 255 255 / 0.75);
+    border-bottom: 3px solid rgb(255 255 255 / 0.45);
+  }
+
+  @keyframes gather {
+    from {
       opacity: 0;
-      transform: translate(calc(var(--x) - 28vw), var(--y)) scale(0.35);
+      transform: translate(var(--sx), var(--sy)) rotate(var(--sr)) scale(1.25);
     }
-    30% {
+    20% {
       opacity: 1;
-      transform: translate(calc(var(--x) * 0.65), var(--y)) scale(1.06);
     }
-    68% {
+    to {
       opacity: 1;
-      transform: translate(calc(var(--x) * 1.05), var(--y)) scale(1);
-    }
-    100% {
-      opacity: 0;
-      transform: translate(calc(var(--x) + 34vw), var(--y)) scale(0.3);
+      transform: translate(var(--ex), var(--ey)) rotate(var(--er)) scale(1);
     }
   }
 
-  /* Huge, edge-bleeding, ultra-heavy CNSMD poster grid */
+  /* ---------- CNSMD poster ---------- */
   .poster {
     position: absolute;
-    inset: -8vh -8vw;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-rows: 1fr 1fr 1fr;
-    grid-template-areas:
-      'c n'
-      's m'
-      'd d';
-    align-items: center;
-    justify-items: center;
+    inset: 0;
     pointer-events: none;
   }
 
-  .glyph {
-    font-family: 'Arial Black', Impact, system-ui, -apple-system, sans-serif;
-    font-weight: 900;
-    font-size: clamp(11.5rem, 42vmin, 26rem);
-    line-height: 0.72;
-    letter-spacing: -0.08em;
-    color: #0e0c0f;
-    opacity: 0;
-    transform: translate(var(--tx), -60vh) rotate(var(--rot)) scale(1.05);
-    transition: transform 280ms cubic-bezier(0.2, 0.95, 0.3, 1), opacity 100ms ease;
+  .cell {
+    position: absolute;
+    transform: rotate(var(--rot));
   }
 
-  .glyph.dropped {
-    opacity: 1;
-    transform: translate(var(--tx), var(--ty)) rotate(var(--rot)) scale(1);
+  .glyph {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    fill: #121014;
+    transform-origin: 50% 100%;
+    animation: drop var(--drop-ms, 560ms) both;
+  }
+
+  /* Falls fast, lands with a little squash, settles. */
+  @keyframes drop {
+    0% {
+      transform: translateY(-120vh);
+      animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.4);
+    }
+    62% {
+      transform: translateY(0) scale(1.03, 0.9);
+      animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1);
+    }
+    82% {
+      transform: translateY(-1.5%) scale(0.99, 1.02);
+    }
+    100% {
+      transform: translateY(0) scale(1, 1);
+    }
   }
 
   .opening.reduced .glyph {
-    transition: opacity 200ms ease;
-    transform: translate(var(--tx), var(--ty)) rotate(var(--rot)) scale(1);
+    animation: appear 200ms ease both;
+  }
+
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
   }
 
   .skip {
@@ -274,10 +319,10 @@
     bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
     min-height: var(--target);
     padding: 0 var(--space-4);
-    border: 1px solid rgb(14 12 15 / 0.18);
+    border: 1px solid rgb(18 16 20 / 0.18);
     border-radius: var(--radius-pill);
-    background: rgb(255 255 255 / 0.88);
-    color: #0e0c0f;
+    background: rgb(255 255 255 / 0.9);
+    color: #121014;
     font-size: var(--text-sm);
     font-weight: 700;
     cursor: pointer;

@@ -520,6 +520,18 @@
     cursor: pointer;
   }
 
+  /* Small phones: slightly narrower icons so the logo never runs into them. */
+  @media (max-width: 400px) {
+    .top:not(.sub) {
+      padding-inline: var(--space-3);
+    }
+    .icon-btn,
+    button.icon-btn {
+      width: 2.5rem;
+      font-size: 1.25rem;
+    }
+  }
+
   .icon-btn[aria-pressed='true'] {
     background: var(--surface-2);
     color: var(--text);

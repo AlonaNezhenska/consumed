@@ -24,20 +24,40 @@
   let { allItems, items, filtered = false, onopen, onadd, onclearfilters, listMode = $bindable(false) }: Props = $props();
 
   let stage = $state<HTMLElement>();
+  let track = $state<HTMLElement>();
   let stageW = $state(390);
   let stageH = $state(620);
+  /** How far the page has scrolled through the wall (native scrolling drives it). */
   let scrollY = $state(0);
-  let scrollX = $state(0);
 
   const energyMix = $derived(computeEnergyMix(allItems));
-  const orbSize = $derived(stageW < 480 ? 196 : 256);
+  const orbSize = $derived(stageW < 480 ? 168 : stageW < 900 ? 220 : 256);
   const metrics = $derived(getWallMetrics(items.length, stageW, stageH));
   const visibleCards = $derived(
-    listMode ? [] : computeVisibleWallCards(items, scrollY, scrollX, stageW, stageH, orbSize / 2 + 12),
+    listMode ? [] : computeVisibleWallCards(items, scrollY, 0, stageW, stageH, orbSize / 2 + 8),
   );
 
+  /** The stage is sticky inside the tall track: the gap between their tops is how far we've scrolled. */
+  function readScroll() {
+    if (!stage || !track) return;
+    const y = stage.getBoundingClientRect().top - track.getBoundingClientRect().top;
+    scrollY = Math.max(0, Math.min(metrics.maxScrollY, y));
+  }
+
+  let frame = 0;
+  function onScroll() {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      readScroll();
+    });
+  }
+
+  // Re-read after layout changes (resize, filters, new items).
   $effect(() => {
-    if (scrollY > metrics.maxScrollY) scrollY = metrics.maxScrollY;
+    void metrics.totalHeight;
+    void stageW;
+    readScroll();
   });
 
   onMount(() => {
@@ -47,65 +67,14 @@
       if (e.matches) listMode = true;
     };
     mq.addEventListener('change', onMq);
-
-    const measure = () => {
-      if (!stage) return;
-      stageW = stage.clientWidth || window.innerWidth;
-      stageH = stage.clientHeight || window.innerHeight - 140;
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    if (stage) ro.observe(stage);
-
     return () => {
-      ro.disconnect();
+      cancelAnimationFrame(frame);
       mq.removeEventListener('change', onMq);
     };
   });
-
-  let dragging = false;
-  let moved = false;
-  let startX = 0;
-  let startY = 0;
-  let baseScrollX = 0;
-  let baseScrollY = 0;
-
-  function onPointerDown(e: PointerEvent) {
-    if (listMode || e.button !== 0) return;
-    dragging = true;
-    moved = false;
-    startX = e.clientX;
-    startY = e.clientY;
-    baseScrollX = scrollX;
-    baseScrollY = scrollY;
-  }
-
-  function onPointerMove(e: PointerEvent) {
-    if (!dragging) return;
-    const dx = e.clientX - startX;
-    const dy = e.clientY - startY;
-    if (Math.hypot(dx, dy) > 6) moved = true;
-    scrollX = Math.max(-110, Math.min(110, baseScrollX + dx * 0.5));
-    scrollY = Math.max(0, Math.min(metrics.maxScrollY, baseScrollY - dy));
-  }
-
-  function onPointerUp() {
-    dragging = false;
-    if (Math.abs(scrollX) > 2) scrollX = 0;
-  }
-
-  function onWheel(e: WheelEvent) {
-    if (listMode || items.length === 0) return;
-    e.preventDefault();
-    scrollY = Math.max(0, Math.min(metrics.maxScrollY, scrollY + e.deltaY));
-  }
-
-  function handleCardClick(e: MouseEvent, item: Item) {
-    e.preventDefault();
-    if (moved) return;
-    onopen(item);
-  }
 </script>
+
+<svelte:window onscroll={onScroll} />
 
 <div class="home-shell">
   {#if allItems.length === 0}
@@ -146,48 +115,41 @@
       {/if}
     </div>
   {:else}
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div
-      class="wall-stage"
-      bind:this={stage}
-      onpointerdown={onPointerDown}
-      onpointermove={onPointerMove}
-      onpointerup={onPointerUp}
-      onpointercancel={onPointerUp}
-      onwheel={onWheel}
-    >
-      <div class="center-energy">
-        <Energy mix={energyMix} size={orbSize} />
-      </div>
+    <div class="wall-track" bind:this={track} style:height={`${metrics.totalHeight}px`}>
+      <div class="wall-stage" bind:this={stage} bind:clientWidth={stageW} bind:clientHeight={stageH} style:--card-w={`${metrics.cardW}px`}>
+        <div class="center-energy">
+          <Energy mix={energyMix} size={orbSize} />
+        </div>
 
-      {#if items.length === 0 && filtered}
-        <div class="wall-empty">
-          <p>Nothing matches these filters.</p>
-          {#if onclearfilters}
-            <button type="button" class="pill-btn" onclick={onclearfilters}>Show everything</button>
-          {/if}
-        </div>
-      {:else}
-        <div class="cards-layer" aria-label="Your consumed wall">
-          {#each visibleCards as card (card.item.id)}
-            <a
-              class="wall-card"
-              href={routeHash.item(card.item.id)}
-              onclick={(e) => handleCardClick(e, card.item)}
-              style:transform={`translate(-50%, -50%) translate3d(${card.x.toFixed(1)}px, ${card.y.toFixed(1)}px, 0) perspective(820px) rotateY(${card.rotateY.toFixed(1)}deg) rotateX(${card.rotateX.toFixed(1)}deg) scale(${card.scale.toFixed(3)})`}
-              style:opacity={card.opacity}
-            >
-              <div class="card-media">
-                <Cover cover={card.item.cover} type={card.item.type} />
-              </div>
-              <div class="card-info">
-                <span class="card-title">{card.item.title}</span>
-                <span class="card-sub">{card.item.genre ?? TYPE_LABELS[card.item.type]}</span>
-              </div>
-            </a>
-          {/each}
-        </div>
-      {/if}
+        {#if items.length === 0 && filtered}
+          <div class="wall-empty">
+            <p>Nothing matches these filters.</p>
+            {#if onclearfilters}
+              <button type="button" class="pill-btn" onclick={onclearfilters}>Show everything</button>
+            {/if}
+          </div>
+        {:else}
+          <div class="cards-layer" aria-label="Your consumed wall">
+            {#each visibleCards as card (card.item.id)}
+              <a
+                class="wall-card"
+                href={routeHash.item(card.item.id)}
+                onclick={(e) => { e.preventDefault(); onopen(card.item); }}
+                style:transform={`translate(-50%, -50%) translate3d(${card.x.toFixed(1)}px, ${card.y.toFixed(1)}px, 0) perspective(900px) rotateY(${card.rotateY.toFixed(1)}deg) rotateX(${card.rotateX.toFixed(1)}deg) scale(${card.scale.toFixed(3)})`}
+                style:opacity={card.opacity}
+              >
+                <div class="card-media">
+                  <Cover cover={card.item.cover} type={card.item.type} />
+                </div>
+                <div class="card-info">
+                  <span class="card-title">{card.item.title}</span>
+                  <span class="card-sub">{card.item.genre ?? TYPE_LABELS[card.item.type]}</span>
+                </div>
+              </a>
+            {/each}
+          </div>
+        {/if}
+      </div>
     </div>
   {/if}
 </div>
@@ -235,24 +197,24 @@
     font-size: var(--text-md);
   }
 
-  /* Full-bleed curved gallery wall (materials/16.56.04.jpeg) */
-  .wall-stage {
+  /* Curved gallery wall (materials/16.56.04.jpeg). The page itself scrolls:
+     the tall track gives the scroll length, the stage stays pinned under the header. */
+  .wall-track {
     position: relative;
-    flex: 1;
-    min-height: 70dvh;
-    overflow: hidden;
-    touch-action: none;
-    cursor: grab;
+    margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
   }
 
-  .wall-stage:active {
-    cursor: grabbing;
+  .wall-stage {
+    position: sticky;
+    top: var(--header-h, 0px);
+    height: calc(100dvh - var(--header-h, 0px));
+    overflow: hidden;
   }
 
   .center-energy {
     position: absolute;
     left: 50%;
-    top: 40%;
+    top: 46%;
     transform: translate(-50%, -50%);
     z-index: 4;
     pointer-events: none;
@@ -267,21 +229,30 @@
   .wall-card {
     position: absolute;
     left: 50%;
-    top: 40%;
-    width: 7.8rem;
-    padding: 0.45rem;
+    top: 46%;
+    width: var(--card-w, 7rem);
+    padding: 0.4rem;
     border: 0;
-    border-radius: 1rem;
+    border-radius: 0.9rem;
     background: var(--surface);
     color: var(--text);
     text-decoration: none;
     box-shadow:
-      0 14px 34px rgb(16 12 10 / 0.11),
+      0 12px 28px rgb(16 12 10 / 0.1),
       0 2px 6px rgb(16 12 10 / 0.06);
     will-change: transform;
     display: flex;
     flex-direction: column;
     gap: 0.35rem;
+    transition: box-shadow 160ms ease;
+  }
+
+  @media (hover: hover) {
+    .wall-card:hover {
+      box-shadow:
+        0 18px 40px rgb(16 12 10 / 0.18),
+        0 3px 8px rgb(16 12 10 / 0.08);
+    }
   }
 
   .wall-card:focus-visible {
@@ -309,7 +280,7 @@
   }
 
   .card-title {
-    font-size: 0.78rem;
+    font-size: clamp(0.74rem, calc(var(--card-w, 7rem) * 0.075), 0.9rem);
     font-weight: 700;
     line-height: 1.2;
     overflow: hidden;
@@ -318,7 +289,7 @@
   }
 
   .card-sub {
-    font-size: 0.66rem;
+    font-size: clamp(0.64rem, calc(var(--card-w, 7rem) * 0.062), 0.76rem);
     color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
