@@ -4,7 +4,8 @@
  * validation as the add form. Nothing is saved here; the caller shows a
  * preview and saves only after the user confirms.
  */
-import { SCHEMA_VERSION, validateItem, validateJournal, type Item } from './model';
+import { SCHEMA_VERSION, validateItem, type Item } from './model';
+import { mapImages, validatePages } from './notebook/page';
 import { fold } from './library';
 
 // Covers are included, at roughly 50 KB each, so 100 MB fits about 2,000 of them.
@@ -17,7 +18,7 @@ export const MAX_IMPORT_ITEMS = 20_000;
 const ALLOWED_KEYS = new Set([
   'id', 'type', 'title', 'creator', 'status', 'dateFinished',
   'rating', 'note', 'tags', 'createdAt', 'updatedAt',
-  'genre', 'audiobook', 'pages', 'words', 'minutes', 'episodes', 'journal', 'cover',
+  'genre', 'audiobook', 'pages', 'words', 'minutes', 'episodes', 'notebook', 'cover',
 ]);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -26,7 +27,7 @@ export interface ExportFile {
   app: 'consumed';
   schemaVersion: number;
   exportedAt: string;
-  items: (Omit<Item, 'cover' | 'deletedAt'> & { cover?: string })[];
+  items: (Omit<Item, 'cover' | 'deletedAt' | 'notebook'> & { cover?: string; notebook?: unknown[] })[];
 }
 
 /** Active items only, without covers (see toExportWithCovers). */
@@ -37,17 +38,22 @@ export function toExport(items: Item[], now = new Date()): ExportFile {
     exportedAt: now.toISOString(),
     items: items
       .filter((i) => i.deletedAt === undefined)
-      .map(({ cover: _c, deletedAt: _d, ...rest }) => rest),
+      .map(({ cover: _c, deletedAt: _d, notebook: _n, ...rest }) => rest),
   };
 }
 
-/** Like toExport, with each cover as a base64 data URL so the file is a full backup. */
+/**
+ * Like toExport, with covers and notebook pages, images as base64 data
+ * URLs, so the file is a full backup.
+ */
 export async function toExportWithCovers(items: Item[], now = new Date()): Promise<ExportFile> {
   const out = toExport(items, now);
   const byId = new Map(items.map((i) => [i.id, i]));
   for (const entry of out.items) {
     const cover = byId.get(entry.id)?.cover;
     if (cover) entry.cover = await blobToDataUrl(cover);
+    const notebook = byId.get(entry.id)?.notebook;
+    if (notebook?.length) entry.notebook = await mapImages(notebook, blobToDataUrl);
   }
   return out;
 }
@@ -162,11 +168,11 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
       dateFinished: r.dateFinished, rating: r.rating, note: r.note, tags: r.tags,
       genre: r.genre, audiobook: r.audiobook, pages: r.pages, words: r.words, minutes: r.minutes, episodes: r.episodes,
     });
-    const journal = validateJournal(r.journal, now);
+    const notebook = validatePages(r.notebook, dataUrlToBlob);
     const cover = r.cover === undefined ? null : dataUrlToBlob(r.cover);
     const timeOk = (v: unknown) => v === undefined || (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= now + 86_400_000);
     if (!check.ok || !timeOk(r.createdAt) || !timeOk(r.updatedAt) || (r.dateFinished === undefined)
-      || journal === null || (r.cover !== undefined && cover === null)) {
+      || notebook === null || (r.cover !== undefined && cover === null)) {
       invalid++;
       continue;
     }
@@ -185,7 +191,7 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
       createdAt: (r.createdAt as number | undefined) ?? now,
       // Keep the file's times so export → import gives identical data.
       updatedAt: (r.updatedAt as number | undefined) ?? (r.createdAt as number | undefined) ?? now,
-      ...(journal.length ? { journal } : {}),
+      ...(notebook.length ? { notebook } : {}),
       ...(cover ? { cover } : {}),
     });
   }

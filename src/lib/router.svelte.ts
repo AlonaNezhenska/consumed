@@ -10,11 +10,15 @@
  *   #/settings         Settings
  *   #/year             Your year
  *   #/shelf            Everything finished, as covers
+ *   #/notebook         Every notebook page, to leaf through
+ *   #/item/<id>/notebook[/<n>]  One item's notebook, at page n
  */
 
 export type Route =
   | { name: 'list' }
   | { name: 'item'; id: string; edit: boolean }
+  | { name: 'notebook'; id: string; page: number }
+  | { name: 'notebooks' }
   | { name: 'deleted' }
   | { name: 'settings' }
   | { name: 'year' }
@@ -23,7 +27,12 @@ export type Route =
 // Ids are UUIDs; anything else is treated as an unknown page.
 const ITEM_RE = /^#\/item\/([0-9a-f-]{36})(\/edit)?$/i;
 
+const NOTEBOOK_RE = /^#\/item\/([0-9a-f-]{36})\/notebook(?:\/(\d{1,3}))?$/i;
+
 export function parseHash(hash: string): Route {
+  const nb = NOTEBOOK_RE.exec(hash);
+  if (nb) return { name: 'notebook', id: nb[1]!.toLowerCase(), page: Math.max(0, Number(nb[2] ?? 1) - 1) };
+  if (hash === '#/notebook') return { name: 'notebooks' };
   const m = ITEM_RE.exec(hash);
   if (m) return { name: 'item', id: m[1]!.toLowerCase(), edit: m[2] !== undefined };
   if (hash === '#/deleted') return { name: 'deleted' };
@@ -41,6 +50,9 @@ export const routeHash = {
   settings: '#/settings',
   year: '#/year',
   shelf: '#/shelf',
+  notebooks: '#/notebook',
+  /** n counts from 0; the address shows it from 1. */
+  notebook: (id: string, n = 0) => (n > 0 ? `#/item/${id}/notebook/${n + 1}` : `#/item/${id}/notebook`),
 };
 
 interface EntryState {

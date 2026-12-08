@@ -36,8 +36,9 @@ npm run e2e      # browser tests + accessibility checks (first time: npx playwri
 
 ## Reading, watching and your shelf
 
-- **On the go:** everything marked *In progress* sits at the top of the library. “Add note” opens its notes and quotes.
-- **Notes and quotes:** each item keeps a journal of notes, comments and quotes, with an optional page, chapter or episode.
+- **On the go:** everything marked *In progress* sits at the top of the library, with a button to its notebook.
+- **Notebook:** every book, film or series has notebook pages you can fill freely, like a scrapbook: text boxes anywhere, photos (with washi tape, polaroid or clip frames), stickers, and a pen to draw over everything. Things can overlap; drag to move, use the corner handle to resize, rotate and layer from the toolbar. Select text to highlight it in pastel colours or save it as a quote; quotes also show on the item's page. Pages autosave.
+- **Leaf through it all (📔):** every notebook page, book after book, in a notebook that opens and turns its pages (two pages side by side on wide screens). Arrow keys and swiping turn pages. Animations are skipped if your device asks for reduced motion.
 - **Covers:** turn on Lookup in Settings to get covers and details from Open Library and Wikidata, or add your own image (“Add a cover image” / “Change cover”). Your photos are shrunk to 600 px and re-saved, which drops hidden data such as location.
 - **Your shelf (📚):** everything you've finished, as covers grouped by category, year or type, with filters (books only, books and films, and so on). It shows words read (pages × 250 when there's no word count) and hours of films and series. Audiobooks count as read unless you switch them off.
 - **Categories with AI (optional, off by default):** Settings → AI categories. Pick one:

@@ -3,7 +3,7 @@
   import { applyFilters, emptyFilters, groupByMonth, isFiltering, yearsOf, type Filters } from './library';
   import Row from './Row.svelte';
   import Cover from './Cover.svelte';
-  import { journalFocus } from './journalFocus';
+  import { navigate, routeHash } from './router.svelte';
 
   interface Props {
     items: Item[];
@@ -84,16 +84,16 @@
               <a class="card-title" href={`#/item/${item.id}`} onclick={(e) => { e.preventDefault(); onopen(item); }}>{item.title}</a>
               {#if item.creator}<span class="card-by">{item.creator}</span>{/if}
               <span class="card-notes">
-                {#if item.journal?.length}
-                  {item.journal.length} {item.journal.length === 1 ? 'note' : 'notes'}
+                {#if item.notebook?.length}
+                  {item.notebook.length} {item.notebook.length === 1 ? 'notebook page' : 'notebook pages'}
                 {:else}
-                  No notes yet
+                  Notebook not started
                 {/if}
               </span>
             </div>
-            <button type="button" class="add-note" onclick={() => { journalFocus.id = item.id; onopen(item); }}>
-              <span aria-hidden="true">✎</span> Add note<span class="visually-hidden"> to {item.title}</span>
-            </button>
+            <a class="add-note" href={routeHash.notebook(item.id)} onclick={(e) => { e.preventDefault(); navigate(routeHash.notebook(item.id)); }}>
+              <span aria-hidden="true">📔</span> Notebook<span class="visually-hidden"> for {item.title}</span>
+            </a>
           </li>
         {/each}
       </ul>
@@ -258,6 +258,10 @@
   }
 
   .add-note {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    text-decoration: none;
     justify-self: start;
     min-height: var(--target);
     padding: 0 var(--space-3);

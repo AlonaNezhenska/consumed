@@ -1,6 +1,7 @@
 import { Dexie, type EntityTable } from 'dexie';
 import { isExpired } from './library';
-import { LIMITS, SCHEMA_VERSION, validateItem, validateJournal, type Item, type ItemInput, type FieldError, type JournalKind, type JournalEntry } from './model';
+import { LIMITS, SCHEMA_VERSION, validateItem, type Item, type ItemInput, type FieldError } from './model';
+import { validatePages, type Page } from './notebook/page';
 
 /**
  * Local storage in IndexedDB. Everything stays on this device.
@@ -55,7 +56,7 @@ export async function updateItem(id: string, input: ItemInput, database: Consume
     createdAt: existing.createdAt,
     updatedAt: Date.now(),
     ...(existing.cover ? { cover: existing.cover } : {}),
-    ...(existing.journal?.length ? { journal: existing.journal } : {}),
+    ...(existing.notebook?.length ? { notebook: existing.notebook } : {}),
     ...(existing.deletedAt ? { deletedAt: existing.deletedAt } : {}),
   };
   await database.items.put(item);
@@ -118,12 +119,12 @@ export async function importItems(items: Omit<Item, 'deletedAt'>[], database: Co
   const checked: Item[] = items.map((raw) => {
     const result = validateItem(raw);
     if (!result.ok) throw new ValidationError(result.errors);
-    const journal = validateJournal(raw.journal);
-    if (journal === null) throw new Error('Bad journal');
+    const notebook = validatePages(raw.notebook, (v) => (v instanceof Blob && isStorableImage(v) ? v : null));
+    if (notebook === null) throw new Error('Bad notebook');
     if (raw.cover && !isStorableImage(raw.cover)) throw new Error('Bad cover');
     return {
       ...result.value, id: raw.id, createdAt: raw.createdAt, updatedAt: raw.updatedAt,
-      ...(journal.length ? { journal } : {}),
+      ...(notebook.length ? { notebook } : {}),
       ...(raw.cover ? { cover: raw.cover } : {}),
     };
   });
@@ -148,39 +149,16 @@ export async function setCover(id: string, cover: Blob | null, database: Consume
   });
 }
 
-/** Adds a note or quote to an item's journal. */
-export async function addJournalEntry(
-  id: string, entry: { kind: JournalKind; text: string; place?: string }, database: ConsumedDB = db,
-): Promise<void> {
-  const text = entry.text.trim();
-  const place = entry.place?.trim() ?? '';
-  if (!text) throw new Error('Write something first.');
-  if (text.length > LIMITS.journalText) throw new Error(`Keep it under ${LIMITS.journalText} characters.`);
-  if (place.length > LIMITS.journalPlace) throw new Error(`Keep the page or time under ${LIMITS.journalPlace} characters.`);
+/**
+ * Saves an item's notebook pages. They are checked like an import, so a
+ * bug in the editor can never store something unreadable.
+ */
+export async function saveNotebook(id: string, pages: Page[], database: ConsumedDB = db): Promise<void> {
+  const checked = validatePages(pages, (v) => (v instanceof Blob && isStorableImage(v) ? v : null));
+  if (checked === null) throw new Error('Those pages could not be saved.');
   await database.items.where('id').equals(id).modify((item) => {
-    const journal = item.journal ?? [];
-    if (journal.length >= LIMITS.journal) throw new Error('This journal is full.');
-    journal.push({ id: crypto.randomUUID(), at: Date.now(), kind: entry.kind, text, ...(place ? { place } : {}) });
-    item.journal = journal;
-    item.updatedAt = Date.now();
-  });
-}
-
-export async function removeJournalEntry(id: string, entryId: string, database: ConsumedDB = db): Promise<void> {
-  await database.items.where('id').equals(id).modify((item) => {
-    item.journal = (item.journal ?? []).filter((e) => e.id !== entryId);
-    if (item.journal.length === 0) delete item.journal;
-    item.updatedAt = Date.now();
-  });
-}
-
-/** Puts back an entry removed a moment ago (Undo). */
-export async function restoreJournalEntry(id: string, entry: JournalEntry, database: ConsumedDB = db): Promise<void> {
-  await database.items.where('id').equals(id).modify((item) => {
-    const journal = (item.journal ?? []).filter((e) => e.id !== entry.id);
-    journal.push(entry);
-    journal.sort((a, b) => a.at - b.at);
-    item.journal = journal;
+    if (checked.length) item.notebook = checked;
+    else delete item.notebook;
     item.updatedAt = Date.now();
   });
 }

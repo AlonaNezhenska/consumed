@@ -26,28 +26,43 @@ describe('export', () => {
 
 describe('full backup', () => {
   const jpeg = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])], { type: 'image/jpeg' });
-  const journal = [{ id: crypto.randomUUID(), at: NOW - 500, kind: 'quote' as const, text: 'Fear is the mind-killer.', place: 'p. 8' }];
+  const notebook = [{
+    id: crypto.randomUUID(), paper: 'grid' as const, strokes: [{ pen: 'red' as const, size: 4, p: [10, 20, 30, 40] }],
+    blocks: [
+      { id: crypto.randomUUID(), kind: 'text' as const, x: 5, y: 5, w: 80, r: 0, z: 1, font: 'script' as const, size: 4, pen: 'ink' as const, runs: [{ t: 'Fear is ', hl: 'mint' as const }, { t: 'the mind-killer.', q: true as const }] },
+      { id: crypto.randomUUID(), kind: 'image' as const, x: 40, y: 30, w: 40, r: 3, z: 2, frame: 'polaroid' as const, image: jpeg },
+      { id: crypto.randomUUID(), kind: 'sticker' as const, x: 70, y: 70, w: 10, r: -8, z: 3, s: '★' },
+    ],
+  }];
 
   it('keeps covers, notes, quotes and lengths through export and import', async () => {
-    const items = [item({ cover: jpeg, journal, genre: 'Science fiction', pages: 412, audiobook: true })];
+    const items = [item({ cover: jpeg, notebook, genre: 'Science fiction', pages: 412, audiobook: true })];
     const text = JSON.stringify(await toExportWithCovers(items));
     const p = previewImport(text, [], NOW);
     if (!p.ok) throw new Error('import failed');
     const got = p.fresh[0]!;
-    expect(got.journal).toEqual(journal);
+    const { blocks, ...rest } = got.notebook![0]!;
+    expect(rest).toEqual({ id: notebook[0]!.id, paper: 'grid', strokes: notebook[0]!.strokes });
+    expect(blocks[0]).toEqual(notebook[0]!.blocks[0]);
+    expect(blocks[2]).toEqual(notebook[0]!.blocks[2]);
+    const img = blocks[1]!;
+    expect(img.kind === 'image' && img.image.type).toBe('image/jpeg');
     expect(got).toMatchObject({ genre: 'Science fiction', pages: 412, audiobook: true });
     expect(got.cover?.type).toBe('image/jpeg');
     expect(new Uint8Array(await got.cover!.arrayBuffer())).toEqual(new Uint8Array(await jpeg.arrayBuffer()));
   });
 
-  it('skips items with a bad cover or journal', () => {
+  it('skips items with a bad cover or notebook', () => {
     const base = { id: crypto.randomUUID(), type: 'book', title: 'A', status: 'finished', dateFinished: '2026-01-01', tags: [] };
     const bad = [
       { ...base, cover: 'data:text/html;base64,PHNjcmlwdD4=' },
       { ...base, cover: 'javascript:alert(1)' },
-      { ...base, journal: [{ id: 'x', at: 1, kind: 'note', text: 'hi' }] },
-      { ...base, journal: [{ ...journal[0], kind: 'script' }] },
-      { ...base, journal: [{ ...journal[0], extra: 1 }] },
+      { ...base, notebook: [{ id: 'x', paper: 'grid', blocks: [], strokes: [] }] },
+      { ...base, notebook: [{ ...notebook[0], paper: 'html' }] },
+      { ...base, notebook: [{ ...notebook[0], blocks: [{ ...notebook[0]!.blocks[0], runs: [{ t: 'x', hl: 'red; background:url(x)' }] }] }] },
+      { ...base, notebook: [{ ...notebook[0], blocks: [{ ...notebook[0]!.blocks[1], image: 'data:text/html;base64,PGI+' }] }] },
+      { ...base, notebook: [{ ...notebook[0], blocks: [{ ...notebook[0]!.blocks[2], s: '<img src=x>' }] }] },
+      { ...base, notebook: [{ ...notebook[0], blocks: [{ ...notebook[0]!.blocks[0], onclick: 'x' }] }] },
     ];
     for (const b of bad) {
       const p = previewImport(file([b]), [], NOW);

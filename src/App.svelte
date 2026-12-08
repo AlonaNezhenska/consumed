@@ -11,6 +11,8 @@
   import Settings from './lib/Settings.svelte';
   import YearView from './lib/YearView.svelte';
   import Shelf from './lib/Shelf.svelte';
+  import BookNotebook from './lib/notebook/BookNotebook.svelte';
+  import AllNotebook from './lib/notebook/AllNotebook.svelte';
   import ShortcutsHelp from './lib/ShortcutsHelp.svelte';
   import { onThisDay } from './lib/insights';
   import { parseLaunch } from './lib/launch';
@@ -77,7 +79,7 @@
   let current = $state<Item | null | undefined>(undefined);
   $effect(() => {
     const route = router.route;
-    if (route.name !== 'item') return;
+    if (route.name !== 'item' && route.name !== 'notebook') return;
     const found = items?.find((i) => i.id === route.id) ?? deleted.find((i) => i.id === route.id);
     if (found) {
       current = found;
@@ -106,7 +108,7 @@
   });
 
   const title = $derived(
-    router.route.name === 'deleted' ? 'Recently deleted' : router.route.name === 'settings' ? 'Settings' : router.route.name === 'year' ? 'Your year' : router.route.name === 'shelf' ? 'Your shelf' : router.route.name === 'item' ? (router.route.edit ? 'Edit' : 'Details') : 'consumed',
+    router.route.name === 'deleted' ? 'Recently deleted' : router.route.name === 'settings' ? 'Settings' : router.route.name === 'year' ? 'Your year' : router.route.name === 'shelf' ? 'Your shelf' : router.route.name === 'notebook' || router.route.name === 'notebooks' ? 'Notebook' : router.route.name === 'item' ? (router.route.edit ? 'Edit' : 'Details') : 'consumed',
   );
 
   function open(item: Item) {
@@ -207,6 +209,9 @@
     <a class="icon-btn shelf-btn" href={routeHash.shelf} onclick={(e) => { e.preventDefault(); navigate(routeHash.shelf); }}>
       <span aria-hidden="true">📚</span><span class="visually-hidden">Your shelf</span>
     </a>
+    <a class="icon-btn" href={routeHash.notebooks} onclick={(e) => { e.preventDefault(); navigate(routeHash.notebooks); }}>
+      <span aria-hidden="true">📔</span><span class="visually-hidden">Notebook</span>
+    </a>
     <a class="icon-btn" href={routeHash.year} onclick={(e) => { e.preventDefault(); navigate(routeHash.year); }}>
       <span aria-hidden="true">▦</span><span class="visually-hidden">Your year</span>
     </a>
@@ -219,7 +224,7 @@
   {/if}
 </header>
 
-<main class="content" style:--header-h={`${headerHeight}px`}>
+<main class="content" class:wide={router.route.name === 'notebooks'} style:--header-h={`${headerHeight}px`}>
   {#if failed}
     <p class="message" role="alert">
       Your library couldn't be opened. Private browsing can block storage; try a normal window.
@@ -278,7 +283,6 @@
           onedit={() => current && navigate(routeHash.edit(current.id), { replace: false })}
           ondone={() => goBack(routeHash.item(route.id))}
           onsaved={onedited}
-          onjournal={(it) => { current = it; void refresh(); }}
           ondelete={remove}
         />
       {/key}
@@ -289,6 +293,19 @@
     <YearView {items} onopen={open} />
   {:else if router.route.name === 'shelf'}
     <Shelf {items} onopen={open} onchanged={refresh} />
+  {:else if router.route.name === 'notebooks'}
+    <AllNotebook {items} />
+  {:else if router.route.name === 'notebook'}
+    {@const route = router.route}
+    {#if current && current.id === route.id}
+      {#key current.id}
+        <BookNotebook item={current} start={route.page} onsaved={refresh} />
+      {/key}
+    {:else if current === null}
+      <p class="message">This one isn't in your library anymore.</p>
+    {:else}
+      <p class="message">Opening…</p>
+    {/if}
   {:else if router.route.name === 'settings'}
     <Settings all={[...items, ...deleted]} onimported={refresh} />
   {/if}
@@ -410,6 +427,10 @@
     margin: 0 auto;
     padding: var(--space-4) var(--space-4) calc(var(--space-7) * 2.5);
   }
+  .content.wide {
+    max-width: 72rem;
+  }
+
 
   .message {
     color: var(--text-muted);

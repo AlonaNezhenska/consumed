@@ -1,5 +1,6 @@
 import { mount } from 'svelte';
 import './styles/base.css';
+import './styles/notebook.css';
 import App from './App.svelte';
 import { applyTheme, loadTheme } from './lib/theme';
 import { registerServiceWorker } from './lib/pwa';

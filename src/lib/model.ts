@@ -5,6 +5,7 @@
  * rejected, never "cleaned up". Error messages are fixed strings and never
  * echo the input back.
  */
+import type { Page } from './notebook/page';
 
 export const SCHEMA_VERSION = 2;
 
@@ -59,9 +60,6 @@ export const LIMITS = {
   tag: 40,
   tags: 20,
   genre: 40,
-  journalText: 2000,
-  journalPlace: 30,
-  journal: 500,
 } as const;
 
 /** Rough words on a printed page, used when only the page count is known. */
@@ -80,18 +78,6 @@ export const LENGTH_FIELDS: Record<ItemType, readonly ('pages' | 'words' | 'minu
 
 const NUMBER_LIMITS = { pages: 100_000, words: 50_000_000, minutes: 100_000, episodes: 10_000 } as const;
 
-export type JournalKind = 'note' | 'quote';
-
-/** A note or quote written while reading or watching. */
-export interface JournalEntry {
-  id: string;
-  /** When it was written (ms since 1970). */
-  at: number;
-  kind: JournalKind;
-  text: string;
-  /** Page, chapter or timestamp, as the user typed it. */
-  place?: string;
-}
 
 export interface Item {
   id: string;
@@ -115,8 +101,8 @@ export interface Item {
   minutes?: number;
   /** Series and podcasts: episodes watched or heard. */
   episodes?: number;
-  /** Notes and quotes along the way, oldest first. */
-  journal?: JournalEntry[];
+  /** Free-form notebook pages: text, photos, stickers and drawing. */
+  notebook?: Page[];
   /** Cover image stored locally. Never a remote URL. */
   cover?: Blob;
   createdAt: number;
@@ -146,7 +132,7 @@ export interface ItemInput {
 export type FieldError = { field: keyof ItemInput; message: string };
 
 /** What validation produces: everything the user controls in the form. */
-export type ItemValue = Omit<Item, 'id' | 'createdAt' | 'updatedAt' | 'cover' | 'deletedAt' | 'journal'>;
+export type ItemValue = Omit<Item, 'id' | 'createdAt' | 'updatedAt' | 'cover' | 'deletedAt' | 'notebook'>;
 
 export type ValidationResult =
   | { ok: true; value: ItemValue; warnings: FieldError[] }
@@ -322,27 +308,6 @@ export function validateItem(input: ItemInput, now = new Date()): ValidationResu
   return { ok: true, value, warnings };
 }
 
-/**
- * Checks a stored or imported journal. Returns null if anything is wrong,
- * so a bad import item is skipped rather than half-saved.
- */
-export function validateJournal(raw: unknown, now = Date.now()): JournalEntry[] | null {
-  if (raw === undefined) return [];
-  if (!Array.isArray(raw) || raw.length > LIMITS.journal) return null;
-  const out: JournalEntry[] = [];
-  for (const e of raw) {
-    if (typeof e !== 'object' || e === null || Array.isArray(e)) return null;
-    const r = e as Record<string, unknown>;
-    if (Object.keys(r).some((k) => !['id', 'at', 'kind', 'text', 'place'].includes(k))) return null;
-    if (typeof r.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(r.id)) return null;
-    if (typeof r.at !== 'number' || !Number.isFinite(r.at) || r.at < 0 || r.at > now + 86_400_000) return null;
-    if (r.kind !== 'note' && r.kind !== 'quote') return null;
-    if (typeof r.text !== 'string' || !r.text.trim() || r.text.length > LIMITS.journalText) return null;
-    if (r.place !== undefined && (typeof r.place !== 'string' || r.place.length > LIMITS.journalPlace)) return null;
-    out.push({ id: r.id.toLowerCase(), at: r.at, kind: r.kind, text: r.text.trim(), ...(typeof r.place === 'string' && r.place.trim() ? { place: r.place.trim() } : {}) });
-  }
-  return out;
-}
 
 /** Words read for a finished item: the word count, or pages × 250. */
 export function wordsOf(item: Item): number {

@@ -33,35 +33,96 @@ test('reading now: notes and quotes, audiobooks, words read', async ({ page }) =
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet).toBeHidden();
 
-  // "On the go" card → straight to the note box.
+  // "On the go" card → this book's notebook, which opens like a real one.
   const now = page.getByRole('region', { name: /On the go/ });
-  await expect(now.getByRole('link', { name: 'Dune' })).toBeVisible();
-  await now.getByRole('button', { name: /Add note/ }).click();
-  await expect(page.locator('#j-text')).toBeFocused();
-  await page.locator('#j-text').fill('Slow start, great world.');
-  await page.getByRole('button', { name: 'Add note' }).click();
-  await page.getByRole('radio', { name: 'Quote' }).check();
-  await page.locator('#j-text').fill('Fear is the mind-killer.');
-  await page.getByLabel(/Page or chapter/).fill('p. 8');
-  await page.getByRole('button', { name: 'Add quote' }).click();
-  await expect(page.locator('blockquote')).toHaveText('Fear is the mind-killer.');
-  await expect(page.getByText('Quote · ').first()).toContainText('p. 8');
+  await expect(now.getByRole('link', { name: 'Dune', exact: true })).toBeVisible();
+  await now.getByRole('link', { name: /Notebook/ }).click();
+  const book = page.getByRole('region', { name: 'Dune' });
+  await expect(book.getByRole('group', { name: 'Dune, page 1' })).toBeVisible();
+
+  // Write in the empty box: tap it twice, type, select a word, highlight, then quote.
+  const box = book.getByRole('textbox', { name: 'Text on Dune, page 1' }).last();
+  await box.click();
+  await box.click();
+  await expect(box).toBeFocused();
+  await page.keyboard.type('Slow start. Fear is the mind-killer. Great world.');
+  await box.evaluate((el) => {
+    const t = el.firstChild!;
+    const r = document.createRange();
+    r.setStart(t, 0);
+    r.setEnd(t, 10);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(r);
+  });
+  await page.getByRole('button', { name: 'Mint highlight' }).click();
+  await expect(box.locator('mark.hl-mint')).toHaveText('Slow start');
+  await box.evaluate((el) => {
+    const t = [...el.childNodes].find((n) => n.nodeType === 3 && n.nodeValue!.includes('Fear'))!;
+    const i = t.nodeValue!.indexOf('Fear');
+    const r = document.createRange();
+    r.setStart(t, i);
+    r.setEnd(t, i + 'Fear is the mind-killer.'.length);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(r);
+  });
+  await page.getByRole('button', { name: '“ Quote' }).click();
+  await expect(box.locator('mark.quote')).toHaveText('Fear is the mind-killer.');
+
+  // A sticker and a photo, overlapping the text.
+  await page.getByRole('button', { name: /Sticker/ }).click();
+  await page.getByRole('button', { name: 'Add sticker ★' }).click();
+  const png = await page.evaluate(async () => {
+    const c = document.createElement('canvas');
+    c.width = 800; c.height = 600;
+    const x = c.getContext('2d')!;
+    const g = x.createLinearGradient(0, 0, 800, 600);
+    g.addColorStop(0, '#d9a5b3'); g.addColorStop(1, '#6b8f71');
+    x.fillStyle = g; x.fillRect(0, 0, 800, 600);
+    return c.toDataURL('image/png').split(',')[1]!;
+  });
+  await page.locator('input[type=file][multiple]').setInputFiles({ name: 'trip.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await expect(book.locator('.block.image img')).toBeVisible();
+
+  // Draw a line with the pen.
+  await page.getByRole('radio', { name: /Draw/ }).check({ force: true });
+  await book.getByRole('group', { name: 'Dune, page 1' }).evaluate((el) => el.scrollIntoView({ block: 'end' }));
+  const area = await book.getByRole('group', { name: 'Dune, page 1' }).boundingBox();
+  await page.mouse.move(area!.x + area!.width * 0.15, area!.y + area!.height * 0.85);
+  await page.mouse.down();
+  for (let i = 1; i <= 10; i++) await page.mouse.move(area!.x + area!.width * (0.15 + i * 0.05), area!.y + area!.height * (0.85 - (i % 2) * 0.03));
+  await page.mouse.up();
+  await expect(book.locator('svg.ink path')).toHaveCount(1);
+  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  await noSideScroll(page, 'notebook');
+  await page.screenshot({ path: `test-results/notebook-${test.info().project.name}.png`, fullPage: true });
+
+  // A second page, then turn back to the first.
+  await page.getByRole('button', { name: /New page/ }).click();
+  await expect(page.locator('.where')).toHaveText('2 of 2');
+  await page.getByRole('button', { name: /Previous/ }).click();
+  await expect(page.locator('.where')).toHaveText('1 of 2');
+  await noViolations(page, 'notebook editor');
+
+  // The quote shows on the details page.
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Dune', exact: true }).last().click();
+  await expect(page.locator('.quotes blockquote')).toHaveText('Fear is the mind-killer.');
   await expect(page.getByText('Audiobook', { exact: true })).toBeVisible();
   await noSideScroll(page, 'detail');
-  await noViolations(page, 'detail with journal');
-
-  // Delete a note, then undo.
-  await page.getByRole('button', { name: 'Delete this note' }).click();
-  await expect(page.getByText('Slow start, great world.')).toBeHidden();
-  await page.getByRole('button', { name: 'Undo delete' }).click();
-  await expect(page.getByText('Slow start, great world.')).toBeVisible();
+  await noViolations(page, 'detail');
 
   // Finish it; notes survive editing.
   await page.getByRole('button', { name: 'Edit' }).click();
   const edit = page.getByRole('form', { name: 'Edit' });
   await edit.getByLabel('Status').selectOption('finished');
   await edit.getByRole('button', { name: 'Save' }).click();
-  await expect(page.locator('blockquote')).toHaveText('Fear is the mind-killer.');
+  await expect(page.locator('.quotes blockquote')).toHaveText('Fear is the mind-killer.');
+
+  // Leaf through every notebook page.
+  await page.goto('/#/notebook');
+  await expect(page.getByRole('group', { name: 'Dune, page 1' }).first()).toBeVisible();
+  await page.screenshot({ path: `test-results/all-notebook-${test.info().project.name}.png` });
+  await noViolations(page, 'all notebooks');
 
   // Shelf: counted as read, unless audiobooks are left out.
   await page.goto('/#/shelf');

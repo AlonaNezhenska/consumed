@@ -8,7 +8,7 @@ const MAX_SIDE = 600;
 
 export class ImageError extends Error {}
 
-export async function prepareCover(file: Blob): Promise<Blob> {
+export async function prepareCover(file: Blob, maxSide = MAX_SIDE): Promise<Blob> {
   if (!file.type.startsWith('image/')) throw new ImageError('That file isn’t an image.');
   if (file.size === 0 || file.size > MAX_PICK_BYTES) throw new ImageError('That image is too big (25 MB at most).');
   let bitmap: ImageBitmap;
@@ -17,7 +17,7 @@ export async function prepareCover(file: Blob): Promise<Blob> {
   } catch {
     throw new ImageError('That image couldn’t be opened. Try a JPEG or PNG.');
   }
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const w = Math.max(1, Math.round(bitmap.width * scale));
   const h = Math.max(1, Math.round(bitmap.height * scale));
   const canvas = document.createElement('canvas');

@@ -6,7 +6,8 @@
   import ItemFields from './ItemFields.svelte';
   import Cover from './Cover.svelte';
   import { setCover } from './db';
-  import Journal from './Journal.svelte';
+  import { navigate, routeHash } from './router.svelte';
+  import { quotesOf } from './notebook/page';
   import { WORDS_PER_PAGE, minutesWatched } from './model';
   import { hoursText } from './insights';
 
@@ -17,11 +18,9 @@
     /** Leave edit mode (Cancel, or after saving). */
     ondone: () => void;
     onsaved: (item: Item) => void;
-    /** A note or quote was added or removed. */
-    onjournal: (item: Item) => void;
     ondelete: (item: Item) => void;
   }
-  let { item, editing, onedit, ondone, onsaved, onjournal, ondelete }: Props = $props();
+  let { item, editing, onedit, ondone, onsaved, ondelete }: Props = $props();
 
   const DATE_LABELS: Record<Item['status'], string> = {
     finished: 'Finished',
@@ -50,6 +49,8 @@
     errors = [];
     void tick().then(() => root.querySelector<HTMLElement>('[data-field="title"]')?.focus());
   });
+
+  const quotes = $derived(quotesOf(item.notebook));
 
   const length = $derived.by(() => {
     const parts: string[] = [];
@@ -178,11 +179,80 @@
       <button type="button" class="danger" onclick={() => ondelete(item)}>Delete</button>
     </div>
 
-    <Journal {item} onchanged={onjournal} />
+    <section class="notebook" aria-labelledby="nb-title">
+      <h2 id="nb-title">Notebook</h2>
+      <p class="nb-what">
+        {#if item.notebook?.length}
+          {item.notebook.length} {item.notebook.length === 1 ? 'page' : 'pages'} of notes, photos and drawings.
+        {:else}
+          Write, stick photos and draw, anywhere on the page.
+        {/if}
+      </p>
+      <a class="open-nb" href={routeHash.notebook(item.id)} onclick={(e) => { e.preventDefault(); navigate(routeHash.notebook(item.id)); }}>
+        <span aria-hidden="true">📔</span> Open notebook
+      </a>
+      {#if quotes.length}
+        <h3>Quotes</h3>
+        <ul class="quotes">
+          {#each quotes as q, i (i)}<li><blockquote>{q}</blockquote></li>{/each}
+        </ul>
+      {/if}
+    </section>
   {/if}
 </article>
 
 <style>
+  .notebook {
+    margin: var(--space-6) 0;
+  }
+
+  .notebook h2 {
+    margin-bottom: var(--space-2);
+    font-size: var(--text-lg);
+  }
+
+  .notebook h3 {
+    margin: var(--space-5) 0 var(--space-2);
+    font-size: var(--text-base, 1rem);
+  }
+
+  .nb-what {
+    margin: 0 0 var(--space-3);
+    color: var(--text-muted);
+  }
+
+  .open-nb {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--target);
+    padding: 0 var(--space-5);
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: var(--accent-text);
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .quotes {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .quotes li + li {
+    margin-top: var(--space-2);
+  }
+
+  .quotes blockquote {
+    margin: 0;
+    padding: var(--space-2) var(--space-3);
+    border-left: 3px solid #b49ad9;
+    font-family: Georgia, serif;
+    font-style: italic;
+    white-space: pre-wrap;
+  }
+
   button {
     min-height: var(--target);
     padding: 0 var(--space-5);

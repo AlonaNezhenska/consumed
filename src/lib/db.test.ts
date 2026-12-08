@@ -73,29 +73,27 @@ describe('storage layer', () => {
   });
 });
 
-import { addJournalEntry, getItem, removeJournalEntry, restoreJournalEntry, setGenres } from './db';
+import { getItem, saveNotebook, setGenres } from './db';
+import { firstPage, newText } from './notebook/page';
 
-describe('journal and categories', () => {
-  it('adds, removes and restores notes, and editing keeps them', async () => {
+describe('notebook and categories', () => {
+  it('saves pages, keeps them when the item is edited, and refuses bad ones', async () => {
     const d = fresh(); open.push(d);
     const item = await addItem({ type: 'book', title: 'Dune', status: 'in_progress' }, d);
-    await addJournalEntry(item.id, { kind: 'quote', text: '  Fear is the mind-killer. ', place: 'p. 8' }, d);
-    await addJournalEntry(item.id, { kind: 'note', text: 'Slow start' }, d);
-    let got = await getItem(item.id, d);
-    expect(got?.journal?.map((e) => [e.kind, e.text, e.place])).toEqual([['quote', 'Fear is the mind-killer.', 'p. 8'], ['note', 'Slow start', undefined]]);
+    const page = firstPage(item);
+    page.blocks.push(newText({ runs: [{ t: 'Fear is the mind-killer.', q: true }] }));
+    await saveNotebook(item.id, [page], d);
+    expect((await getItem(item.id, d))?.notebook?.[0]?.blocks.at(-1)).toMatchObject({ runs: [{ t: 'Fear is the mind-killer.', q: true }] });
 
     await updateItem(item.id, { type: 'book', title: 'Dune', status: 'finished', pages: 412 }, d);
-    got = await getItem(item.id, d);
-    expect(got?.journal).toHaveLength(2);
+    const got = await getItem(item.id, d);
+    expect(got?.notebook).toHaveLength(1);
     expect(got?.pages).toBe(412);
 
-    const first = got!.journal![0]!;
-    await removeJournalEntry(item.id, first.id, d);
-    expect((await getItem(item.id, d))?.journal).toHaveLength(1);
-    await restoreJournalEntry(item.id, first, d);
-    expect((await getItem(item.id, d))?.journal?.[0]?.id).toBe(first.id);
-
-    await expect(addJournalEntry(item.id, { kind: 'note', text: '   ' }, d)).rejects.toThrow();
+    const bad = structuredClone(page);
+    (bad.blocks[0] as { font: string }).font = '<script>';
+    await expect(saveNotebook(item.id, [bad], d)).rejects.toThrow();
+    expect((await getItem(item.id, d))?.notebook).toHaveLength(1);
   });
 
   it('sets categories in one go and skips empty ones', async () => {
