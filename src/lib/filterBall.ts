@@ -1,0 +1,77 @@
+/**
+ * M14: Filter ball — pure filtering, genre discovery, and bubble definitions.
+ */
+import { TYPE_ICONS, type Item, type ItemType } from './model';
+import { TYPE_ENERGY_COLORS } from './energy';
+
+export interface BubbleDef {
+  id: 'all' | ItemType;
+  label: string;
+  icon: string;
+  color: string;
+}
+
+/**
+ * Orbiting bubbles above the filter ball.
+ * "All content" sits first so genre-only filtering across every type is one tap away.
+ */
+export const FILTER_BUBBLES: readonly BubbleDef[] = [
+  { id: 'all', label: 'All content', icon: '✦', color: '#8a4b26' },
+  { id: 'book', label: 'Literature', icon: TYPE_ICONS.book, color: TYPE_ENERGY_COLORS.book.hex },
+  { id: 'movie', label: 'Films', icon: TYPE_ICONS.movie, color: TYPE_ENERGY_COLORS.movie.hex },
+  { id: 'series', label: 'Series', icon: TYPE_ICONS.series, color: TYPE_ENERGY_COLORS.series.hex },
+  { id: 'fanfiction', label: 'Fan fiction', icon: TYPE_ICONS.fanfiction, color: TYPE_ENERGY_COLORS.fanfiction.hex },
+  { id: 'podcast', label: 'Podcasts', icon: TYPE_ICONS.podcast, color: TYPE_ENERGY_COLORS.podcast.hex },
+  { id: 'game', label: 'Games', icon: TYPE_ICONS.game, color: TYPE_ENERGY_COLORS.game.hex },
+  { id: 'album', label: 'Albums', icon: TYPE_ICONS.album, color: TYPE_ENERGY_COLORS.album.hex },
+  { id: 'article', label: 'Articles', icon: TYPE_ICONS.article, color: TYPE_ENERGY_COLORS.article.hex },
+  { id: 'course', label: 'Courses', icon: TYPE_ICONS.course, color: TYPE_ENERGY_COLORS.course.hex },
+  { id: 'other', label: 'Other', icon: TYPE_ICONS.other, color: TYPE_ENERGY_COLORS.other.hex },
+] as const;
+
+export function toggleTypeFilter(current: readonly ItemType[], type: ItemType): ItemType[] {
+  return current.includes(type) ? current.filter((t) => t !== type) : [...current, type];
+}
+
+/**
+ * Filters items by selected types (OR within types) and optional genre (AND with types).
+ * When types is empty and genre is set, filters across all content types.
+ */
+export function filterHomeItems(
+  items: readonly Item[],
+  types: readonly ItemType[],
+  genre: string | null,
+): Item[] {
+  const active = items.filter((i) => i.deletedAt === undefined);
+  const gLower = genre?.trim().toLowerCase() ?? null;
+  return active.filter((item) => {
+    if (types.length > 0 && !types.includes(item.type)) return false;
+    if (gLower && (item.genre?.trim().toLowerCase() ?? '') !== gLower) return false;
+    return true;
+  });
+}
+
+/**
+ * Returns sorted unique genres available for the given type filter
+ * (or across all items when types is empty).
+ */
+export function genresForSelection(items: readonly Item[], types: readonly ItemType[]): string[] {
+  const seen = new Map<string, string>();
+  for (const item of items) {
+    if (item.deletedAt !== undefined) continue;
+    if (types.length > 0 && !types.includes(item.type)) continue;
+    const g = item.genre?.trim();
+    if (!g) continue;
+    const key = g.toLowerCase();
+    if (!seen.has(key)) seen.set(key, g);
+  }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b));
+}
+
+export function describeBallFace(types: readonly ItemType[], genre: string | null): string {
+  const labels = types.map((t) => FILTER_BUBBLES.find((b) => b.id === t)?.label ?? t);
+  if (labels.length === 0 && !genre) return 'All';
+  if (labels.length === 0 && genre) return genre;
+  const head = labels.length <= 2 ? labels.join(' + ') : `${labels.length} types`;
+  return genre ? `${head} · ${genre}` : head;
+}

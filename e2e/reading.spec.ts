@@ -19,7 +19,7 @@ async function noSideScroll(page: Page, label: string) {
 }
 
 test('reading now: notes and quotes, audiobooks, words read', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#/library');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Add' });
   await sheet.getByLabel('Title').fill('Dune');
@@ -104,7 +104,7 @@ test('reading now: notes and quotes, audiobooks, words read', async ({ page }) =
   await noViolations(page, 'notebook editor');
 
   // The quote shows on the details page.
-  await page.goto('/');
+  await page.goto('/#/library');
   await page.getByRole('link', { name: 'Dune', exact: true }).last().click();
   await expect(page.locator('.quotes blockquote')).toHaveText('Fear is the mind-killer.');
   await expect(page.getByText('Audiobook', { exact: true })).toBeVisible();
@@ -136,7 +136,7 @@ test('reading now: notes and quotes, audiobooks, words read', async ({ page }) =
 });
 
 test('shelf filters by type and AI setup is explained', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#/library');
   for (const [title, type] of [['Arrival', 'Movie'], ['Ao3 fic', 'Fan fiction'], ['Piranesi', 'Book']] as const) {
     await page.getByRole('button', { name: 'Add', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'Add' });

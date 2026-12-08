@@ -10,7 +10,7 @@ async function noViolations(page: Page, label: string) {
 for (const scheme of ['light', 'dark'] as const) {
   test(`no axe violations (${scheme})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
-    await page.goto('/');
+    await page.goto('/#/library');
     await expect(page.getByRole('heading', { name: 'Your shelf is empty' })).toBeVisible();
     await noViolations(page, 'empty');
 

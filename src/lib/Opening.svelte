@@ -22,24 +22,26 @@
   let visibleLetters = $state<Set<string>>(new Set());
   let coverUrls = $state<string[]>([]);
 
-  // Nine cover slots clustering horizontally across the center of the white page.
+  // Horizontal editorial filmstrip burst across the center of the white page (materials/16.56.01.mp4):
+  // small tiles at outer edges, larger overlapping covers through the center.
   const SLOTS = [
-    { x: -34, y: -4, w: 46, h: 66, r: -4, fromX: -120, color: '#7c3aed' },
-    { x: -22, y: 6, w: 58, h: 80, r: 2, fromX: -95, color: '#dc2626' },
-    { x: -11, y: -8, w: 68, h: 94, r: -2, fromX: -75, color: '#1b1d22' },
-    { x: 0, y: 2, w: 76, h: 104, r: 1, fromX: 0, color: '#65c828' },
-    { x: 12, y: -6, w: 64, h: 88, r: 3, fromX: 75, color: '#2563eb' },
-    { x: 23, y: 8, w: 54, h: 76, r: -3, fromX: 95, color: '#f5c842' },
-    { x: 33, y: -3, w: 44, h: 62, r: 4, fromX: 120, color: '#c026d3' },
+    { x: -38, y: 2, w: 28, h: 40, color: '#1b1d22' },
+    { x: -29, y: -4, w: 46, h: 64, color: '#7c3aed' },
+    { x: -18, y: 5, w: 66, h: 90, color: '#dc2626' },
+    { x: -7, y: -6, w: 82, h: 112, color: '#2563eb' },
+    { x: 5, y: 4, w: 86, h: 118, color: '#141418' },
+    { x: 17, y: -5, w: 68, h: 94, color: '#65c828' },
+    { x: 28, y: 6, w: 48, h: 68, color: '#f5c842' },
+    { x: 37, y: -2, w: 26, h: 38, color: '#c026d3' },
   ] as const;
 
-  // Poster layout for CNSMD: huge cropped letters nearly touching (like the CREATE reference).
+  // Massive, cropped, nearly-touching poster grid (inspired by materials/16.56.09.jpeg CREATE cover).
   const LETTER_POS: Record<(typeof LETTER_DROP_ORDER)[number], { area: string; tx: string; ty: string; rot: string }> = {
-    C: { area: 'c', tx: '-6%', ty: '-4%', rot: '-2deg' },
-    N: { area: 'n', tx: '5%', ty: '-2%', rot: '1.5deg' },
-    S: { area: 's', tx: '-4%', ty: '0%', rot: '1deg' },
-    M: { area: 'm', tx: '4%', ty: '2%', rot: '-1.5deg' },
-    D: { area: 'd', tx: '0%', ty: '4%', rot: '0.5deg' },
+    C: { area: 'c', tx: '-10%', ty: '-6%', rot: '-1.5deg' },
+    N: { area: 'n', tx: '8%', ty: '-4%', rot: '1.5deg' },
+    S: { area: 's', tx: '-8%', ty: '0%', rot: '1deg' },
+    M: { area: 'm', tx: '8%', ty: '2%', rot: '-1deg' },
+    D: { area: 'd', tx: '0%', ty: '6%', rot: '0deg' },
   };
 
   let finished = false;
@@ -51,7 +53,6 @@
   }
 
   onMount(() => {
-    // Build object URLs for up to 7 item covers (or use colored placeholder shapes).
     const withCovers = items.filter((i) => i.cover && i.deletedAt === undefined).slice(0, SLOTS.length);
     const urls = withCovers.map((i) => URL.createObjectURL(i.cover!));
     coverUrls = urls;
@@ -127,11 +128,9 @@
           class="cover-tile"
           style:--x={`${slot.x}vw`}
           style:--y={`${slot.y}vh`}
-          style:--from-x={`${slot.fromX}vw`}
           style:--w={`${slot.w}px`}
           style:--h={`${slot.h}px`}
-          style:--r={`${slot.r}deg`}
-          style:--delay={`${i * 65}ms`}
+          style:--delay={`${i * 55}ms`}
           style:background={placeholderColors[i] ?? slot.color}
         >
           {#if coverUrls[i]}
@@ -174,7 +173,7 @@
     place-items: center;
     overflow: hidden;
     background: #ffffff;
-    transition: background-color 360ms ease, opacity 380ms ease;
+    transition: background-color 320ms ease, opacity 360ms ease;
     cursor: pointer;
   }
 
@@ -199,10 +198,10 @@
     position: absolute;
     width: var(--w);
     height: var(--h);
-    border-radius: 6px;
+    border-radius: 2px;
     overflow: hidden;
-    box-shadow: 0 10px 24px rgb(20 14 10 / 0.18);
-    animation: cluster 1250ms cubic-bezier(0.22, 1, 0.36, 1) var(--delay) both;
+    box-shadow: 0 8px 20px rgb(0 0 0 / 0.14);
+    animation: filmstrip 1150ms cubic-bezier(0.25, 0.9, 0.3, 1) var(--delay) both;
   }
 
   .cover-tile img {
@@ -212,29 +211,29 @@
     display: block;
   }
 
-  @keyframes cluster {
+  @keyframes filmstrip {
     0% {
       opacity: 0;
-      transform: translate(var(--from-x), 18vh) scale(0.55) rotate(0deg);
+      transform: translate(calc(var(--x) - 28vw), var(--y)) scale(0.35);
     }
-    48% {
+    30% {
       opacity: 1;
-      transform: translate(calc(var(--x) * 0.45), var(--y)) scale(1.04) rotate(var(--r));
+      transform: translate(calc(var(--x) * 0.65), var(--y)) scale(1.06);
     }
-    76% {
+    68% {
       opacity: 1;
-      transform: translate(calc(var(--x) * 0.8), calc(var(--y) * 1.15)) scale(1) rotate(var(--r));
+      transform: translate(calc(var(--x) * 1.05), var(--y)) scale(1);
     }
     100% {
       opacity: 0;
-      transform: translate(calc(var(--x) * 1.45), calc(var(--y) * 2)) scale(0.85) rotate(calc(var(--r) * 2));
+      transform: translate(calc(var(--x) + 34vw), var(--y)) scale(0.3);
     }
   }
 
-  /* Huge, bold, cropped CNSMD poster grid */
+  /* Huge, edge-bleeding, ultra-heavy CNSMD poster grid */
   .poster {
     position: absolute;
-    inset: -4vh -4vw;
+    inset: -8vh -8vw;
     display: grid;
     grid-template-columns: 1fr 1fr;
     grid-template-rows: 1fr 1fr 1fr;
@@ -248,15 +247,15 @@
   }
 
   .glyph {
-    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-family: 'Arial Black', Impact, system-ui, -apple-system, sans-serif;
     font-weight: 900;
-    font-size: clamp(9.5rem, 35vmin, 22rem);
-    line-height: 0.78;
-    letter-spacing: -0.06em;
-    color: #141114;
+    font-size: clamp(11.5rem, 42vmin, 26rem);
+    line-height: 0.72;
+    letter-spacing: -0.08em;
+    color: #0e0c0f;
     opacity: 0;
-    transform: translate(var(--tx), -55vh) rotate(var(--rot)) scale(1.08);
-    transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms ease;
+    transform: translate(var(--tx), -60vh) rotate(var(--rot)) scale(1.05);
+    transition: transform 280ms cubic-bezier(0.2, 0.95, 0.3, 1), opacity 100ms ease;
   }
 
   .glyph.dropped {
@@ -275,10 +274,10 @@
     bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
     min-height: var(--target);
     padding: 0 var(--space-4);
-    border: 1px solid rgb(20 17 20 / 0.2);
+    border: 1px solid rgb(14 12 15 / 0.18);
     border-radius: var(--radius-pill);
-    background: rgb(255 255 255 / 0.85);
-    color: #141114;
+    background: rgb(255 255 255 / 0.88);
+    color: #0e0c0f;
     font-size: var(--text-sm);
     font-weight: 700;
     cursor: pointer;

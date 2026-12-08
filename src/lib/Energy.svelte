@@ -6,10 +6,10 @@
     mix: EnergyMix;
     /** Called when the user taps the eclipse empty state to add their first item. */
     onadd?: () => void;
-    /** Visual size in pixels (default 220). */
+    /** Visual size in pixels (default 250). */
     size?: number;
   }
-  let { mix, onadd, size = 220 }: Props = $props();
+  let { mix, onadd, size = 250 }: Props = $props();
 
   let canvas = $state<HTMLCanvasElement>();
   let webglFailed = $state(false);
@@ -24,8 +24,8 @@
     }
   `;
 
-  // Organic melting liquid-light shader: layered metaball rings and domain-warped
-  // color fields blended from the user's 30-day consumption colors.
+  // High-contrast organic melting thermal-aura shader inspired by materials/16.55.52.mp4:
+  // deep velvet-dark pockets ringed by blazing luminous bands of your 30-day colors.
   const FRAG = `
     precision mediump float;
     varying vec2 v_uv;
@@ -36,9 +36,9 @@
     uniform vec3 u_c3;
     uniform vec4 u_w;
 
-    float blob(vec2 p, vec2 c, float r) {
+    float metaball(vec2 p, vec2 c, float r) {
       vec2 d = p - c;
-      return exp(-dot(d, d) / (r * r));
+      return (r * r) / (dot(d, d) + 0.055);
     }
 
     void main() {
@@ -46,39 +46,47 @@
       float dist = length(p);
       if (dist > 1.02) discard;
 
-      float t = u_time * 0.32;
+      float t = u_time * 0.42;
 
-      // Gentle liquid domain warp
+      // Fluid organic warp so blobs stretch, pinch and merge like liquid light
       vec2 q = p;
-      q.x += 0.16 * sin(p.y * 2.7 + t * 1.1) + 0.08 * cos(p.x * 3.1 - t * 0.8);
-      q.y += 0.16 * cos(p.x * 2.5 - t * 0.9) + 0.08 * sin(p.y * 3.3 + t * 1.2);
+      q.x += 0.22 * sin(p.y * 2.6 + t * 1.05) + 0.10 * cos(p.x * 3.4 - t * 0.75);
+      q.y += 0.22 * cos(p.x * 2.4 - t * 0.92) + 0.10 * sin(p.y * 3.1 + t * 1.18);
 
-      // Four drifting color pockets weighted by the user's 30-day mix
-      float b0 = blob(q, vec2(0.32 * sin(t * 0.9), 0.34 * cos(t * 0.7)), 0.58 + u_w.x * 0.35);
-      float b1 = blob(q, vec2(0.38 * cos(t * 0.8 + 1.6), 0.30 * sin(t * 1.0 + 0.8)), 0.52 + u_w.y * 0.35);
-      float b2 = blob(q, vec2(0.34 * sin(t * 0.7 + 3.4), 0.38 * cos(t * 0.6 + 2.2)), 0.50 + u_w.z * 0.32);
-      float b3 = blob(q, vec2(0.28 * cos(t * 0.6 + 4.9), 0.32 * sin(t * 0.9 + 4.1)), 0.56 + u_w.w * 0.28);
+      // Four orbiting metaball fields weighted by 30-day consumption
+      float m0 = metaball(q, vec2(0.36 * sin(t * 0.85), 0.34 * cos(t * 0.68)), 0.34 + u_w.x * 0.22);
+      float m1 = metaball(q, vec2(0.40 * cos(t * 0.74 + 1.8), 0.32 * sin(t * 0.95 + 0.7)), 0.30 + u_w.y * 0.20);
+      float m2 = metaball(q, vec2(0.34 * sin(t * 0.66 + 3.6), 0.40 * cos(t * 0.58 + 2.4)), 0.28 + u_w.z * 0.18);
+      float m3 = metaball(q, vec2(0.28 * cos(t * 0.55 + 5.1), 0.28 * sin(t * 0.82 + 4.0)), 0.26 + u_w.w * 0.16);
 
-      // Soft dark velvet pocket that gives the thermal/aura depth
-      float pocket = blob(q, vec2(0.26 * cos(t * 0.5 + 2.5), -0.22 * sin(t * 0.7 + 1.1)), 0.36);
+      float field = m0 + m1 + m2 + m3;
 
-      float total = b0 + b1 + b2 + b3 + 0.001;
-      vec3 col = (u_c0 * b0 + u_c1 * b1 + u_c2 * b2 + u_c3 * b3) / total;
+      // Chromatic ring mapping: concentric bands around each blob create the
+      // glowing lime / violet / crimson / cream aura look from the reference video.
+      vec3 baseCol = (u_c0 * m0 + u_c1 * m1 + u_c2 * m2 + u_c3 * m3) / (field + 0.001);
 
-      // Subtle glowing halo ring near the outer rim
-      float ring = smoothstep(0.45, 0.88, dist) * (1.0 - smoothstep(0.88, 1.0, dist));
-      col = mix(col, u_c3 * 1.05 + vec3(0.08), ring * 0.38);
+      // Bright cream-white energy ridge between blobs
+      float ridge = exp(-pow((field - 2.35) * 1.35, 2.0));
+      // Saturated halo ring
+      float halo = exp(-pow((field - 1.55) * 1.5, 2.0));
+      // Deep velvety core pocket inside high-density blobs
+      float coreDark = smoothstep(2.9, 4.8, field);
 
-      // Darken inside the organic pocket for contrast
-      col = mix(col, col * 0.28 + vec3(0.06, 0.04, 0.08), pocket * 0.65);
+      vec3 col = baseCol * 1.15;
+      col = mix(col, u_c2 * 1.25 + vec3(0.06), halo * 0.55);
+      col = mix(col, vec3(0.98, 0.95, 0.88), ridge * 0.62);
+      col = mix(col, vec3(0.05, 0.03, 0.07) + baseCol * 0.18, coreDark * 0.82);
 
-      // Soft feathered circular mask
-      float alpha = 1.0 - smoothstep(0.90, 1.0, dist);
+      // Subtle atmospheric outer glow
+      float edgeGlow = smoothstep(0.55, 0.92, dist);
+      col = mix(col, u_c0 * 0.85 + u_c3 * 0.25, edgeGlow * 0.25);
+
+      // Soft feathered circular silhouette
+      float alpha = 1.0 - smoothstep(0.86, 1.0, dist);
       gl_FragColor = vec4(col, alpha);
     }
   `;
 
-  // Read latest reactive mix inside the WebGL loop without recreating context.
   const getMix = () => mix;
 
   onMount(() => {
@@ -180,7 +188,7 @@
         }
       }
       if (reducedMotion) {
-        drawFrame(1.6);
+        drawFrame(2.4);
         return;
       }
       if (!document.hidden && !raf) {
@@ -198,10 +206,9 @@
     };
     document.addEventListener('visibilitychange', onVisibility);
 
-    // Re-trigger when mix changes (e.g., empty -> non-empty or new item added).
     const interval = setInterval(() => {
       if (!getMix().empty && canvas && !gl && !webglFailed) startOrDraw();
-      else if (reducedMotion && gl && !getMix().empty) drawFrame(1.6);
+      else if (reducedMotion && gl && !getMix().empty) drawFrame(2.4);
     }, 300);
 
     startOrDraw();
@@ -215,23 +222,16 @@
   });
 
   const fallbackGradient = $derived(
-    `radial-gradient(circle at 32% 30%, ${mix.hexes[0]}, transparent 62%), ` +
-      `radial-gradient(circle at 70% 68%, ${mix.hexes[1]}, transparent 60%), ` +
-      `radial-gradient(circle at 35% 75%, ${mix.hexes[2]}, transparent 58%), ` +
-      `radial-gradient(circle at 65% 28%, ${mix.hexes[3]}, ${mix.hexes[0]} 90%)`,
+    `radial-gradient(circle at 38% 36%, #140f1c 0%, ${mix.hexes[0]} 34%, ${mix.hexes[2]} 58%, ${mix.hexes[1]} 78%, ${mix.hexes[3]} 100%)`,
   );
 </script>
 
-<div
-  class="energy-wrap"
-  style:--energy-size={`${size}px`}
-  role="img"
-  aria-label={mix.description}
->
+<div class="energy-wrap" style:--energy-size={`${size}px`}>
   {#if mix.empty}
     <div class="eclipse-stage">
       <div class="eclipse-corona" aria-hidden="true"></div>
-      <div class="eclipse-disc" aria-hidden="true"></div>
+      <div class="eclipse-rim" aria-hidden="true"></div>
+      <div class="eclipse-disc" role="img" aria-label={mix.description}></div>
       {#if onadd}
         <button type="button" class="eclipse-cta" onclick={onadd}>
           Add your first item
@@ -243,11 +243,12 @@
       class="orb fallback"
       class:still={reducedMotion}
       style:background={fallbackGradient}
-      aria-hidden="true"
+      role="img"
+      aria-label={mix.description}
     ></div>
   {:else}
     <div class="orb-halo" style:background={fallbackGradient} aria-hidden="true"></div>
-    <canvas bind:this={canvas} class="orb" width={size} height={size} aria-hidden="true"></canvas>
+    <canvas bind:this={canvas} class="orb" width={size} height={size} aria-label={mix.description}></canvas>
   {/if}
 </div>
 
@@ -267,21 +268,23 @@
     width: 100%;
     height: 100%;
     border-radius: 50%;
-    filter: blur(2px) saturate(1.15);
+    filter: blur(1px) saturate(1.25) contrast(1.08);
   }
 
   .orb-halo {
     position: absolute;
-    inset: -14%;
+    inset: -22%;
     border-radius: 50%;
-    opacity: 0.42;
-    filter: blur(28px);
+    opacity: 0.45;
+    filter: blur(36px) saturate(1.3);
     pointer-events: none;
   }
 
   .fallback {
-    box-shadow: inset 0 0 36px rgb(16 10 24 / 0.35), 0 0 42px rgb(124 58 237 / 0.24);
-    animation: breathe 10s ease-in-out infinite alternate;
+    box-shadow:
+      inset 0 0 42px rgb(10 6 18 / 0.55),
+      0 0 54px rgb(124 58 237 / 0.3);
+    animation: breathe 9s ease-in-out infinite alternate;
   }
 
   .fallback.still {
@@ -289,11 +292,11 @@
   }
 
   @keyframes breathe {
-    from { transform: scale(0.97) rotate(0deg); }
-    to { transform: scale(1.03) rotate(16deg); }
+    from { transform: scale(0.96) rotate(0deg); }
+    to { transform: scale(1.04) rotate(22deg); }
   }
 
-  /* M11 #60: The dark eclipse empty state */
+  /* M11 #60: Sweeping luminous solar-eclipse empty state (materials/16.55.48.mp4) */
   .eclipse-stage {
     position: relative;
     display: grid;
@@ -304,30 +307,47 @@
 
   .eclipse-corona {
     position: absolute;
-    inset: -8%;
+    inset: -16%;
     border-radius: 50%;
     background: conic-gradient(
-      from 40deg,
+      from 20deg,
       #d4e157,
       #7cb342,
-      #e57373,
-      #9575cd,
+      #e65100,
+      #c2185b,
+      #7c3aed,
       #d4e157
     );
-    filter: blur(18px);
-    opacity: 0.85;
-    animation: corona 14s linear infinite;
+    filter: blur(26px);
+    opacity: 0.9;
+    animation: corona 16s linear infinite;
+  }
+
+  .eclipse-rim {
+    position: absolute;
+    inset: 2%;
+    border-radius: 50%;
+    background: conic-gradient(
+      from 200deg,
+      rgb(212 225 87 / 0.95) 0deg,
+      rgb(255 255 255 / 0.9) 40deg,
+      rgb(229 115 115 / 0.4) 130deg,
+      transparent 220deg,
+      rgb(212 225 87 / 0.85) 360deg
+    );
+    filter: blur(3px);
+    animation: corona 16s linear infinite;
   }
 
   .eclipse-disc {
     position: relative;
-    width: 92%;
-    height: 92%;
+    width: 90%;
+    height: 90%;
     border-radius: 50%;
-    background: radial-gradient(circle at 28% 36%, #59446e 0%, #26292c 52%, #19261d 100%);
+    background: radial-gradient(circle at 26% 34%, #6a4c7a 0%, #24262b 48%, #131c17 100%);
     box-shadow:
-      0 0 0 1px rgb(255 255 255 / 0.14),
-      0 0 28px 2px rgb(212 225 87 / 0.55);
+      inset -12px -12px 28px rgb(0 0 0 / 0.7),
+      0 0 0 1px rgb(255 255 255 / 0.16);
   }
 
   .eclipse-cta {
@@ -335,18 +355,18 @@
     z-index: 2;
     min-height: var(--target);
     padding: 0 var(--space-4);
-    border: 1px solid rgb(255 255 255 / 0.32);
+    border: 1px solid rgb(255 255 255 / 0.34);
     border-radius: var(--radius-pill);
-    background: rgb(20 18 22 / 0.72);
+    background: rgb(16 14 20 / 0.72);
     color: #fff;
     font-size: var(--text-sm);
     font-weight: 700;
     cursor: pointer;
-    backdrop-filter: blur(8px);
+    backdrop-filter: blur(10px);
   }
 
   .eclipse-cta:hover {
-    background: rgb(20 18 22 / 0.9);
+    background: rgb(16 14 20 / 0.9);
   }
 
   @keyframes corona {
@@ -356,6 +376,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .eclipse-corona,
+    .eclipse-rim,
     .fallback {
       animation: none;
     }

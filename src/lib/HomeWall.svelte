@@ -27,27 +27,23 @@
   let stageH = $state(620);
   let scrollY = $state(0);
   let scrollX = $state(0);
-  let reducedMotion = $state(false);
   let listMode = $state(false);
 
   const energyMix = $derived(computeEnergyMix(allItems));
-  const orbSize = $derived(stageW < 480 ? 176 : 220);
+  const orbSize = $derived(stageW < 480 ? 196 : 256);
   const metrics = $derived(getWallMetrics(items.length, stageW, stageH));
   const visibleCards = $derived(
-    listMode ? [] : computeVisibleWallCards(items, scrollY, scrollX, stageW, stageH, orbSize / 2),
+    listMode ? [] : computeVisibleWallCards(items, scrollY, scrollX, stageW, stageH, orbSize / 2 + 12),
   );
 
-  // Clamp scroll when filter changes shorten the wall.
   $effect(() => {
     if (scrollY > metrics.maxScrollY) scrollY = metrics.maxScrollY;
   });
 
   onMount(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    reducedMotion = mq.matches;
     if (mq.matches) listMode = true;
     const onMq = (e: MediaQueryListEvent) => {
-      reducedMotion = e.matches;
       if (e.matches) listMode = true;
     };
     mq.addEventListener('change', onMq);
@@ -55,7 +51,7 @@
     const measure = () => {
       if (!stage) return;
       stageW = stage.clientWidth || window.innerWidth;
-      stageH = stage.clientHeight || window.innerHeight - 160;
+      stageH = stage.clientHeight || window.innerHeight - 140;
     };
     measure();
     const ro = new ResizeObserver(measure);
@@ -67,7 +63,6 @@
     };
   });
 
-  // Smooth drag-to-pan on touch and desktop mouse.
   let dragging = false;
   let moved = false;
   let startX = 0;
@@ -90,13 +85,12 @@
     const dx = e.clientX - startX;
     const dy = e.clientY - startY;
     if (Math.hypot(dx, dy) > 6) moved = true;
-    scrollX = Math.max(-90, Math.min(90, baseScrollX + dx * 0.45));
+    scrollX = Math.max(-110, Math.min(110, baseScrollX + dx * 0.5));
     scrollY = Math.max(0, Math.min(metrics.maxScrollY, baseScrollY - dy));
   }
 
   function onPointerUp() {
     dragging = false;
-    // Gently re-center horizontal drift on release.
     if (Math.abs(scrollX) > 2) scrollX = 0;
   }
 
@@ -130,7 +124,7 @@
 
   {#if allItems.length === 0}
     <div class="empty-home">
-      <Energy mix={energyMix} onadd={onadd} size={orbSize + 24} />
+      <Energy mix={energyMix} onadd={onadd} size={orbSize + 28} />
       <p class="empty-note">Nothing logged yet. Add your first book, film or series and watch your energy come alive.</p>
     </div>
   {:else if listMode}
@@ -176,7 +170,7 @@
       onpointercancel={onPointerUp}
       onwheel={onWheel}
     >
-      <div class="center-energy" aria-hidden={items.length > 0 ? undefined : false}>
+      <div class="center-energy">
         <Energy mix={energyMix} size={orbSize} />
       </div>
 
@@ -194,9 +188,8 @@
               class="wall-card"
               href={routeHash.item(card.item.id)}
               onclick={(e) => handleCardClick(e, card.item)}
-              style:transform={`translate(-50%, -50%) translate3d(${card.x.toFixed(1)}px, ${card.y.toFixed(1)}px, 0) perspective(720px) rotateY(${card.rotateY.toFixed(1)}deg) rotateX(${card.rotateX.toFixed(1)}deg) scale(${card.scale.toFixed(3)})`}
+              style:transform={`translate(-50%, -50%) translate3d(${card.x.toFixed(1)}px, ${card.y.toFixed(1)}px, 0) perspective(820px) rotateY(${card.rotateY.toFixed(1)}deg) rotateX(${card.rotateX.toFixed(1)}deg) scale(${card.scale.toFixed(3)})`}
               style:opacity={card.opacity}
-              style:--accent-bar={TYPE_ENERGY_COLORS[card.item.type].hex}
             >
               <div class="card-media">
                 <Cover cover={card.item.cover} type={card.item.type} />
@@ -218,7 +211,7 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    min-height: calc(100dvh - 5rem);
+    min-height: calc(100dvh - 4.5rem);
   }
 
   .home-bar {
@@ -228,7 +221,7 @@
     justify-content: space-between;
     align-items: center;
     gap: var(--space-2);
-    padding: var(--space-2) 0;
+    padding: var(--space-1) 0 var(--space-2);
   }
 
   .pill-btn {
@@ -238,11 +231,12 @@
     padding: 0 var(--space-4);
     border: 1px solid var(--border);
     border-radius: var(--radius-pill);
-    background: var(--surface);
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
     color: var(--text);
     font-size: var(--text-sm);
     font-weight: 600;
     cursor: pointer;
+    backdrop-filter: blur(10px);
   }
 
   .pill-btn[aria-pressed='true'] {
@@ -257,7 +251,7 @@
     align-items: center;
     justify-content: center;
     gap: var(--space-5);
-    padding: var(--space-6) var(--space-4) 9rem;
+    padding: var(--space-6) var(--space-4) 11rem;
     text-align: center;
   }
 
@@ -268,11 +262,11 @@
     font-size: var(--text-md);
   }
 
-  /* Curved wall stage */
+  /* Full-bleed curved gallery wall (materials/16.56.04.jpeg) */
   .wall-stage {
     position: relative;
     flex: 1;
-    min-height: 68dvh;
+    min-height: 70dvh;
     overflow: hidden;
     touch-action: none;
     cursor: grab;
@@ -285,7 +279,7 @@
   .center-energy {
     position: absolute;
     left: 50%;
-    top: 46%;
+    top: 40%;
     transform: translate(-50%, -50%);
     z-index: 4;
     pointer-events: none;
@@ -300,16 +294,17 @@
   .wall-card {
     position: absolute;
     left: 50%;
-    top: 46%;
-    width: 7.4rem;
+    top: 40%;
+    width: 7.8rem;
     padding: 0.45rem;
-    border: 1px solid var(--border);
-    border-top: 3px solid var(--accent-bar);
-    border-radius: 0.9rem;
+    border: 0;
+    border-radius: 1rem;
     background: var(--surface);
     color: var(--text);
     text-decoration: none;
-    box-shadow: 0 10px 26px rgb(20 14 10 / 0.14);
+    box-shadow:
+      0 14px 34px rgb(16 12 10 / 0.11),
+      0 2px 6px rgb(16 12 10 / 0.06);
     will-change: transform;
     display: flex;
     flex-direction: column;
@@ -325,18 +320,19 @@
   .card-media {
     width: 100%;
     aspect-ratio: 3 / 4;
-    border-radius: 0.55rem;
+    border-radius: 0.65rem;
     overflow: hidden;
     background: var(--surface-2);
     display: grid;
     place-items: center;
-    font-size: 1.75rem;
+    font-size: 1.85rem;
   }
 
   .card-info {
     display: flex;
     flex-direction: column;
     min-width: 0;
+    padding: 0 0.15rem 0.1rem;
   }
 
   .card-title {
@@ -349,7 +345,7 @@
   }
 
   .card-sub {
-    font-size: 0.68rem;
+    font-size: 0.66rem;
     color: var(--text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
@@ -359,7 +355,7 @@
   .wall-empty {
     position: absolute;
     left: 50%;
-    bottom: 9.5rem;
+    bottom: 14rem;
     transform: translateX(-50%);
     z-index: 6;
     display: flex;
@@ -381,7 +377,7 @@
 
   /* Plain list alternative (#67) */
   .plain-home {
-    padding-bottom: 10rem;
+    padding-bottom: 16rem;
   }
 
   .plain-energy {

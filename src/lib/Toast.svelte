@@ -1,6 +1,11 @@
 <script lang="ts">
   import { dismissToast, toastState } from './toasts.svelte';
 
+  interface Props {
+    raised?: boolean;
+  }
+  let { raised = false }: Props = $props();
+
   async function act() {
     const action = toastState.current?.action;
     dismissToast();
@@ -22,7 +27,7 @@
 <svelte:window onkeydown={onKeydown} />
 
 <!-- Always in the page so screen readers announce changes to it. -->
-<div class="region" role="status" aria-live="polite">
+<div class="region" class:raised role="status" aria-live="polite">
   {#if toastState.current}
     {#key toastState.current.id}
       <div class="toast">
@@ -46,6 +51,11 @@
     padding: 0 var(--space-4);
     pointer-events: none;
     z-index: 30;
+  }
+
+  .region.raised {
+    /* Just above the filter ball's ring (see FilterBall.svelte: the stage is 1.25 × the ball). */
+    bottom: calc(clamp(230px, min(64vw, 40vh), 330px) * 1.25 + 0.5rem + env(safe-area-inset-bottom));
   }
 
   .toast {

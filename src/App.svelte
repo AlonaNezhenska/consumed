@@ -7,7 +7,9 @@
   import AddSheet from './lib/AddSheet.svelte';
   import Library from './lib/Library.svelte';
   import HomeWall from './lib/HomeWall.svelte';
+  import FilterBall from './lib/FilterBall.svelte';
   import Opening from './lib/Opening.svelte';
+  import { filterHomeItems } from './lib/filterBall';
   import ItemDetail from './lib/ItemDetail.svelte';
   import RecentlyDeleted from './lib/RecentlyDeleted.svelte';
   import Settings from './lib/Settings.svelte';
@@ -233,7 +235,7 @@
 
 <header class="top" class:sub={router.route.name !== 'home' && router.route.name !== 'list'} bind:clientHeight={headerHeight}>
   {#if router.route.name !== 'home'}
-    <button type="button" class="back" onclick={() => goBack()} aria-label="Back">
+    <button type="button" class="back" onclick={() => goBack()} aria-label={router.route.name === 'list' ? 'Home' : 'Back'}>
       <span aria-hidden="true">‹</span> {router.route.name === 'list' ? 'Home' : 'Back'}
     </button>
   {/if}
@@ -274,13 +276,25 @@
   {:else if items === null}
     <p class="message" aria-live="polite">Opening your library…</p>
   {:else if router.route.name === 'home'}
+    {@const homeRoute = router.route}
+    {@const homeFiltered = filterHomeItems(items, homeRoute.types, homeRoute.genre)}
     <HomeWall
       allItems={items}
-      {items}
+      items={homeFiltered}
+      filtered={homeRoute.types.length > 0 || homeRoute.genre !== null}
       onopen={open}
       onadd={() => sheet.open()}
       onlibrary={() => navigate(routeHash.list)}
+      onclearfilters={() => navigate(routeHash.home())}
     />
+    {#if items.length > 0}
+      <FilterBall
+        {items}
+        selectedTypes={homeRoute.types}
+        selectedGenre={homeRoute.genre}
+        onchange={(types, genre) => navigate(routeHash.home(types, genre))}
+      />
+    {/if}
   {:else if router.route.name === 'list'}
     {#if remind}
       <aside class="reminder" aria-labelledby="remind-title">
@@ -373,7 +387,7 @@
 
 <AddSheet bind:this={sheet} onsaved={onadded} />
 <ShortcutsHelp />
-<Toast />
+<Toast raised={router.route.name === 'home'} />
 
 <style>
   .top {
@@ -554,6 +568,8 @@
   }
 
   .fab.fab-corner {
+    /* Above the filter ball, which reaches into this corner on phones. */
+    z-index: 26;
     left: auto;
     right: var(--space-4);
     transform: none;

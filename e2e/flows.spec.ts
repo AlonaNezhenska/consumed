@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { addItem, toast } from './helpers';
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#/library');
   await expect(page.getByRole('heading', { name: 'Your shelf is empty' })).toBeVisible();
 });
 
@@ -46,7 +46,7 @@ test('delete, undo, then delete and restore from Recently deleted', async ({ pag
   await page.getByRole('button', { name: 'Recently deleted (1)' }).click();
   await page.getByRole('button', { name: 'Restore Arrival' }).click();
   await expect(toast(page)).toContainText('Restored “Arrival”');
-  await page.getByRole('button', { name: 'Back to library' }).click();
+  await page.getByRole('button', { name: 'Back' }).click();
   await expect(page.getByRole('link', { name: /Arrival/ })).toBeVisible();
 });
 
@@ -90,7 +90,7 @@ test('export, then import into an empty library', async ({ page, browser }) => {
   await expect(fresh.getByText('2 new.')).toBeVisible();
   await fresh.getByRole('button', { name: 'Import 2 items' }).click();
   await expect(fresh.locator('.toast')).toContainText('Imported 2 items');
-  await fresh.getByRole('button', { name: 'Back to library' }).click();
+  await fresh.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(fresh.getByRole('link', { name: /Dune/ })).toBeVisible();
 
   // Importing the same file again adds nothing.

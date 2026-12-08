@@ -1,0 +1,752 @@
+<script lang="ts">
+  import type { Item, ItemType } from './model';
+  import {
+    FILTER_BUBBLES,
+    describeBallFace,
+    genresForSelection,
+    toggleTypeFilter,
+    type BubbleDef,
+  } from './filterBall';
+
+  interface Props {
+    items: Item[];
+    selectedTypes: ItemType[];
+    selectedGenre: string | null;
+    onchange: (types: ItemType[], genre: string | null) => void;
+  }
+  let { items, selectedTypes, selectedGenre, onchange }: Props = $props();
+
+  /**
+   * Each bubble is a round "face", like a smart-clock theme: a rich background
+   * and a puffy word on top. `ink` is the word color, `rim` its outline.
+   */
+  const FACES: Record<string, { bg: string; ink: string; rim: string }> = {
+    all: { bg: 'radial-gradient(circle at 32% 28%, #3a3b44, #0c0d11 78%)', ink: '#f6f1e7', rim: '#5b5d6a' },
+    book: { bg: 'radial-gradient(circle at 30% 26%, #9b6bff, #4c1d95 62%, #1e0b4b)', ink: '#efe6ff', rim: '#2e1065' },
+    movie: { bg: 'linear-gradient(150deg, #f08a4b 0%, #c2410c 38%, #7f1d1d 72%, #2a0d0d)', ink: '#fff4ec', rim: '#5c1010' },
+    series: { bg: 'radial-gradient(circle at 34% 30%, #b6f36a, #4caf1f 55%, #134e12)', ink: '#f4ffe6', rim: '#1b5e20' },
+    fanfiction: { bg: 'radial-gradient(circle at 34% 30%, #ffd1ea, #f29ac4 55%, #e0569b)', ink: '#ef4f5f', rim: '#8f1d3f' },
+    podcast: { bg: 'radial-gradient(circle at 32% 28%, #fff3a8, #f5c842 58%, #b7860b)', ink: '#5a3d00', rim: '#7a5200' },
+    game: { bg: 'radial-gradient(circle at 34% 30%, #6aa8ff, #1d4ed8 60%, #0b1f66)', ink: '#bfe0ff', rim: '#0b2a8a' },
+    album: { bg: 'radial-gradient(circle at 34% 30%, #7af0dc, #14b8a6 58%, #0f4f4a)', ink: '#effffb', rim: '#0f4f4a' },
+    article: { bg: 'radial-gradient(circle at 34% 30%, #ffe1c4, #f4a261 60%, #c4612a)', ink: '#fff8f1', rim: '#9a3d0b' },
+    course: { bg: 'radial-gradient(circle at 34% 30%, #ffc2cc, #fb7185 58%, #9f1239)', ink: '#fff1f2', rim: '#7a0f2c' },
+    other: { bg: 'radial-gradient(circle at 34% 30%, #fffaf0, #e9dcc2 60%, #b89f78)', ink: '#6b4f2c', rim: '#8c7355' },
+  };
+  const face = (id: string) => FACES[id] ?? FACES.all!;
+
+  const len = FILTER_BUBBLES.length;
+  /** Angle between neighbours on screen: five faces show at a time, the outer two at the sides. */
+  const STEP = Math.PI / 4;
+
+  /** Which bubble the ball's screen shows (and which sits at the back of the ring). */
+  let focus = $state(1); // Literature
+  /** Ring rotation in "bubble steps"; follows `focus`, and the finger while dragging. */
+  let rot = $state(1);
+  let dragging = $state(false);
+  let genreOpen = $state(false);
+  let sparkleId = $state<string | null>(null);
+  let sparkleKey = $state(0);
+
+  const focused = $derived(FILTER_BUBBLES[focus]!);
+  const prev = $derived(FILTER_BUBBLES[(focus - 1 + len) % len]!);
+  const next = $derived(FILTER_BUBBLES[(focus + 1) % len]!);
+  const availableGenres = $derived(genresForSelection(items, selectedTypes));
+  const faceText = $derived(describeBallFace(selectedTypes, selectedGenre));
+  const hasFilters = $derived(selectedTypes.length > 0 || selectedGenre !== null);
+
+  function countFor(b: BubbleDef): number {
+    return items.filter((i) => i.deletedAt === undefined && (b.id === 'all' || i.type === b.id)).length;
+  }
+  const focusedCount = $derived(countFor(focused));
+
+  function isSelected(b: BubbleDef): boolean {
+    if (b.id === 'all') return selectedTypes.length === 0 && selectedGenre !== null;
+    return selectedTypes.includes(b.id);
+  }
+
+  /**
+   * Places a bubble on a tilted ring around the ball. Angle 0 is the back of
+   * the ring (top of the screen, small and soft); ±90° are the sides (big,
+   * leaning outward); the front of the ring passes behind the screen edge and
+   * is hidden.
+   */
+  function place(i: number) {
+    let k = (((i - rot) % len) + len) % len;
+    if (k > len / 2) k -= len;
+    const a = k * STEP;
+    const s = Math.sin(a);
+    const c = Math.cos(a);
+    const visible = Math.abs(a) <= 1.75; // about ±100°
+    const near = (1 - c) / 2; // 0 at the back, 1 at the front
+    return {
+      visible,
+      x: s, // × ring radius
+      y: -c * 0.9 + 0.1, // × ring height; the sides sit level with the screen
+      scale: 0.62 + 0.38 * near,
+      sx: 1 - 0.3 * Math.abs(s),
+      sy: 0.5 + 0.5 * Math.min(1, Math.abs(s) * 1.1),
+      tilt: s * 22,
+      blur: Math.max(0, c) * 2.6,
+      z: Math.round(near * 10) + 1,
+    };
+  }
+
+  function sparkle(id: string) {
+    sparkleId = id;
+    sparkleKey += 1;
+    const key = sparkleKey;
+    setTimeout(() => {
+      if (sparkleKey === key) sparkleId = null;
+    }, 900);
+  }
+
+  function goTo(i: number) {
+    focus = ((i % len) + len) % len;
+    // Turn the shortest way round.
+    let d = focus - (((rot % len) + len) % len);
+    if (d > len / 2) d -= len;
+    if (d < -len / 2) d += len;
+    rot = rot + d;
+  }
+
+  function choose(b: BubbleDef, i: number) {
+    goTo(i);
+    if (b.id === 'all') {
+      genreOpen = true;
+      sparkle('all');
+      if (selectedTypes.length > 0) onchange([], selectedGenre);
+      return;
+    }
+    const types = toggleTypeFilter(selectedTypes, b.id);
+    if (types.includes(b.id)) {
+      sparkle(b.id);
+      if (genresForSelection(items, types).length > 0) genreOpen = true;
+    }
+    const genres = genresForSelection(items, types);
+    const keep =
+      selectedGenre && genres.some((g) => g.toLowerCase() === selectedGenre.toLowerCase()) ? selectedGenre : null;
+    onchange(types, keep);
+  }
+
+  function pickGenre(g: string) {
+    onchange(selectedTypes, selectedGenre?.toLowerCase() === g.toLowerCase() ? null : g);
+  }
+
+  // Drag sideways anywhere on the ball or ring to turn the ring.
+  let startX = 0;
+  let startRot = 0;
+  let moved = false;
+  let pointer: number | null = null;
+  function down(e: PointerEvent) {
+    if (e.button !== 0) return;
+    pointer = e.pointerId;
+    startX = e.clientX;
+    startRot = rot;
+    moved = false;
+  }
+  function move(e: PointerEvent) {
+    if (pointer !== e.pointerId) return;
+    const dx = e.clientX - startX;
+    if (!moved && Math.abs(dx) < 8) return;
+    moved = true;
+    dragging = true;
+    rot = startRot - dx / 70;
+  }
+  function up(e: PointerEvent) {
+    if (pointer !== e.pointerId) return;
+    pointer = null;
+    if (moved) {
+      dragging = false;
+      goTo(Math.round(rot));
+    }
+  }
+  function clickCapture(e: MouseEvent) {
+    // A drag should never also count as a tap on a bubble.
+    if (moved) {
+      e.stopPropagation();
+      e.preventDefault();
+      moved = false;
+    }
+  }
+  function key(e: KeyboardEvent) {
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      goTo(focus - 1);
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      goTo(focus + 1);
+    }
+  }
+</script>
+
+<svelte:window onpointermove={move} onpointerup={up} onpointercancel={up} />
+
+<nav class="dock" aria-label="Filter home wall">
+  {#if (genreOpen || selectedGenre) && availableGenres.length > 0}
+    <div class="genres" role="group" aria-label="Filter by genre">
+      {#each availableGenres as g (g)}
+        <button
+          type="button"
+          class="genre"
+          aria-pressed={selectedGenre?.toLowerCase() === g.toLowerCase()}
+          onclick={() => pickGenre(g)}>{g}</button
+        >
+      {/each}
+      {#if selectedGenre}
+        <button type="button" class="genre clear" onclick={() => onchange(selectedTypes, null)}>All genres</button>
+      {/if}
+    </div>
+  {/if}
+
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="stage" class:dragging onpointerdown={down} onclickcapture={clickCapture} onkeydown={key}>
+    <div class="ring" role="group" aria-label="Content type bubbles">
+      {#each FILTER_BUBBLES as b, i (b.id)}
+        {@const p = place(i)}
+        {@const f = face(b.id)}
+        {@const on = isSelected(b)}
+        <button
+          type="button"
+          class="disc"
+          class:on
+          aria-pressed={on}
+          aria-hidden={p.visible ? undefined : 'true'}
+          tabindex={p.visible ? 0 : -1}
+          style:--x={p.x}
+          style:--y={p.y}
+          style:--s={p.scale}
+          style:--sx={p.sx}
+          style:--sy={p.sy}
+          style:--tilt={`${p.tilt}deg`}
+          style:--blur={`${p.blur}px`}
+          style:--bg={f.bg}
+          style:--ink={f.ink}
+          style:--rim={f.rim}
+          style:z-index={p.z}
+          style:opacity={p.visible ? 1 : 0}
+          style:pointer-events={p.visible ? 'auto' : 'none'}
+          onclick={() => choose(b, i)}
+        >
+          <span class="disc-face">
+            <span class="puffy" class:long={b.label.length > 7}>{b.label}</span>
+          </span>
+          {#if on}<span class="twinkle" aria-hidden="true">✦</span>{/if}
+          {#if sparkleId === b.id}
+            {#key sparkleKey}
+              <span class="burst" aria-hidden="true">
+                {#each [0, 1, 2, 3, 4, 5, 6] as n (n)}<i style:--n={n}>✦</i>{/each}
+              </span>
+            {/key}
+          {/if}
+        </button>
+      {/each}
+    </div>
+
+    <div class="ball" aria-hidden="true"></div>
+
+    <div class="bezel">
+      <div class="screen">
+        <p class="screen-label" aria-live="polite">{hasFilters ? faceText : focused.label}</p>
+
+        <button
+          type="button"
+          class="peek left"
+          aria-label={`Previous: ${prev.label}`}
+          style:--bg={face(prev.id).bg}
+          onclick={() => goTo(focus - 1)}
+        ></button>
+
+        <button
+          type="button"
+          class="dial"
+          class:on={isSelected(focused)}
+          aria-label={`${focusedCount} ${focused.label}: ${isSelected(focused) ? 'turn off' : 'show only these'}`}
+          style:--bg={face(focused.id).bg}
+          style:--ink={face(focused.id).ink}
+          style:--rim={face(focused.id).rim}
+          onclick={() => choose(focused, focus)}
+        >
+          <span class="dial-count puffy">{focusedCount}</span>
+          {#if sparkleId === focused.id}
+            {#key sparkleKey}
+              <span class="burst" aria-hidden="true">
+                {#each [0, 1, 2, 3, 4, 5, 6] as n (n)}<i style:--n={n}>✦</i>{/each}
+              </span>
+            {/key}
+          {/if}
+        </button>
+
+        <button
+          type="button"
+          class="peek right"
+          aria-label={`Next: ${next.label}`}
+          style:--bg={face(next.id).bg}
+          onclick={() => goTo(focus + 1)}
+        ></button>
+
+        {#if hasFilters}
+          <button
+            type="button"
+            class="pill"
+            aria-label="Clear filters"
+            onclick={() => {
+              genreOpen = false;
+              onchange([], null);
+            }}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+          </button>
+        {:else}
+          <button
+            type="button"
+            class="pill"
+            aria-label="Filter by genre"
+            aria-pressed={genreOpen}
+            disabled={availableGenres.length === 0}
+            onclick={() => (genreOpen = !genreOpen)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" /></svg>
+          </button>
+        {/if}
+      </div>
+    </div>
+  </div>
+</nav>
+
+<style>
+  .dock {
+    /* Size of the fabric ball; everything else is measured from it. */
+    --d: clamp(230px, min(64vw, 40vh), 330px);
+    --ring-r: min(calc(var(--d) * 0.68), calc(50vw - var(--d) * 0.15));
+    --ring-h: calc(var(--d) * 0.42);
+    --disc: calc(var(--d) * 0.4);
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 25;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    pointer-events: none;
+  }
+
+  .genres,
+  .disc,
+  .bezel {
+    pointer-events: auto;
+  }
+
+  /* ---------- Genre tray ---------- */
+  .genres {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.35rem;
+    max-width: min(94vw, 30rem);
+    margin-bottom: 0.4rem;
+    padding: 0.4rem 0.5rem;
+    border-radius: 1.4rem;
+    background: rgb(20 20 24 / 0.88);
+    backdrop-filter: blur(14px);
+    box-shadow: 0 10px 28px rgb(0 0 0 / 0.25);
+  }
+
+  .genre {
+    min-height: 2.75rem;
+    padding: 0 1rem;
+    border: 1px solid rgb(255 255 255 / 0.18);
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.08);
+    color: #f4f4f6;
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .genre[aria-pressed='true'] {
+    background: #fff;
+    color: #111;
+  }
+
+  .genre.clear {
+    color: #f6c6a4;
+  }
+
+  /* ---------- Stage: ring + ball ---------- */
+  .stage {
+    position: relative;
+    width: 100%;
+    /* Ring above + the part of the ball that shows. */
+    height: calc(var(--d) * 1.25);
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  /* The ring is centred on the screen of the ball. */
+  .ring {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--d) * 0.62);
+    width: 0;
+    height: 0;
+    z-index: 3;
+  }
+
+  .disc {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: var(--disc);
+    height: var(--disc);
+    margin: calc(var(--disc) / -2) 0 0 calc(var(--disc) / -2);
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: none;
+    cursor: pointer;
+    transform: translate(calc(var(--x) * var(--ring-r)), calc(var(--y) * var(--ring-h))) rotate(var(--tilt))
+      scale(var(--s)) scale(var(--sx), var(--sy));
+    filter: blur(var(--blur));
+    transition:
+      transform 520ms cubic-bezier(0.22, 1, 0.36, 1),
+      filter 520ms ease,
+      opacity 300ms ease;
+  }
+
+  .dragging .disc {
+    transition: none;
+  }
+
+  .disc-face {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    border-radius: 50%;
+    background: var(--bg);
+    box-shadow:
+      inset 0 2px 6px rgb(255 255 255 / 0.35),
+      inset 0 -6px 14px rgb(0 0 0 / 0.28),
+      0 14px 22px rgb(40 30 20 / 0.22);
+  }
+
+  /* Glassy highlight, like a lens. */
+  .disc-face::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: radial-gradient(ellipse 60% 40% at 34% 18%, rgb(255 255 255 / 0.45), transparent 70%);
+    pointer-events: none;
+  }
+
+  .disc.on .disc-face {
+    box-shadow:
+      0 0 0 3px #fff,
+      0 0 22px 4px color-mix(in srgb, var(--ink) 60%, white),
+      inset 0 -6px 14px rgb(0 0 0 / 0.28),
+      0 14px 22px rgb(40 30 20 / 0.22);
+  }
+
+  .disc:focus-visible {
+    outline: none;
+  }
+
+  .disc:focus-visible .disc-face {
+    box-shadow:
+      0 0 0 3px #fff,
+      0 0 0 6px #1d4ed8;
+  }
+
+  /* Puffy, inflated lettering (like the bubble-number clock faces). */
+  .puffy {
+    position: relative;
+    z-index: 1;
+    display: block;
+    max-width: 88%;
+    font-family: 'Arial Rounded MT Bold', 'SF Pro Rounded', ui-rounded, 'Nunito', 'Segoe UI', system-ui, sans-serif;
+    font-weight: 900;
+    font-size: calc(var(--disc) * 0.2);
+    line-height: 0.92;
+    letter-spacing: -0.02em;
+    text-align: center;
+    color: var(--ink);
+    -webkit-text-stroke: 1.5px var(--rim);
+    paint-order: stroke fill;
+    text-shadow:
+      0 1px 0 var(--rim),
+      0 2px 0 var(--rim),
+      0 3px 0 color-mix(in srgb, var(--rim) 70%, black),
+      0 6px 10px rgb(0 0 0 / 0.35);
+    transform: rotate(-7deg);
+    overflow-wrap: anywhere;
+  }
+
+  .puffy.long {
+    font-size: calc(var(--disc) * 0.165);
+  }
+
+  .twinkle {
+    position: absolute;
+    top: 2%;
+    right: 6%;
+    z-index: 2;
+    color: #fff;
+    font-size: calc(var(--disc) * 0.16);
+    text-shadow: 0 0 8px #fff;
+    animation: twinkle 1.8s ease-in-out infinite;
+  }
+
+  @keyframes twinkle {
+    0%,
+    100% {
+      opacity: 0.5;
+      transform: scale(0.8) rotate(0deg);
+    }
+    50% {
+      opacity: 1;
+      transform: scale(1.15) rotate(20deg);
+    }
+  }
+
+  /* A light sparkle burst when a bubble is chosen. */
+  .burst {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+  }
+
+  .burst i {
+    --a: calc(var(--n) * 51.4deg);
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    color: #fff;
+    font-style: normal;
+    font-size: 14px;
+    text-shadow:
+      0 0 6px #fff,
+      0 0 12px #ffe9a8;
+    animation: burst 820ms cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+  }
+
+  @keyframes burst {
+    0% {
+      opacity: 0;
+      transform: translate(-50%, -50%) rotate(var(--a)) translateY(0) scale(0.3);
+    }
+    30% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: translate(-50%, -50%) rotate(var(--a)) translateY(calc(var(--disc) * -0.75)) scale(1);
+    }
+  }
+
+  /* ---------- The fabric ball ---------- */
+  .ball {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--d) * -0.24);
+    width: var(--d);
+    height: var(--d);
+    margin-left: calc(var(--d) / -2);
+    border-radius: 50%;
+    z-index: 2;
+    background:
+      radial-gradient(circle at 50% 30%, transparent 38%, rgb(60 60 66 / 0.22) 72%, rgb(40 40 46 / 0.5) 100%),
+      radial-gradient(circle, rgb(70 70 76 / 0.26) 0.8px, transparent 1.25px) 0 0 / 4.5px 4.5px,
+      radial-gradient(circle, rgb(70 70 76 / 0.16) 0.8px, transparent 1.25px) 2.25px 2.25px / 4.5px 4.5px,
+      radial-gradient(circle at 40% 22%, #ffffff, #ececee 45%, #d4d4d8 78%, #b9b9be);
+    box-shadow:
+      0 -2px 0 rgb(255 255 255 / 0.7),
+      0 30px 60px rgb(30 25 20 / 0.25);
+  }
+
+  /* The glossy top: a white rim around the black screen. */
+  .bezel {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--d) * 0.03);
+    width: calc(var(--d) * 0.7);
+    height: calc(var(--d) * 0.7);
+    margin-left: calc(var(--d) * -0.35);
+    border-radius: 50%;
+    z-index: 4;
+    padding: calc(var(--d) * 0.045);
+    background: radial-gradient(circle at 50% 18%, #ffffff, #f1f1f3 55%, #dadadd 100%);
+    box-shadow:
+      inset 0 2px 3px #fff,
+      inset 0 -3px 8px rgb(0 0 0 / 0.12),
+      0 6px 16px rgb(0 0 0 / 0.14);
+  }
+
+  .screen {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 35%, #15161a, #050506 70%);
+    box-shadow: inset 0 0 16px rgb(0 0 0 / 0.9);
+  }
+
+  .screen-label {
+    position: absolute;
+    top: 6%;
+    left: 50%;
+    max-width: 62%;
+    margin: 0;
+    transform: translateX(-50%);
+    overflow: hidden;
+    color: #b4b6bc;
+    font-size: clamp(0.66rem, calc(var(--d) * 0.038), 0.82rem);
+    font-weight: 600;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dial {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 64%;
+    height: 64%;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    display: grid;
+    place-items: center;
+    background: var(--bg);
+    cursor: pointer;
+    box-shadow:
+      inset 0 3px 8px rgb(255 255 255 / 0.25),
+      inset 0 -8px 18px rgb(0 0 0 / 0.35);
+  }
+
+  .dial.on {
+    box-shadow:
+      0 0 0 2px #fff,
+      0 0 18px 2px color-mix(in srgb, var(--ink) 55%, white),
+      inset 0 -8px 18px rgb(0 0 0 / 0.35);
+  }
+
+  .dial .dial-count {
+    font-size: calc(var(--d) * 0.17);
+    max-width: none;
+  }
+
+  .dial:active {
+    transform: translate(-50%, -50%) scale(0.96);
+  }
+
+  .dial:focus-visible,
+  .peek:focus-visible,
+  .pill:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: 2px;
+  }
+
+  /* Neighbouring faces peeking in at the screen's edges. */
+  .peek {
+    position: absolute;
+    top: 50%;
+    width: 15%;
+    height: 44%;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--bg);
+    cursor: pointer;
+    opacity: 0.9;
+  }
+
+  .peek.left {
+    left: -4%;
+    transform: translateY(-50%) rotate(-8deg);
+  }
+
+  .peek.right {
+    right: -4%;
+    transform: translateY(-50%) rotate(8deg);
+  }
+
+  .pill {
+    position: absolute;
+    bottom: 4%;
+    left: 50%;
+    width: 24%;
+    min-width: 44px;
+    height: 13%;
+    min-height: 26px;
+    padding: 0;
+    border: 1px solid #2c2e35;
+    border-radius: 999px;
+    transform: translateX(-50%);
+    display: grid;
+    place-items: center;
+    background: #1b1c21;
+    cursor: pointer;
+  }
+
+  .pill:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+
+  .pill svg {
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: #c7cad1;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* ---------- Dark theme: a midnight fabric ball ---------- */
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme='light'])) .ball {
+      background:
+        radial-gradient(circle at 50% 30%, transparent 38%, rgb(0 0 0 / 0.35) 72%, rgb(0 0 0 / 0.6) 100%),
+        radial-gradient(circle, rgb(0 0 0 / 0.5) 1.05px, transparent 1.6px) 0 0 / 6px 6px,
+        radial-gradient(circle, rgb(0 0 0 / 0.35) 1.05px, transparent 1.6px) 3px 3px / 6px 6px,
+        radial-gradient(circle at 40% 22%, #5a5b62, #3a3b41 45%, #26272c 78%, #18181c);
+    }
+    :global(:root:not([data-theme='light'])) .bezel {
+      background: radial-gradient(circle at 50% 18%, #6a6b72, #3b3c42 60%, #2a2b30);
+    }
+  }
+
+  :global(:root[data-theme='dark']) .ball {
+    background:
+      radial-gradient(circle at 50% 30%, transparent 38%, rgb(0 0 0 / 0.35) 72%, rgb(0 0 0 / 0.6) 100%),
+      radial-gradient(circle, rgb(0 0 0 / 0.5) 1.05px, transparent 1.6px) 0 0 / 6px 6px,
+      radial-gradient(circle, rgb(0 0 0 / 0.35) 1.05px, transparent 1.6px) 3px 3px / 6px 6px,
+      radial-gradient(circle at 40% 22%, #5a5b62, #3a3b41 45%, #26272c 78%, #18181c);
+  }
+
+  :global(:root[data-theme='dark']) .bezel {
+    background: radial-gradient(circle at 50% 18%, #6a6b72, #3b3c42 60%, #2a2b30);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .disc {
+      transition: none;
+    }
+    .twinkle,
+    .burst {
+      animation: none;
+      display: none;
+    }
+  }
+</style>
