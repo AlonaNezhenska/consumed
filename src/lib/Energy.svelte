@@ -35,6 +35,7 @@
     uniform vec3 u_c2;
     uniform vec3 u_c3;
     uniform vec4 u_w;
+    uniform float u_dark;
 
     float metaball(vec2 p, vec2 c, float r) {
       vec2 d = p - c;
@@ -91,6 +92,18 @@
 
       // Soft feathered blob silhouette
       float alpha = 1.0 - smoothstep(edge - 0.07, edge + 0.03, dist);
+      // Nothing logged yet: the same living shape, but nearly black, with only a
+      // dim light catching the rim, like an eclipse.
+      if (u_dark > 0.5) {
+        vec3 dark = vec3(0.026, 0.022, 0.038) + baseCol * 0.03 * smoothstep(0.0, 4.0, field);
+        dark += baseCol * ridge * 0.045;
+        float rim = smoothstep(edge - 0.24, edge - 0.04, dist);
+        vec3 rimCol = mix(u_c0, u_c3, 0.5 + 0.5 * sin(ang * 2.0 + t * 0.7));
+        rimCol = mix(rimCol, u_c1, 0.5 + 0.5 * sin(ang * 3.0 - t * 0.5 + 1.7));
+        dark += rimCol * rim * rim * 0.3;
+        col = dark;
+      }
+
       gl_FragColor = vec4(col, alpha);
     }
   `;
@@ -111,6 +124,7 @@
     let uC2: WebGLUniformLocation | null = null;
     let uC3: WebGLUniformLocation | null = null;
     let uW: WebGLUniformLocation | null = null;
+    let uDark: WebGLUniformLocation | null = null;
     let startTime = performance.now();
 
     function initWebGL(el: HTMLCanvasElement): boolean {
@@ -154,12 +168,13 @@
       uC2 = gl.getUniformLocation(prog, 'u_c2');
       uC3 = gl.getUniformLocation(prog, 'u_c3');
       uW = gl.getUniformLocation(prog, 'u_w');
+      uDark = gl.getUniformLocation(prog, 'u_dark');
       return true;
     }
 
     function drawFrame(tSeconds: number) {
       const m = getMix();
-      if (!gl || !canvas || m.empty) return;
+      if (!gl || !canvas) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const px = Math.round(size * 1.18 * dpr);
       if (canvas.width !== px || canvas.height !== px) {
@@ -175,11 +190,12 @@
       gl.uniform3fv(uC2, m.colors[2]);
       gl.uniform3fv(uC3, m.colors[3]);
       gl.uniform4fv(uW, m.weights);
+      gl.uniform1f(uDark, m.empty ? 1 : 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
 
     function tickLoop(now: number) {
-      if (document.hidden || reducedMotion || getMix().empty) {
+      if (document.hidden || reducedMotion) {
         raf = 0;
         return;
       }
@@ -188,7 +204,7 @@
     }
 
     function startOrDraw() {
-      if (getMix().empty || !canvas) return;
+      if (!canvas) return;
       if (!gl && !webglFailed) {
         if (!initWebGL(canvas)) {
           webglFailed = true;
@@ -215,8 +231,8 @@
     document.addEventListener('visibilitychange', onVisibility);
 
     const interval = setInterval(() => {
-      if (!getMix().empty && canvas && !gl && !webglFailed) startOrDraw();
-      else if (reducedMotion && gl && !getMix().empty) drawFrame(2.4);
+      if (canvas && !gl && !webglFailed) startOrDraw();
+      else if (reducedMotion && gl) drawFrame(2.4);
     }, 300);
 
     startOrDraw();
@@ -230,26 +246,14 @@
   });
 
   const fallbackGradient = $derived(
-    `radial-gradient(circle at 38% 36%, #140f1c 0%, ${mix.hexes[0]} 34%, ${mix.hexes[2]} 58%, ${mix.hexes[1]} 78%, ${mix.hexes[3]} 100%)`,
+    mix.empty
+      ? `radial-gradient(circle at 50% 50%, #08070c 0%, #08070c 60%, ${mix.hexes[0]}66 84%, ${mix.hexes[3]}22 94%, transparent 100%)`
+      : `radial-gradient(circle at 38% 36%, #140f1c 0%, ${mix.hexes[0]} 34%, ${mix.hexes[2]} 58%, ${mix.hexes[1]} 78%, ${mix.hexes[3]} 100%)`,
   );
 </script>
 
 <div class="energy-wrap" class:floating={!mix.empty} class:empty={mix.empty} style:--energy-size={`${size}px`}>
-  {#if mix.empty}
-    <!-- A crisp sphere drifting over a slow, liquid field of colour (materials/16.55.48.mp4, 16.55.56.mp4). -->
-    <div class="eclipse-stage">
-      <div class="eclipse-field" aria-hidden="true">
-        <span class="flow flow-a"></span>
-        <span class="flow flow-b"></span>
-      </div>
-      <div class="eclipse-sphere" role="img" aria-label={mix.description}></div>
-      {#if onadd}
-        <button type="button" class="eclipse-cta" onclick={onadd}>
-          Add your first item
-        </button>
-      {/if}
-    </div>
-  {:else if webglFailed}
+  {#if webglFailed}
     <div
       class="orb fallback"
       class:still={reducedMotion}
@@ -258,8 +262,13 @@
       aria-label={mix.description}
     ></div>
   {:else}
-    <div class="orb-halo" style:background={fallbackGradient} aria-hidden="true"></div>
+    {#if !mix.empty}
+      <div class="orb-halo" style:background={fallbackGradient} aria-hidden="true"></div>
+    {/if}
     <canvas bind:this={canvas} class="orb" width={size} height={size} aria-label={mix.description}></canvas>
+  {/if}
+  {#if mix.empty && onadd}
+    <button type="button" class="eclipse-cta" onclick={onadd}>Add your first item</button>
   {/if}
 </div>
 
@@ -273,11 +282,9 @@
     user-select: none;
   }
 
-  /* The empty state is a framed picture, so it can take more of the screen. */
-  .energy-wrap.empty {
-    width: min(86vw, 420px, 62dvh);
-    height: auto;
-    aspect-ratio: 5 / 6;
+  /* Empty: the dark energy drifts slowly too, just less. */
+  .energy-wrap.empty .orb {
+    animation: float 16s ease-in-out infinite;
   }
 
   /* The energy drifts and turns a little, as if floating. */
@@ -343,86 +350,15 @@
     to { transform: scale(1.04) rotate(22deg); }
   }
 
-  /* M11 #60: empty state, after materials/16.55.48.mp4 and 16.55.56.mp4: a crisp sphere
-     with a thin bright rim, drifting over a flowing field of vertical colour bands.
-     The palette moves slowly through the five moods of the reference. */
-  @property --f1 { syntax: '<color>'; inherits: true; initial-value: #e2541c; }
-  @property --f2 { syntax: '<color>'; inherits: true; initial-value: #c23ab0; }
-  @property --f3 { syntax: '<color>'; inherits: true; initial-value: #f1dcef; }
-  @property --s1 { syntax: '<color>'; inherits: true; initial-value: #3b2c8c; }
-  @property --s2 { syntax: '<color>'; inherits: true; initial-value: #141a4e; }
-  @property --rim { syntax: '<color>'; inherits: true; initial-value: #ff6a3c; }
-
-  .eclipse-stage {
-    position: relative;
-    display: grid;
-    place-items: center;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    border-radius: 28px;
-    isolation: isolate;
-    box-shadow: 0 24px 60px rgb(20 10 30 / 0.22);
-    animation: moods 40s ease-in-out infinite;
-  }
-
-  .eclipse-stage > * {
-    grid-area: 1 / 1;
-  }
-
-  .eclipse-field {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(90deg, var(--f1) 0%, var(--f1) 18%, var(--f2) 55%, var(--f3) 88%);
-  }
-
-  /* Soft vertical bands that sway, so the field reads as liquid rather than a flat gradient. */
-  .flow {
-    position: absolute;
-    top: -20%;
-    bottom: -20%;
-    width: 46%;
-    border-radius: 50%;
-    filter: blur(28px);
-  }
-
-  .flow-a {
-    left: 8%;
-    background: var(--f2);
-    opacity: 0.75;
-    animation: sway 17s ease-in-out infinite alternate;
-  }
-
-  .flow-b {
-    right: -6%;
-    background: var(--f3);
-    opacity: 0.7;
-    animation: sway 23s ease-in-out -7s infinite alternate-reverse;
-  }
-
-  .eclipse-sphere {
-    position: relative;
-    width: 58%;
-    aspect-ratio: 1;
-    border-radius: 50%;
-    background: radial-gradient(circle at 64% 70%, var(--s2) 0%, var(--s1) 78%);
-    box-shadow:
-      0 0 0 1.5px var(--rim),
-      0 0 22px 3px color-mix(in srgb, var(--rim) 55%, transparent),
-      0 18px 40px rgb(10 6 20 / 0.28);
-    animation: drift 19s ease-in-out infinite alternate;
-  }
-
+  /* The button sits over the dark energy. */
   .eclipse-cta {
-    position: relative;
+    position: absolute;
     z-index: 2;
-    align-self: end;
-    margin-bottom: 9%;
     min-height: var(--target);
     padding: 0 var(--space-4);
-    border: 1px solid rgb(255 255 255 / 0.4);
+    border: 1px solid rgb(255 255 255 / 0.28);
     border-radius: var(--radius-pill);
-    background: rgb(16 14 20 / 0.62);
+    background: rgb(14 12 20 / 0.78);
     color: #fff;
     font-size: var(--text-sm);
     font-weight: 700;
@@ -431,31 +367,11 @@
   }
 
   .eclipse-cta:hover {
-    background: rgb(16 14 20 / 0.82);
-  }
-
-  @keyframes sway {
-    from { transform: translateX(-14%) scaleX(0.85); }
-    to { transform: translateX(18%) scaleX(1.15); }
-  }
-
-  @keyframes drift {
-    from { transform: translate(-10%, -8%); }
-    to { transform: translate(9%, -2%); }
-  }
-
-  @keyframes moods {
-    0%, 100% { --f1: #e2541c; --f2: #c23ab0; --f3: #f1dcef; --s1: #3b2c8c; --s2: #141a4e; --rim: #ff6a3c; }
-    20% { --f1: #f3d4e4; --f2: #d8661e; --f3: #f3d4e4; --s1: #e8a33a; --s2: #c0571c; --rim: #fff4e6; }
-    40% { --f1: #4d6fc4; --f2: #8e3aa6; --f3: #f07a2a; --s1: #a6cf3c; --s2: #e4ef5a; --rim: #fff7b0; }
-    60% { --f1: #e8705c; --f2: #e9d64c; --f3: #86bf4a; --s1: #2f3d2c; --s2: #e48ab4; --rim: #d8f05a; }
-    80% { --f1: #a9e4cd; --f2: #7d8b85; --f3: #b4ead6; --s1: #9b6a28; --s2: #d4923a; --rim: #ffffff; }
+    background: rgb(14 12 20 / 0.92);
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .eclipse-stage,
-    .eclipse-sphere,
-    .flow,
+    .energy-wrap.empty .orb,
     .fallback,
     .orb-halo,
     .energy-wrap.floating {

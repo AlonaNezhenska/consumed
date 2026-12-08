@@ -309,6 +309,7 @@
       filtered={homeRoute.types.length > 0 || homeRoute.genre !== null}
       onopen={open}
       onadd={() => sheet.open()}
+      ontestbooks={import.meta.env.DEV ? testImport : undefined}
       bind:listMode={homeListMode}
       onclearfilters={() => navigate(routeHash.home())}
     />

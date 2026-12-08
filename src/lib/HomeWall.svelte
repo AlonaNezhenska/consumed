@@ -18,10 +18,12 @@
     onopen: (item: Item) => void;
     onadd: () => void;
     onclearfilters?: () => void;
+    /** Test server only: fills the library with the owner's own books. */
+    ontestbooks?: () => void;
     /** Plain list instead of the curved wall; the switch lives in the top panel. */
     listMode?: boolean;
   }
-  let { allItems, items, filtered = false, onopen, onadd, onclearfilters, listMode = $bindable(false) }: Props = $props();
+  let { allItems, items, filtered = false, onopen, onadd, onclearfilters, ontestbooks, listMode = $bindable(false) }: Props = $props();
 
   let stage = $state<HTMLElement>();
   let track = $state<HTMLElement>();
@@ -81,6 +83,9 @@
     <div class="empty-home">
       <Energy mix={energyMix} onadd={onadd} size={orbSize + 28} />
       <p class="empty-note">Nothing logged yet. Add your first book, film or series and watch your energy come alive.</p>
+      {#if ontestbooks}
+        <button type="button" class="test-books" onclick={ontestbooks}>Test: load my books</button>
+      {/if}
     </div>
   {:else if listMode}
     <div class="plain-home">
@@ -188,6 +193,18 @@
     gap: var(--space-5);
     padding: var(--space-6) var(--space-4) 11rem;
     text-align: center;
+  }
+
+  .test-books {
+    min-height: var(--target);
+    padding: 0 var(--space-4);
+    border: 1px dashed var(--border-strong, currentColor);
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--text);
+    font-size: var(--text-sm);
+    font-weight: 700;
+    cursor: pointer;
   }
 
   .empty-note {
