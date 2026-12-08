@@ -376,10 +376,16 @@
     animation: corona 16s linear infinite;
   }
 
+  /* Disc and button share one grid cell, so the button sits on the disc. */
+  .eclipse-stage > * {
+    grid-area: 1 / 1;
+  }
+
   .eclipse-disc {
     position: relative;
     width: 90%;
     height: 90%;
+    aspect-ratio: 1;
     border-radius: 50%;
     background: radial-gradient(circle at 26% 34%, #6a4c7a 0%, #24262b 48%, #131c17 100%);
     box-shadow:

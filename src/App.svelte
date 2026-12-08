@@ -94,8 +94,24 @@
     }
   }
 
+  async function testImport() {
+    try {
+      const [{ previewImport }, { importItems, listItems }] = await Promise.all([import('./lib/portability'), import('./lib/db')]);
+      const res = await fetch('/my-books.json', { cache: 'no-store' });
+      const preview = previewImport(await res.text(), await listItems());
+      if (!preview.ok) return showToast(preview.message);
+      const n = await importItems(preview.fresh);
+      await refresh();
+      showToast(n ? `Imported ${n} books.` : 'Your books are already here.');
+    } catch {
+      showToast("Couldn't load the test books.");
+    }
+  }
+
   onMount(() => {
     // Opened from a home-screen shortcut or a shared link?
+    // Test server only (never in the built app): /?test-import loads public/my-books.json.
+    if (import.meta.env.DEV && new URLSearchParams(location.search).has('test-import')) void testImport();
     const launch = parseLaunch(location.search);
     if (location.search) history.replaceState(history.state, '', location.pathname + location.hash);
     if (launch) {
