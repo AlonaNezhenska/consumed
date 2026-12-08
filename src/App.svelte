@@ -1,25 +1,114 @@
 <script lang="ts">
-  import { db, listItems } from './lib/db';
-  import { TYPE_LABELS, type Item } from './lib/model';
+  import { onMount, tick } from 'svelte';
+  import { db, getItem, listDeleted, listItems, purgeExpired, purgeItem, restore, softDelete } from './lib/db';
+  import type { Item } from './lib/model';
+  import { emptyFilters, type Filters } from './lib/library';
+  import { goBack, navigate, routeHash, router, startRouter } from './lib/router.svelte';
   import AddSheet from './lib/AddSheet.svelte';
+  import Library from './lib/Library.svelte';
+  import ItemDetail from './lib/ItemDetail.svelte';
+  import RecentlyDeleted from './lib/RecentlyDeleted.svelte';
   import Toast from './lib/Toast.svelte';
   import { showToast } from './lib/toasts.svelte';
 
   let items = $state<Item[] | null>(null);
+  let deleted = $state<Item[]>([]);
   let failed = $state(false);
+  // Lives here, not in the list, so it survives visiting an item and coming back.
+  let filters = $state<Filters>(emptyFilters());
   let sheet: AddSheet;
+  let headerHeight = $state(0);
+  /** The item last opened from the list, so focus can return to its row. */
+  let lastOpened: string | null = null;
 
   async function refresh() {
     try {
-      items = await listItems();
+      [items, deleted] = await Promise.all([listItems(), listDeleted()]);
     } catch {
       failed = true;
     }
   }
-  refresh();
 
-  function onsaved(item: Item) {
-    refresh();
+  onMount(() => {
+    const stop = startRouter();
+    void purgeExpired().catch(() => 0).then(refresh);
+    return stop;
+  });
+
+  // The item the current route points at: undefined while loading, null if missing.
+  let current = $state<Item | null | undefined>(undefined);
+  $effect(() => {
+    const route = router.route;
+    if (route.name !== 'item') return;
+    const found = items?.find((i) => i.id === route.id) ?? deleted.find((i) => i.id === route.id);
+    if (found) {
+      current = found;
+      return;
+    }
+    if (items === null) return;
+    void getItem(route.id).then((i) => (current = i ?? null));
+  });
+
+  // After each page change: restore scroll, then move focus to something sensible.
+  $effect(() => {
+    const route = router.route;
+    const y = router.scrollTo;
+    void tick().then(async () => {
+      await tick();
+      window.scrollTo(0, y);
+      if (route.name === 'list') {
+        const row = lastOpened ? document.querySelector<HTMLElement>(`[data-item="${lastOpened}"]`) : null;
+        row?.focus({ preventScroll: true });
+      } else if (route.name === 'item' && !route.edit) {
+        document.querySelector<HTMLElement>('.detail .title')?.focus({ preventScroll: true });
+      } else if (route.name === 'deleted') {
+        document.getElementById('page-heading')?.focus({ preventScroll: true });
+      }
+    });
+  });
+
+  const title = $derived(
+    router.route.name === 'deleted' ? 'Recently deleted' : router.route.name === 'item' ? (router.route.edit ? 'Edit' : 'Details') : 'consumed',
+  );
+
+  function open(item: Item) {
+    lastOpened = item.id;
+    navigate(routeHash.item(item.id));
+  }
+
+  function edit(item: Item) {
+    lastOpened = item.id;
+    navigate(routeHash.edit(item.id));
+  }
+
+  async function remove(item: Item) {
+    await softDelete(item.id);
+    await refresh();
+    if (router.route.name === 'item') goBack();
+    showToast(`Deleted “${item.title}”`, {
+      label: 'Undo',
+      run: async () => {
+        await restore(item.id);
+        await refresh();
+        showToast(`Restored “${item.title}”`);
+      },
+    });
+  }
+
+  async function undelete(item: Item) {
+    await restore(item.id);
+    await refresh();
+    showToast(`Restored “${item.title}”`);
+  }
+
+  async function purge(item: Item) {
+    await purgeItem(item.id);
+    await refresh();
+    showToast(`“${item.title}” was deleted forever`);
+  }
+
+  function onadded(item: Item) {
+    void refresh();
     showToast(`Added “${item.title}”`, {
       label: 'Undo',
       run: async () => {
@@ -30,12 +119,19 @@
     });
   }
 
+  function onedited(item: Item) {
+    void refresh();
+    current = item;
+    showToast('Saved');
+  }
+
   // "N" opens the add sheet, unless the user is typing somewhere.
   function onKeydown(e: KeyboardEvent) {
     if (e.key !== 'n' && e.key !== 'N') return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const el = e.target as HTMLElement | null;
     if (el?.closest('input, textarea, select, [contenteditable="true"], dialog[open]')) return;
+    if (router.route.name === 'item' && router.route.edit) return;
     e.preventDefault();
     sheet.open();
   }
@@ -43,45 +139,72 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<header class="top">
-  <h1>consumed</h1>
+<header class="top" bind:clientHeight={headerHeight}>
+  {#if router.route.name !== 'list'}
+    <button type="button" class="back" onclick={() => goBack()} aria-label="Back to library">
+      <span aria-hidden="true">‹</span> Library
+    </button>
+  {/if}
+  {#if router.route.name === 'list'}
+    <h1>consumed</h1>
+  {:else}
+    <h1 id="page-heading" tabindex="-1">{title}</h1>
+  {/if}
 </header>
 
-<main class="content">
+<main class="content" style:--header-h={`${headerHeight}px`}>
   {#if failed}
     <p class="message" role="alert">
       Your library couldn't be opened. Private browsing can block storage; try a normal window.
     </p>
   {:else if items === null}
     <p class="message" aria-live="polite">Opening your library…</p>
-  {:else if items.length === 0}
-    <section class="empty" aria-labelledby="empty-title">
-      <div class="shelf" aria-hidden="true">
-        <span></span><span></span><span></span>
-      </div>
-      <h2 id="empty-title">Your shelf is empty</h2>
-      <p>What did you finish recently? A book, a film, a podcast?</p>
-      <p class="muted">Everything you log stays on this device.</p>
-    </section>
-  {:else}
+  {:else if router.route.name === 'list'}
     <h2 class="visually-hidden">Your library</h2>
-    <ul class="list">
-      {#each items as item (item.id)}
-        <li class="row">
-          <span class="type" style:--c={`var(--type-${item.type})`}>{TYPE_LABELS[item.type]}</span>
-          <span class="title">{item.title}</span>
-          {#if item.creator}<span class="creator">{item.creator}</span>{/if}
-        </li>
-      {/each}
-    </ul>
+    <Library
+      {items}
+      bind:filters
+      deletedCount={deleted.length}
+      onopen={open}
+      onedit={edit}
+      ondelete={remove}
+      onshowdeleted={() => navigate(routeHash.deleted)}
+    />
+  {:else if router.route.name === 'item'}
+    {@const route = router.route}
+    {#if current === undefined}
+      <p class="message">Opening…</p>
+    {:else if current === null || current.id !== route.id}
+      {#if current === null}
+        <p class="message">This item isn't here anymore.</p>
+      {/if}
+    {:else if current.deletedAt !== undefined}
+      <p class="message">“{current.title}” is in Recently deleted.</p>
+      <button type="button" class="restore" onclick={() => current && undelete(current)}>Restore it</button>
+    {:else}
+      {#key current.id}
+        <ItemDetail
+          item={current}
+          editing={route.edit}
+          onedit={() => current && navigate(routeHash.edit(current.id), { replace: false })}
+          ondone={() => goBack(routeHash.item(route.id))}
+          onsaved={onedited}
+          ondelete={remove}
+        />
+      {/key}
+    {/if}
+  {:else if router.route.name === 'deleted'}
+    <RecentlyDeleted items={deleted} onrestore={undelete} onpurge={purge} />
   {/if}
 </main>
 
-<button type="button" class="fab" onclick={() => sheet.open()} aria-keyshortcuts="N">
-  <span aria-hidden="true">＋</span> Add
-</button>
+{#if router.route.name === 'list'}
+  <button type="button" class="fab" onclick={() => sheet.open()} aria-keyshortcuts="N">
+    <span aria-hidden="true">＋</span> Add
+  </button>
+{/if}
 
-<AddSheet bind:this={sheet} {onsaved} />
+<AddSheet bind:this={sheet} onsaved={onadded} />
 <Toast />
 
 <style>
@@ -89,7 +212,11 @@
     position: sticky;
     top: 0;
     z-index: 10;
-    padding: calc(var(--space-4) + env(safe-area-inset-top)) var(--space-4) var(--space-3);
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: calc(var(--target) + var(--space-4));
+    padding: calc(var(--space-2) + env(safe-area-inset-top)) var(--space-4) var(--space-2);
     background: var(--bg);
     border-bottom: 1px solid var(--border);
   }
@@ -99,89 +226,55 @@
     letter-spacing: -0.01em;
   }
 
+  h1:focus {
+    outline: none;
+  }
+
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: var(--target);
+    margin-left: calc(-1 * var(--space-2));
+    padding: 0 var(--space-2);
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .back span {
+    font-size: 1.75rem;
+    line-height: 1;
+  }
+
+  .back + h1 {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: var(--text-md);
+  }
+
   .content {
     max-width: 40rem;
     margin: 0 auto;
-    padding: var(--space-5) var(--space-4) calc(var(--space-7) * 2.5);
+    padding: var(--space-4) var(--space-4) calc(var(--space-7) * 2.5);
   }
 
   .message {
     color: var(--text-muted);
   }
 
-  .empty {
-    text-align: center;
-    padding-top: var(--space-7);
-  }
-
-  .empty h2 {
-    font-size: var(--text-lg);
-    margin-bottom: var(--space-2);
-  }
-
-  .empty p {
-    margin: var(--space-1) 0;
-  }
-
-  .muted {
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-  }
-
-  .shelf {
-    display: flex;
-    justify-content: center;
-    align-items: flex-end;
-    gap: var(--space-1);
-    height: 4rem;
-    margin-bottom: var(--space-5);
-    border-bottom: 3px solid var(--border);
-  }
-
-  .shelf span {
-    width: 0.9rem;
-    border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-    background: var(--type-book);
-  }
-
-  .shelf span:nth-child(1) { height: 3.2rem; }
-  .shelf span:nth-child(2) { height: 2.6rem; background: var(--type-album); }
-  .shelf span:nth-child(3) { height: 3.6rem; background: var(--type-podcast); transform: rotate(8deg); transform-origin: bottom left; }
-
-  .list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-
-  .row {
-    display: grid;
-    grid-template-columns: auto 1fr;
-    column-gap: var(--space-3);
-    align-items: baseline;
-    padding: var(--space-3) 0;
-    border-bottom: 1px solid var(--border);
-  }
-
-  .type {
-    grid-row: span 2;
-    padding: 0 var(--space-2);
-    border-left: 4px solid var(--c);
-    color: var(--text-muted);
-    font-size: var(--text-xs);
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-  }
-
-  .title {
-    font-weight: 600;
-    overflow-wrap: anywhere;
-  }
-
-  .creator {
-    color: var(--text-muted);
-    font-size: var(--text-sm);
+  .restore {
+    min-height: var(--target);
+    padding: 0 var(--space-5);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--accent);
+    font-weight: 700;
+    cursor: pointer;
   }
 
   .fab {
