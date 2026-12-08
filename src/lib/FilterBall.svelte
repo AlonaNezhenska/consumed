@@ -47,6 +47,8 @@
   let genreOpen = $state(false);
   let sparkleId = $state<string | null>(null);
   let sparkleKey = $state(0);
+  /** The chosen face swells to fill the whole top of the ball, then settles back. */
+  let bloom = $state<{ id: string; key: number } | null>(null);
 
   const focused = $derived(FILTER_BUBBLES[focus]!);
   const prev = $derived(FILTER_BUBBLES[(focus - 1 + len) % len]!);
@@ -96,6 +98,10 @@
     sparkleId = id;
     sparkleKey += 1;
     const key = sparkleKey;
+    bloom = { id, key };
+    setTimeout(() => {
+      if (bloom?.key === key) bloom = null;
+    }, 1300);
     setTimeout(() => {
       if (sparkleKey === key) sparkleId = null;
     }, 900);
@@ -310,6 +316,19 @@
           </button>
         {/if}
       </div>
+      {#if bloom}
+        {#key bloom.key}
+          <div
+            class="bloom"
+            aria-hidden="true"
+            style:--bg={face(bloom.id).bg}
+            style:--ink={face(bloom.id).ink}
+            style:--rim={face(bloom.id).rim}
+          >
+            <span class="puffy">{countFor(FILTER_BUBBLES.find((b) => b.id === bloom?.id) ?? focused)}</span>
+          </div>
+        {/key}
+      {/if}
     </div>
   </div>
 </nav>
@@ -739,12 +758,54 @@
     background: radial-gradient(circle at 50% 18%, #6a6b72, #3b3c42 60%, #2a2b30);
   }
 
+  /* The chosen face swells over the screen and the rim, like in the reference video. */
+  .bloom {
+    position: absolute;
+    inset: -2%;
+    z-index: 5;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--bg);
+    box-shadow:
+      inset 0 4px 12px rgb(255 255 255 / 0.3),
+      inset 0 -12px 26px rgb(0 0 0 / 0.35),
+      0 10px 30px rgb(0 0 0 / 0.25);
+    pointer-events: none;
+    animation: bloom 1250ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .bloom .puffy {
+    font-size: calc(var(--d) * 0.26);
+    max-width: none;
+  }
+
+  @keyframes bloom {
+    0% {
+      transform: scale(0.6);
+      opacity: 0.6;
+    }
+    28% {
+      transform: scale(1.03);
+      opacity: 1;
+    }
+    68% {
+      transform: scale(1);
+      opacity: 1;
+    }
+    100% {
+      transform: scale(0.6);
+      opacity: 0;
+    }
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .disc {
       transition: none;
     }
     .twinkle,
-    .burst {
+    .burst,
+    .bloom {
       animation: none;
       display: none;
     }
