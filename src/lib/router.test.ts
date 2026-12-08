@@ -10,6 +10,7 @@ describe('parseHash', () => {
     expect(parseHash(`#/item/${id}`)).toEqual({ name: 'item', id, edit: false });
     expect(parseHash(`#/item/${id}/edit`)).toEqual({ name: 'item', id, edit: true });
     expect(parseHash('#/deleted')).toEqual({ name: 'deleted' });
+    expect(parseHash('#/settings')).toEqual({ name: 'settings' });
   });
 
   it('treats anything else as the library', () => {

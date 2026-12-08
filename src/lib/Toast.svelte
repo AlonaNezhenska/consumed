@@ -6,7 +6,20 @@
     dismissToast();
     await action?.run();
   }
+
+  // Ctrl/Cmd+Z runs the toast's action (Undo) without tabbing to it,
+  // unless the user is typing, where it should undo their text instead.
+  function onKeydown(e: KeyboardEvent) {
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'z') return;
+    if (!toastState.current?.action) return;
+    const el = e.target as HTMLElement | null;
+    if (el?.closest('input, textarea, select, [contenteditable="true"], dialog[open]')) return;
+    e.preventDefault();
+    void act();
+  }
 </script>
+
+<svelte:window onkeydown={onKeydown} />
 
 <!-- Always in the page so screen readers announce changes to it. -->
 <div class="region" role="status" aria-live="polite">
@@ -15,7 +28,7 @@
       <div class="toast">
         <span class="msg">{toastState.current.message}</span>
         {#if toastState.current.action}
-          <button type="button" class="action" onclick={act}>{toastState.current.action.label}</button>
+          <button type="button" class="action" onclick={act} aria-keyshortcuts="Control+Z Meta+Z">{toastState.current.action.label}</button>
         {/if}
       </div>
     {/key}

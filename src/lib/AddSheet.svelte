@@ -206,8 +206,9 @@
   }
 
   .link {
-    min-height: auto;
-    padding: var(--space-1);
+    min-height: var(--target);
+    min-width: var(--target);
+    padding: 0 var(--space-2);
     border: 0;
     background: none;
     color: var(--accent);

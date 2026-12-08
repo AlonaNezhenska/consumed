@@ -1,6 +1,10 @@
 import { mount } from 'svelte';
 import './styles/base.css';
 import App from './App.svelte';
+import { applyTheme, loadTheme } from './lib/theme';
+
+// Before the first paint, so a saved theme never flashes the wrong colors.
+applyTheme(loadTheme());
 
 const target = document.getElementById('app');
 if (!target) throw new Error('Missing #app element');

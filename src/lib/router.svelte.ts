@@ -7,12 +7,14 @@
  *   #/item/<id>        one item
  *   #/item/<id>/edit   editing it
  *   #/deleted          Recently deleted
+ *   #/settings         Settings
  */
 
 export type Route =
   | { name: 'list' }
   | { name: 'item'; id: string; edit: boolean }
-  | { name: 'deleted' };
+  | { name: 'deleted' }
+  | { name: 'settings' };
 
 // Ids are UUIDs; anything else is treated as an unknown page.
 const ITEM_RE = /^#\/item\/([0-9a-f-]{36})(\/edit)?$/i;
@@ -21,6 +23,7 @@ export function parseHash(hash: string): Route {
   const m = ITEM_RE.exec(hash);
   if (m) return { name: 'item', id: m[1]!.toLowerCase(), edit: m[2] !== undefined };
   if (hash === '#/deleted') return { name: 'deleted' };
+  if (hash === '#/settings') return { name: 'settings' };
   return { name: 'list' };
 }
 
@@ -29,6 +32,7 @@ export const routeHash = {
   item: (id: string) => `#/item/${id}`,
   edit: (id: string) => `#/item/${id}/edit`,
   deleted: '#/deleted',
+  settings: '#/settings',
 };
 
 interface EntryState {

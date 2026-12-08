@@ -16,6 +16,13 @@
   }
   let { item, editing, onedit, ondone, onsaved, ondelete }: Props = $props();
 
+  const DATE_LABELS: Record<Item['status'], string> = {
+    finished: 'Finished',
+    in_progress: 'Started',
+    abandoned: 'Stopped',
+    want: 'Added',
+  };
+
   let root: HTMLElement;
   let form = $state<Draft>(draftFromItem(untrack(() => item)));
   let errors = $state<FieldError[]>([]);
@@ -94,7 +101,7 @@
 
     <dl class="facts">
       <div>
-        <dt>{item.status === 'finished' ? 'Finished' : 'Date'}</dt>
+        <dt>{DATE_LABELS[item.status]}</dt>
         <dd>{longDate(item.dateFinished)}</dd>
       </div>
       {#if item.rating}
@@ -171,8 +178,10 @@
     gap: var(--space-2);
   }
 
+  /* With large text, the details move below the icon instead of squeezing. */
   .hero {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space-4);
     align-items: flex-start;
     margin-bottom: var(--space-5);
@@ -190,6 +199,11 @@
     font-size: 2rem;
   }
 
+  .hero > div {
+    flex: 1 1 12rem;
+    min-width: 0;
+  }
+
   .kind {
     margin: 0;
     color: var(--text-muted);
@@ -202,9 +216,10 @@
   .title {
     margin: var(--space-1) 0;
     font-family: var(--font-display);
-    font-size: var(--text-2xl);
+    /* Shrinks on narrow screens so long words fit, but never below the large heading size. */
+    font-size: clamp(var(--text-lg), 9vw, var(--text-2xl));
     line-height: 1.15;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
   }
 
   .title:focus {
@@ -222,7 +237,7 @@
 
   .facts div {
     display: grid;
-    grid-template-columns: 6rem 1fr;
+    grid-template-columns: minmax(0, 6rem) minmax(0, 1fr);
     gap: var(--space-3);
     padding: var(--space-2) 0;
     border-top: 1px solid var(--border);

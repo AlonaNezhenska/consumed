@@ -297,8 +297,9 @@
     top: var(--header-h, 0);
     z-index: 2;
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: var(--space-2);
+    gap: 0 var(--space-2);
     margin: var(--space-5) 0 0;
     padding: var(--space-2) 0;
     background: var(--bg);
