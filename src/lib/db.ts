@@ -132,6 +132,35 @@ export async function importItems(items: Omit<Item, 'deletedAt'>[], database: Co
   return checked.length;
 }
 
+/**
+ * Applies merged items from a two-way sync in a single transaction.
+ * Unlike importItems, this can update existing items and sync soft-deletes.
+ */
+export async function applySync(items: Item[], database: ConsumedDB = db): Promise<number> {
+  if (items.length === 0) return 0;
+  const checked: Item[] = items.map((raw) => {
+    const result = validateItem(raw);
+    if (!result.ok) throw new ValidationError(result.errors);
+    const notebook = validatePages(raw.notebook, (v) => (v instanceof Blob && isStorableImage(v) ? v : null));
+    if (notebook === null) throw new Error('Bad notebook');
+    if (raw.cover && !isStorableImage(raw.cover)) throw new Error('Bad cover');
+    if (raw.deletedAt !== undefined && (typeof raw.deletedAt !== 'number' || !Number.isFinite(raw.deletedAt) || raw.deletedAt < 0)) {
+      throw new Error('Bad deletedAt');
+    }
+    return {
+      ...result.value,
+      id: raw.id,
+      createdAt: raw.createdAt,
+      updatedAt: raw.updatedAt,
+      ...(notebook.length ? { notebook } : {}),
+      ...(raw.cover ? { cover: raw.cover } : {}),
+      ...(raw.deletedAt !== undefined ? { deletedAt: raw.deletedAt } : {}),
+    };
+  });
+  await database.transaction('rw', database.items, () => database.items.bulkPut(checked));
+  return checked.length;
+}
+
 export const MAX_COVER_BYTES = 2 * 1024 * 1024;
 
 export const isStorableImage = (b: Blob) =>

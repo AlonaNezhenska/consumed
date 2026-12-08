@@ -21,6 +21,7 @@
   import { showToast } from './lib/toasts.svelte';
   import { loadBackupPrefs, saveBackupPrefs, shouldRemind, snoozeMonth } from './lib/backup';
   import { postWidgetSnapshot } from './lib/widget';
+  import { getSavedSyncHandle, loadSyncPrefs, syncWithHandle } from './lib/fileSync';
 
   let items = $state<Item[] | null>(null);
   let deleted = $state<Item[]>([]);
@@ -52,10 +53,33 @@
     showToast('Backup reminders are off. You can turn them on in Settings');
   }
 
-  async function refresh() {
+  let autoSyncTimer: ReturnType<typeof setTimeout> | null = null;
+  let syncingNow = false;
+
+  function scheduleAutoSync(allItems: Item[]) {
+    if (syncingNow || !loadSyncPrefs().autoSync) return;
+    if (autoSyncTimer) clearTimeout(autoSyncTimer);
+    autoSyncTimer = setTimeout(async () => {
+      const handle = await getSavedSyncHandle();
+      if (!handle) return;
+      syncingNow = true;
+      try {
+        const outcome = await syncWithHandle(handle, allItems, { promptPermission: false });
+        if (outcome.ok && outcome.result.toSave.length > 0) {
+          [items, deleted] = await Promise.all([listItems(), listDeleted()]);
+          postWidgetSnapshot(items);
+        }
+      } finally {
+        syncingNow = false;
+      }
+    }, 1500);
+  }
+
+  async function refresh(triggerSync = false) {
     try {
       [items, deleted] = await Promise.all([listItems(), listDeleted()]);
       postWidgetSnapshot(items);
+      if (triggerSync) scheduleAutoSync([...items, ...deleted]);
     } catch {
       failed = true;
     }
@@ -73,7 +97,7 @@
       }));
     }
     const stop = startRouter();
-    void purgeExpired().catch(() => 0).then(refresh);
+    void purgeExpired().catch(() => 0).then(() => refresh());
     return stop;
   });
 
@@ -128,7 +152,7 @@
     const rows = () => [...document.querySelectorAll<HTMLElement>('a[data-item]')];
     const index = rows().findIndex((a) => a.dataset.item === item.id);
     await softDelete(item.id);
-    await refresh();
+    await refresh(true);
     if (router.route.name === 'item') goBack();
     else if (index >= 0) {
       await tick();
@@ -139,7 +163,7 @@
       label: 'Undo',
       run: async () => {
         await restore(item.id);
-        await refresh();
+        await refresh(true);
         showToast(`Restored “${item.title}”`);
       },
     });
@@ -147,13 +171,13 @@
 
   async function undelete(item: Item) {
     await restore(item.id);
-    await refresh();
+    await refresh(true);
     showToast(`Restored “${item.title}”`);
   }
 
   async function purge(item: Item) {
     await purgeItem(item.id);
-    await refresh();
+    await refresh(true);
     showToast(`Deleted “${item.title}” for good`);
   }
 
@@ -167,13 +191,13 @@
   }
 
   function onadded(item: Item) {
-    void refresh();
+    void refresh(true);
     if (item.status === 'finished') cheer(item.id);
     showToast(`Added “${item.title}”`, {
       label: 'Undo',
       run: async () => {
         await db.items.delete(item.id);
-        await refresh();
+        await refresh(true);
         showToast(`Removed “${item.title}”`);
       },
     });
@@ -181,7 +205,7 @@
 
   function onedited(item: Item) {
     if (item.status === 'finished' && current?.status !== 'finished') cheer(item.id);
-    void refresh();
+    void refresh(true);
     current = item;
     showToast('Saved');
   }
@@ -294,14 +318,14 @@
   {:else if router.route.name === 'year'}
     <YearView {items} onopen={open} />
   {:else if router.route.name === 'shelf'}
-    <Shelf {items} onopen={open} onchanged={refresh} />
+    <Shelf {items} onopen={open} onchanged={() => refresh(true)} />
   {:else if router.route.name === 'notebooks'}
     <AllNotebook {items} />
   {:else if router.route.name === 'notebook'}
     {@const route = router.route}
     {#if current && current.id === route.id}
       {#key current.id}
-        <BookNotebook item={current} start={route.page} onsaved={refresh} />
+        <BookNotebook item={current} start={route.page} onsaved={() => refresh(true)} />
       {/key}
     {:else if current === null}
       <p class="message">This one isn't in your library anymore.</p>

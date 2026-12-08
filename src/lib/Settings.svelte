@@ -2,6 +2,7 @@
   import { loadTheme, saveTheme, type ThemeChoice } from './theme';
   import type { Item } from './model';
   import DataSettings from './DataSettings.svelte';
+  import SyncSettings from './SyncSettings.svelte';
   import LookupSettings from './LookupSettings.svelte';
   import AISettings from './AISettings.svelte';
   import WidgetSettings from './WidgetSettings.svelte';
@@ -43,6 +44,8 @@
 
 <DataSettings {all} {onimported} />
 
+<SyncSettings {all} onsynced={onimported} />
+
 <LookupSettings />
 
 <AISettings />
@@ -56,7 +59,7 @@
     <li><strong>Nothing is sent anywhere.</strong> No analytics, no ads, no tracking, and no outside scripts or fonts.</li>
     <li><strong>Except lookup, if you turn it on.</strong> Then the title you type is sent to Open Library or Wikidata when you tap “Look up”. The Lookup section above says exactly what is sent and where.</li>
     <li><strong>And AI categories, if you set them up.</strong> Then titles and authors (nothing else) go to Google AI Studio, or to Ollama on your own computer, when you tap “Sort into categories”.</li>
-    <li><strong>Backups are yours.</strong> Exported files are saved where you choose. Anyone with the file can read it, so keep it somewhere private.</li>
+    <li><strong>Backups and sync files are yours.</strong> Exported and synced files are saved where you choose (such as your own OneDrive or iCloud Drive folder). Anyone with the file can read it, so keep it somewhere private.</li>
   </ul>
 </section>
 
