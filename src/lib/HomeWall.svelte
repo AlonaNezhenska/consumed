@@ -17,17 +17,17 @@
     filtered?: boolean;
     onopen: (item: Item) => void;
     onadd: () => void;
-    onlibrary: () => void;
     onclearfilters?: () => void;
+    /** Plain list instead of the curved wall; the switch lives in the top panel. */
+    listMode?: boolean;
   }
-  let { allItems, items, filtered = false, onopen, onadd, onlibrary, onclearfilters }: Props = $props();
+  let { allItems, items, filtered = false, onopen, onadd, onclearfilters, listMode = $bindable(false) }: Props = $props();
 
   let stage = $state<HTMLElement>();
   let stageW = $state(390);
   let stageH = $state(620);
   let scrollY = $state(0);
   let scrollX = $state(0);
-  let listMode = $state(false);
 
   const energyMix = $derived(computeEnergyMix(allItems));
   const orbSize = $derived(stageW < 480 ? 196 : 256);
@@ -108,20 +108,6 @@
 </script>
 
 <div class="home-shell">
-  <div class="home-bar">
-    <button type="button" class="pill-btn" onclick={onlibrary}>
-      Library ({allItems.length})
-    </button>
-    <button
-      type="button"
-      class="pill-btn"
-      aria-pressed={listMode}
-      onclick={() => (listMode = !listMode)}
-    >
-      {listMode ? 'Curved wall' : 'Plain list'}
-    </button>
-  </div>
-
   {#if allItems.length === 0}
     <div class="empty-home">
       <Energy mix={energyMix} onadd={onadd} size={orbSize + 28} />
@@ -214,15 +200,6 @@
     min-height: calc(100dvh - 4.5rem);
   }
 
-  .home-bar {
-    position: relative;
-    z-index: 12;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: var(--space-2);
-    padding: var(--space-1) 0 var(--space-2);
-  }
 
   .pill-btn {
     display: inline-flex;
@@ -239,10 +216,6 @@
     backdrop-filter: blur(10px);
   }
 
-  .pill-btn[aria-pressed='true'] {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
 
   .empty-home {
     flex: 1;

@@ -35,6 +35,10 @@
   let filters = $state<Filters>(emptyFilters());
   let sheet: AddSheet;
   let headerHeight = $state(0);
+  /** Home: plain list instead of the curved wall (switch in the top panel). */
+  let homeListMode = $state(false);
+  /** Home: the filter ball is open (it folds into a small ball in the corner). */
+  let filterOpen = $state(false);
   /** The item last opened from the list, so focus can return to its row. */
   let lastOpened: string | null = null;
   const memories = $derived(items ? onThisDay(items, today()) : []);
@@ -250,6 +254,11 @@
         <span aria-hidden="true">✦</span><span class="visually-hidden">Home</span>
       </a>
     {/if}
+    {#if router.route.name === 'home' && items && items.length > 0}
+      <button type="button" class="icon-btn" aria-pressed={homeListMode} onclick={() => (homeListMode = !homeListMode)}>
+        <span aria-hidden="true">{homeListMode ? '◎' : '▤'}</span><span class="visually-hidden">Plain list</span>
+      </button>
+    {/if}
     <a class="icon-btn" href={routeHash.shelf} onclick={(e) => { e.preventDefault(); navigate(routeHash.shelf); }}>
       <span aria-hidden="true">📚</span><span class="visually-hidden">Your shelf</span>
     </a>
@@ -284,11 +293,12 @@
       filtered={homeRoute.types.length > 0 || homeRoute.genre !== null}
       onopen={open}
       onadd={() => sheet.open()}
-      onlibrary={() => navigate(routeHash.list)}
+      bind:listMode={homeListMode}
       onclearfilters={() => navigate(routeHash.home())}
     />
     {#if items.length > 0}
       <FilterBall
+        bind:open={filterOpen}
         {items}
         selectedTypes={homeRoute.types}
         selectedGenre={homeRoute.genre}
@@ -376,9 +386,17 @@
 </main>
 
 {#if router.route.name === 'list' || router.route.name === 'home'}
-  <button type="button" class="fab" class:fab-corner={router.route.name === 'home'} onclick={() => sheet.open()} aria-keyshortcuts="N">
-    <span aria-hidden="true">＋</span> Add
-  </button>
+  {#if router.route.name === 'home'}
+    {#if !filterOpen}
+      <button type="button" class="fab fab-round" onclick={() => sheet.open()} aria-keyshortcuts="N">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg><span class="visually-hidden">Add</span>
+      </button>
+    {/if}
+  {:else}
+    <button type="button" class="fab" onclick={() => sheet.open()} aria-keyshortcuts="N">
+      <span aria-hidden="true">＋</span> Add
+    </button>
+  {/if}
 {/if}
 
 {#if showOpening && items !== null}
@@ -387,7 +405,7 @@
 
 <AddSheet bind:this={sheet} onsaved={onadded} />
 <ShortcutsHelp />
-<Toast raised={router.route.name === 'home'} />
+<Toast raised={router.route.name === 'home' && filterOpen} />
 
 <style>
   .top {
@@ -409,6 +427,13 @@
     overflow-wrap: break-word; /* only splits a word that can't fit on any line */
     font-size: var(--text-xl);
     letter-spacing: -0.01em;
+  }
+
+  /* Home and Library: the logo stays on one line next to the icons. */
+  .top:not(.sub) h1 {
+    margin-right: auto;
+    white-space: nowrap;
+    font-size: clamp(1.2rem, 6.2vw, var(--text-xl));
   }
 
   h1:focus {
@@ -484,6 +509,20 @@
     color: var(--text-muted);
     font-size: 1.4rem;
     text-decoration: none;
+  }
+
+  button.icon-btn {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 1.4rem;
+    cursor: pointer;
+  }
+
+  .icon-btn[aria-pressed='true'] {
+    background: var(--surface-2);
+    color: var(--text);
   }
 
   .icon-btn:hover {
@@ -567,12 +606,23 @@
     cursor: pointer;
   }
 
-  .fab.fab-corner {
-    /* Above the filter ball, which reaches into this corner on phones. */
-    z-index: 26;
-    left: auto;
-    right: var(--space-4);
-    transform: none;
+  /* Home: just a round + in the bottom centre. */
+  .fab.fab-round {
+    width: 3.75rem;
+    height: 3.75rem;
+    min-height: 0;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+  }
+
+  .fab.fab-round svg {
+    width: 1.6rem;
+    height: 1.6rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.4;
+    stroke-linecap: round;
   }
 
   .fab span {

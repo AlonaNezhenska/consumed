@@ -43,7 +43,7 @@ test('opening animation skips on tap, eclipse shows when empty, then energy & wa
   await expect(page.getByRole('list', { name: 'Your consumed items' })).toBeVisible();
 
   // Library stays one tap away.
-  await page.getByRole('button', { name: /Library \(1\)/ }).click();
+  await page.getByRole('banner').getByRole('link', { name: 'Library' }).click();
   await expect(page.getByRole('searchbox', { name: 'Search your library' })).toBeVisible();
 });
 
@@ -61,6 +61,8 @@ test('filter ball: 3 taps to only horror books and films, All content by genre, 
   await page.getByRole('button', { name: 'Plain list' }).click();
 
   // 3 taps: Literature -> Films -> Horror
+  // The filter ball folds into a small ball in the corner; open it.
+  await page.getByRole('button', { name: 'Filters' }).click();
   const bubbles = page.getByRole('group', { name: 'Content type bubbles' });
   await bubbles.getByRole('button', { name: 'Literature', exact: true }).click();
   await bubbles.getByRole('button', { name: 'Films', exact: true }).click();
@@ -96,6 +98,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await addWithGenre(page, 'Alien', 'Movie', 'Horror');
     await noViolations(page, `home-wall-${scheme}`);
 
+    await page.getByRole('button', { name: 'Filters' }).click();
     await page.getByRole('group', { name: 'Content type bubbles' }).getByRole('button', { name: 'Literature', exact: true }).click();
     await noViolations(page, `home-filtered-${scheme}`);
   });

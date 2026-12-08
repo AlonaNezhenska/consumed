@@ -13,8 +13,10 @@
     selectedTypes: ItemType[];
     selectedGenre: string | null;
     onchange: (types: ItemType[], genre: string | null) => void;
+    /** Open shows the big ball and its ring; closed, only a small ball sits in the corner. */
+    open?: boolean;
   }
-  let { items, selectedTypes, selectedGenre, onchange }: Props = $props();
+  let { items, selectedTypes, selectedGenre, onchange, open = $bindable(false) }: Props = $props();
 
   /**
    * Each bubble is a round "face", like a smart-clock theme: a rich background
@@ -186,7 +188,31 @@
   }
 </script>
 
-<svelte:window onpointermove={move} onpointerup={up} onpointercancel={up} />
+<svelte:window
+  onpointermove={move}
+  onpointerup={up}
+  onpointercancel={up}
+  onkeydown={(e) => {
+    if (e.key === 'Escape' && open) open = false;
+  }}
+/>
+
+<button
+  type="button"
+  class="mini"
+  class:active={hasFilters}
+  aria-expanded={open}
+  aria-label={hasFilters ? `Filters: ${faceText}` : 'Filters'}
+  style:--bg={hasFilters ? face(selectedTypes.length === 1 ? selectedTypes[0]! : 'all').bg : 'radial-gradient(circle at 50% 35%, #15161a, #050506 70%)'}
+  onclick={() => (open = !open)}
+>
+  <span class="mini-screen" aria-hidden="true">{#if open}<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17" /></svg>{:else if hasFilters}✦{/if}</span>
+</button>
+
+{#if open}
+<!-- Everything behind the open ball is blurred; tapping it closes the ball (the corner ball and Esc do too). -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+<div class="veil" aria-hidden="true" onclick={() => (open = false)}></div>
 
 <nav class="dock" aria-label="Filter home wall">
   {#if (genreOpen || selectedGenre) && availableGenres.length > 0}
@@ -332,8 +358,81 @@
     </div>
   </div>
 </nav>
+{/if}
 
 <style>
+  .veil {
+    position: fixed;
+    inset: 0;
+    z-index: 24;
+    background: color-mix(in srgb, var(--bg, #f6f1e9) 35%, transparent);
+    backdrop-filter: blur(14px) saturate(1.1);
+    -webkit-backdrop-filter: blur(14px) saturate(1.1);
+    animation: veil-in 260ms ease-out;
+  }
+
+  @keyframes veil-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /* The small ball in the bottom-right corner that opens the big one. */
+  .mini {
+    position: fixed;
+    right: var(--space-4, 1rem);
+    bottom: calc(var(--space-5, 1.25rem) + env(safe-area-inset-bottom));
+    z-index: 27;
+    width: 3.5rem;
+    height: 3.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    background:
+      radial-gradient(circle at 50% 30%, transparent 40%, rgb(60 60 66 / 0.25) 75%, rgb(40 40 46 / 0.5) 100%),
+      radial-gradient(circle, rgb(70 70 76 / 0.3) 0.7px, transparent 1.1px) 0 0 / 3.5px 3.5px,
+      radial-gradient(circle at 40% 22%, #ffffff, #ececee 45%, #d4d4d8 78%, #b9b9be);
+    box-shadow: 0 8px 20px rgb(30 25 20 / 0.28);
+  }
+
+  .mini-screen {
+    width: 58%;
+    height: 58%;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: var(--bg);
+    color: #fff;
+    font-size: 0.85rem;
+    box-shadow:
+      0 0 0 3px #f3f3f5,
+      inset 0 -3px 6px rgb(0 0 0 / 0.35);
+  }
+
+  .mini.active .mini-screen {
+    box-shadow:
+      0 0 0 3px #fff,
+      0 0 12px 2px rgb(255 255 255 / 0.8),
+      inset 0 -3px 6px rgb(0 0 0 / 0.35);
+  }
+
+  .mini svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: #e8e9ec;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+  }
+
+  .mini:focus-visible {
+    outline: 3px solid var(--accent, #1d4ed8);
+    outline-offset: 3px;
+  }
+
   .dock {
     /* Size of the fabric ball; everything else is measured from it. */
     --d: clamp(230px, min(64vw, 40vh), 330px);
@@ -805,7 +904,8 @@
     }
     .twinkle,
     .burst,
-    .bloom {
+    .bloom,
+    .veil {
       animation: none;
       display: none;
     }
