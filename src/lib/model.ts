@@ -6,10 +6,11 @@
  * echo the input back.
  */
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export const ITEM_TYPES = [
   'book',
+  'fanfiction',
   'movie',
   'series',
   'podcast',
@@ -27,6 +28,7 @@ export type ItemStatus = (typeof ITEM_STATUSES)[number];
 /** Human labels, kept next to the values so the UI stays consistent. */
 export const TYPE_LABELS: Record<ItemType, string> = {
   book: 'Book',
+  fanfiction: 'Fan fiction',
   movie: 'Movie',
   series: 'Series',
   podcast: 'Podcast',
@@ -39,7 +41,7 @@ export const TYPE_LABELS: Record<ItemType, string> = {
 
 /** Decorative only; always shown next to the text label. */
 export const TYPE_ICONS: Record<ItemType, string> = {
-  book: '📖', movie: '🎬', series: '📺', podcast: '🎧', article: '📰',
+  book: '📖', fanfiction: '✍️', movie: '🎬', series: '📺', podcast: '🎧', article: '📰',
   game: '🎮', album: '💿', course: '🎓', other: '✨',
 };
 
@@ -56,7 +58,40 @@ export const LIMITS = {
   note: 5000,
   tag: 40,
   tags: 20,
+  genre: 40,
+  journalText: 2000,
+  journalPlace: 30,
+  journal: 500,
 } as const;
+
+/** Rough words on a printed page, used when only the page count is known. */
+export const WORDS_PER_PAGE = 250;
+
+/** Which length fields make sense for each type. Others are dropped on save. */
+export const LENGTH_FIELDS: Record<ItemType, readonly ('pages' | 'words' | 'minutes' | 'episodes' | 'audiobook')[]> = {
+  book: ['pages', 'words', 'audiobook'],
+  fanfiction: ['words'],
+  article: ['words'],
+  movie: ['minutes'],
+  series: ['episodes', 'minutes'],
+  podcast: ['episodes', 'minutes'],
+  game: [], album: [], course: [], other: [],
+};
+
+const NUMBER_LIMITS = { pages: 100_000, words: 50_000_000, minutes: 100_000, episodes: 10_000 } as const;
+
+export type JournalKind = 'note' | 'quote';
+
+/** A note or quote written while reading or watching. */
+export interface JournalEntry {
+  id: string;
+  /** When it was written (ms since 1970). */
+  at: number;
+  kind: JournalKind;
+  text: string;
+  /** Page, chapter or timestamp, as the user typed it. */
+  place?: string;
+}
 
 export interface Item {
   id: string;
@@ -70,6 +105,18 @@ export interface Item {
   rating?: number;
   note?: string;
   tags: string[];
+  /** One category, such as "Fantasy". Set by hand, from lookup or by AI. */
+  genre?: string;
+  /** Books only: listened to rather than read. */
+  audiobook?: boolean;
+  pages?: number;
+  words?: number;
+  /** Movies: running time. Series and podcasts: minutes per episode. */
+  minutes?: number;
+  /** Series and podcasts: episodes watched or heard. */
+  episodes?: number;
+  /** Notes and quotes along the way, oldest first. */
+  journal?: JournalEntry[];
   /** Cover image stored locally. Never a remote URL. */
   cover?: Blob;
   createdAt: number;
@@ -88,12 +135,21 @@ export interface ItemInput {
   rating?: unknown;
   note?: unknown;
   tags?: unknown;
+  genre?: unknown;
+  audiobook?: unknown;
+  pages?: unknown;
+  words?: unknown;
+  minutes?: unknown;
+  episodes?: unknown;
 }
 
 export type FieldError = { field: keyof ItemInput; message: string };
 
+/** What validation produces: everything the user controls in the form. */
+export type ItemValue = Omit<Item, 'id' | 'createdAt' | 'updatedAt' | 'cover' | 'deletedAt' | 'journal'>;
+
 export type ValidationResult =
-  | { ok: true; value: Omit<Item, 'id' | 'createdAt' | 'updatedAt' | 'cover' | 'deletedAt'>; warnings: FieldError[] }
+  | { ok: true; value: ItemValue; warnings: FieldError[] }
   | { ok: false; errors: FieldError[] };
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -227,9 +283,30 @@ export function validateItem(input: ItemInput, now = new Date()): ValidationResu
     }
   }
 
+  // Genre (optional short text)
+  const genre = optionalText(input.genre, 'genre', LIMITS.genre, `Keep the category under ${LIMITS.genre} characters.`, errors);
+
+  // Length: whole numbers, only for types where they make sense.
+  const allowed = (ITEM_TYPES as readonly string[]).includes(type as string) ? LENGTH_FIELDS[type as ItemType] : [];
+  const numbers: Partial<Record<keyof typeof NUMBER_LIMITS, number>> = {};
+  for (const field of ['pages', 'words', 'minutes', 'episodes'] as const) {
+    const raw = input[field];
+    if (raw === undefined || raw === null || raw === '' || !allowed.includes(field)) continue;
+    if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1 || raw > NUMBER_LIMITS[field]) {
+      errors.push({ field, message: 'Use a whole number.' });
+    } else {
+      numbers[field] = raw;
+    }
+  }
+  let audiobook = false;
+  if (input.audiobook !== undefined && input.audiobook !== null) {
+    if (typeof input.audiobook !== 'boolean') errors.push({ field: 'audiobook', message: 'Choose yes or no.' });
+    else audiobook = input.audiobook && allowed.includes('audiobook');
+  }
+
   if (errors.length > 0) return { ok: false, errors };
 
-  const value: Omit<Item, 'id' | 'createdAt' | 'updatedAt' | 'cover' | 'deletedAt'> = {
+  const value: ItemValue = {
     type: type as ItemType,
     title,
     status: status as ItemStatus,
@@ -239,5 +316,43 @@ export function validateItem(input: ItemInput, now = new Date()): ValidationResu
   if (creator !== undefined) value.creator = creator;
   if (note !== undefined) value.note = note;
   if (rating !== undefined) value.rating = rating;
+  if (genre !== undefined) value.genre = genre;
+  if (audiobook) value.audiobook = true;
+  Object.assign(value, numbers);
   return { ok: true, value, warnings };
+}
+
+/**
+ * Checks a stored or imported journal. Returns null if anything is wrong,
+ * so a bad import item is skipped rather than half-saved.
+ */
+export function validateJournal(raw: unknown, now = Date.now()): JournalEntry[] | null {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > LIMITS.journal) return null;
+  const out: JournalEntry[] = [];
+  for (const e of raw) {
+    if (typeof e !== 'object' || e === null || Array.isArray(e)) return null;
+    const r = e as Record<string, unknown>;
+    if (Object.keys(r).some((k) => !['id', 'at', 'kind', 'text', 'place'].includes(k))) return null;
+    if (typeof r.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(r.id)) return null;
+    if (typeof r.at !== 'number' || !Number.isFinite(r.at) || r.at < 0 || r.at > now + 86_400_000) return null;
+    if (r.kind !== 'note' && r.kind !== 'quote') return null;
+    if (typeof r.text !== 'string' || !r.text.trim() || r.text.length > LIMITS.journalText) return null;
+    if (r.place !== undefined && (typeof r.place !== 'string' || r.place.length > LIMITS.journalPlace)) return null;
+    out.push({ id: r.id.toLowerCase(), at: r.at, kind: r.kind, text: r.text.trim(), ...(typeof r.place === 'string' && r.place.trim() ? { place: r.place.trim() } : {}) });
+  }
+  return out;
+}
+
+/** Words read for a finished item: the word count, or pages × 250. */
+export function wordsOf(item: Item): number {
+  if (!LENGTH_FIELDS[item.type].includes('words')) return 0;
+  return item.words ?? (item.pages ? item.pages * WORDS_PER_PAGE : 0);
+}
+
+/** Minutes watched for a movie or series. */
+export function minutesWatched(item: Item): number {
+  if (item.type === 'movie') return item.minutes ?? 0;
+  if (item.type === 'series') return (item.minutes ?? 0) * (item.episodes ?? 0);
+  return 0;
 }

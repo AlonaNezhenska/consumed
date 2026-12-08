@@ -72,3 +72,38 @@ describe('storage layer', () => {
     expect(await importItems([ok], d)).toBe(1);
   });
 });
+
+import { addJournalEntry, getItem, removeJournalEntry, restoreJournalEntry, setGenres } from './db';
+
+describe('journal and categories', () => {
+  it('adds, removes and restores notes, and editing keeps them', async () => {
+    const d = fresh(); open.push(d);
+    const item = await addItem({ type: 'book', title: 'Dune', status: 'in_progress' }, d);
+    await addJournalEntry(item.id, { kind: 'quote', text: '  Fear is the mind-killer. ', place: 'p. 8' }, d);
+    await addJournalEntry(item.id, { kind: 'note', text: 'Slow start' }, d);
+    let got = await getItem(item.id, d);
+    expect(got?.journal?.map((e) => [e.kind, e.text, e.place])).toEqual([['quote', 'Fear is the mind-killer.', 'p. 8'], ['note', 'Slow start', undefined]]);
+
+    await updateItem(item.id, { type: 'book', title: 'Dune', status: 'finished', pages: 412 }, d);
+    got = await getItem(item.id, d);
+    expect(got?.journal).toHaveLength(2);
+    expect(got?.pages).toBe(412);
+
+    const first = got!.journal![0]!;
+    await removeJournalEntry(item.id, first.id, d);
+    expect((await getItem(item.id, d))?.journal).toHaveLength(1);
+    await restoreJournalEntry(item.id, first, d);
+    expect((await getItem(item.id, d))?.journal?.[0]?.id).toBe(first.id);
+
+    await expect(addJournalEntry(item.id, { kind: 'note', text: '   ' }, d)).rejects.toThrow();
+  });
+
+  it('sets categories in one go and skips empty ones', async () => {
+    const d = fresh(); open.push(d);
+    const a = await addItem({ type: 'book', title: 'A' }, d);
+    const b = await addItem({ type: 'book', title: 'B' }, d);
+    await setGenres(new Map([[a.id, 'Fantasy'], [b.id, '  ']]), d);
+    expect((await getItem(a.id, d))?.genre).toBe('Fantasy');
+    expect((await getItem(b.id, d))?.genre).toBeUndefined();
+  });
+});

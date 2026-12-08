@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from './model';
-import { csvCell, describePreview, previewImport, toCSV, toExport, MAX_IMPORT_BYTES } from './portability';
+import { csvCell, dataUrlToBlob, describePreview, previewImport, toCSV, toExport, toExportWithCovers, MAX_IMPORT_BYTES } from './portability';
 
 const NOW = Date.UTC(2026, 11, 7);
 const item = (over: Partial<Item> = {}): Item => ({
@@ -12,7 +12,7 @@ const file = (items: unknown[], extra: object = {}) => JSON.stringify({ app: 'co
 describe('export', () => {
   it('includes the schema version and skips deleted items and covers', () => {
     const out = toExport([item(), item({ title: 'Gone', deletedAt: 1 }), item({ title: 'Pic', cover: new Blob(['x']) })]);
-    expect(out.schemaVersion).toBe(1);
+    expect(out.schemaVersion).toBe(2);
     expect(out.items.map((i) => i.title)).toEqual(['Dune', 'Pic']);
     expect(out.items.every((i) => !('cover' in i) && !('deletedAt' in i))).toBe(true);
   });
@@ -21,6 +21,46 @@ describe('export', () => {
     const items = [item(), item({ title: 'Arrival', type: 'movie', rating: 5, tags: ['sci-fi'] })];
     const p = previewImport(JSON.stringify(toExport(items)), []);
     expect(p.ok && p.fresh.map((i) => i.title)).toEqual(['Dune', 'Arrival']);
+  });
+});
+
+describe('full backup', () => {
+  const jpeg = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])], { type: 'image/jpeg' });
+  const journal = [{ id: crypto.randomUUID(), at: NOW - 500, kind: 'quote' as const, text: 'Fear is the mind-killer.', place: 'p. 8' }];
+
+  it('keeps covers, notes, quotes and lengths through export and import', async () => {
+    const items = [item({ cover: jpeg, journal, genre: 'Science fiction', pages: 412, audiobook: true })];
+    const text = JSON.stringify(await toExportWithCovers(items));
+    const p = previewImport(text, [], NOW);
+    if (!p.ok) throw new Error('import failed');
+    const got = p.fresh[0]!;
+    expect(got.journal).toEqual(journal);
+    expect(got).toMatchObject({ genre: 'Science fiction', pages: 412, audiobook: true });
+    expect(got.cover?.type).toBe('image/jpeg');
+    expect(new Uint8Array(await got.cover!.arrayBuffer())).toEqual(new Uint8Array(await jpeg.arrayBuffer()));
+  });
+
+  it('skips items with a bad cover or journal', () => {
+    const base = { id: crypto.randomUUID(), type: 'book', title: 'A', status: 'finished', dateFinished: '2026-01-01', tags: [] };
+    const bad = [
+      { ...base, cover: 'data:text/html;base64,PHNjcmlwdD4=' },
+      { ...base, cover: 'javascript:alert(1)' },
+      { ...base, journal: [{ id: 'x', at: 1, kind: 'note', text: 'hi' }] },
+      { ...base, journal: [{ ...journal[0], kind: 'script' }] },
+      { ...base, journal: [{ ...journal[0], extra: 1 }] },
+    ];
+    for (const b of bad) {
+      const p = previewImport(file([b]), [], NOW);
+      expect(p.ok && p.invalid).toBe(1);
+    }
+    expect(dataUrlToBlob('data:image/png;base64,' + 'A'.repeat(4_000_000))).toBeNull();
+  });
+
+  it('drops length fields that do not fit the type', () => {
+    const p = previewImport(file([{ id: crypto.randomUUID(), type: 'movie', title: 'M', status: 'finished', dateFinished: '2026-01-01', tags: [], pages: 300, minutes: 120, audiobook: true }]), [], NOW);
+    expect(p.ok && p.fresh[0]).toMatchObject({ minutes: 120 });
+    expect(p.ok && 'pages' in p.fresh[0]!).toBe(false);
+    expect(p.ok && 'audiobook' in p.fresh[0]!).toBe(false);
   });
 });
 
@@ -40,9 +80,9 @@ describe('CSV', () => {
     const csv = toCSV([item({ title: '=cmd', tags: ['a', 'b'] }), item({ deletedAt: 1 })]);
     expect(csv.charCodeAt(0)).toBe(0xfeff);
     const lines = csv.slice(1).trimEnd().split(String.fromCharCode(13, 10));
-    expect(lines[0]).toBe('type,title,creator,status,dateFinished,rating,tags,note');
+    expect(lines[0]).toBe('type,title,creator,status,dateFinished,rating,genre,tags,audiobook,pages,words,minutes,episodes,note');
     expect(lines).toHaveLength(2);
-    expect(lines[1]).toBe(`book,'=cmd,,finished,2026-12-01,,"a, b",`);
+    expect(lines[1]).toBe(`book,'=cmd,,finished,2026-12-01,,,"a, b",,,,,,`);
   });
 });
 

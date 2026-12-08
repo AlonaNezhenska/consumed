@@ -1,6 +1,6 @@
 import { Dexie, type EntityTable } from 'dexie';
 import { isExpired } from './library';
-import { SCHEMA_VERSION, validateItem, type Item, type ItemInput, type FieldError } from './model';
+import { LIMITS, SCHEMA_VERSION, validateItem, validateJournal, type Item, type ItemInput, type FieldError, type JournalKind, type JournalEntry } from './model';
 
 /**
  * Local storage in IndexedDB. Everything stays on this device.
@@ -17,6 +17,11 @@ export class ConsumedDB extends Dexie {
     this.version(1).stores({
       // Primary key first, then indexes. Blobs and free text are not indexed.
       items: 'id, type, status, dateFinished, updatedAt, deletedAt, *tags',
+    });
+    // v2: genre, length, audiobook and journal fields. All optional, so old
+    // items need no change; genre is indexed for the shelf.
+    this.version(2).stores({
+      items: 'id, type, status, dateFinished, updatedAt, deletedAt, *tags, genre',
     });
   }
 }
@@ -50,6 +55,7 @@ export async function updateItem(id: string, input: ItemInput, database: Consume
     createdAt: existing.createdAt,
     updatedAt: Date.now(),
     ...(existing.cover ? { cover: existing.cover } : {}),
+    ...(existing.journal?.length ? { journal: existing.journal } : {}),
     ...(existing.deletedAt ? { deletedAt: existing.deletedAt } : {}),
   };
   await database.items.put(item);
@@ -108,11 +114,18 @@ export async function purgeExpired(now = Date.now(), database: ConsumedDB = db):
  * Saves items from an import preview, all or nothing. Each one is
  * validated again here, like every other way into storage.
  */
-export async function importItems(items: Omit<Item, 'cover' | 'deletedAt'>[], database: ConsumedDB = db): Promise<number> {
+export async function importItems(items: Omit<Item, 'deletedAt'>[], database: ConsumedDB = db): Promise<number> {
   const checked: Item[] = items.map((raw) => {
     const result = validateItem(raw);
     if (!result.ok) throw new ValidationError(result.errors);
-    return { ...result.value, id: raw.id, createdAt: raw.createdAt, updatedAt: raw.updatedAt };
+    const journal = validateJournal(raw.journal);
+    if (journal === null) throw new Error('Bad journal');
+    if (raw.cover && !isStorableImage(raw.cover)) throw new Error('Bad cover');
+    return {
+      ...result.value, id: raw.id, createdAt: raw.createdAt, updatedAt: raw.updatedAt,
+      ...(journal.length ? { journal } : {}),
+      ...(raw.cover ? { cover: raw.cover } : {}),
+    };
   });
   await database.transaction('rw', database.items, () => database.items.bulkAdd(checked));
   return checked.length;
@@ -120,15 +133,66 @@ export async function importItems(items: Omit<Item, 'cover' | 'deletedAt'>[], da
 
 export const MAX_COVER_BYTES = 2 * 1024 * 1024;
 
+export const isStorableImage = (b: Blob) =>
+  /^image\/(jpeg|png|webp)$/.test(b.type) && b.size > 0 && b.size <= MAX_COVER_BYTES;
+
 /** Sets or removes an item's cover. Only real images up to 2 MB are kept. */
 export async function setCover(id: string, cover: Blob | null, database: ConsumedDB = db): Promise<void> {
-  if (cover && (!/^image\/(jpeg|png|webp)$/.test(cover.type) || cover.size === 0 || cover.size > MAX_COVER_BYTES)) {
+  if (cover && !isStorableImage(cover)) {
     throw new Error('Not an image we can store');
   }
   await database.items.where('id').equals(id).modify((item) => {
     if (cover) item.cover = cover;
     else delete item.cover;
     item.updatedAt = Date.now();
+  });
+}
+
+/** Adds a note or quote to an item's journal. */
+export async function addJournalEntry(
+  id: string, entry: { kind: JournalKind; text: string; place?: string }, database: ConsumedDB = db,
+): Promise<void> {
+  const text = entry.text.trim();
+  const place = entry.place?.trim() ?? '';
+  if (!text) throw new Error('Write something first.');
+  if (text.length > LIMITS.journalText) throw new Error(`Keep it under ${LIMITS.journalText} characters.`);
+  if (place.length > LIMITS.journalPlace) throw new Error(`Keep the page or time under ${LIMITS.journalPlace} characters.`);
+  await database.items.where('id').equals(id).modify((item) => {
+    const journal = item.journal ?? [];
+    if (journal.length >= LIMITS.journal) throw new Error('This journal is full.');
+    journal.push({ id: crypto.randomUUID(), at: Date.now(), kind: entry.kind, text, ...(place ? { place } : {}) });
+    item.journal = journal;
+    item.updatedAt = Date.now();
+  });
+}
+
+export async function removeJournalEntry(id: string, entryId: string, database: ConsumedDB = db): Promise<void> {
+  await database.items.where('id').equals(id).modify((item) => {
+    item.journal = (item.journal ?? []).filter((e) => e.id !== entryId);
+    if (item.journal.length === 0) delete item.journal;
+    item.updatedAt = Date.now();
+  });
+}
+
+/** Puts back an entry removed a moment ago (Undo). */
+export async function restoreJournalEntry(id: string, entry: JournalEntry, database: ConsumedDB = db): Promise<void> {
+  await database.items.where('id').equals(id).modify((item) => {
+    const journal = (item.journal ?? []).filter((e) => e.id !== entry.id);
+    journal.push(entry);
+    journal.sort((a, b) => a.at - b.at);
+    item.journal = journal;
+    item.updatedAt = Date.now();
+  });
+}
+
+/** Sets categories for many items at once (from AI or lookup suggestions). */
+export async function setGenres(genres: Map<string, string>, database: ConsumedDB = db): Promise<void> {
+  await database.transaction('rw', database.items, async () => {
+    for (const [id, genre] of genres) {
+      const g = genre.trim();
+      if (!g || g.length > LIMITS.genre) continue;
+      await database.items.update(id, { genre: g, updatedAt: Date.now() });
+    }
   });
 }
 

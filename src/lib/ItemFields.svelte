@@ -14,6 +14,9 @@
   import { LOOKUP_TYPES, LookupError, fetchCover, lookup, lookupService, type LookupResult } from './lookup';
   import { lookupSetting } from './lookupSetting.svelte';
   import Cover from './Cover.svelte';
+  import { GENRES } from './genres';
+  import { LENGTH_FIELDS, WORDS_PER_PAGE, type ItemType } from './model';
+  import { ImageError, prepareCover } from './image';
 
   /**
    * The item fields, shared by the add sheet and inline editing so both
@@ -66,6 +69,11 @@
     results = null;
     form.title = r.title;
     if (r.creator) form.creator = r.creator;
+    // Only fill what's empty, so nothing the user typed is overwritten.
+    if (r.pages && !form.pages) form.pages = String(r.pages);
+    if (r.minutes && !form.minutes) form.minutes = String(r.minutes);
+    if (r.episodes && !form.episodes) form.episodes = String(r.episodes);
+    if (r.genre && !form.genre) form.genre = r.genre;
     filled = before;
     if (r.creator) detailsOpen = true;
     if (r.coverUrl) {
@@ -87,6 +95,31 @@
     cover = filled.cover;
     filled = null;
   }
+
+  // --- Own cover image ---
+  let fileInput = $state<HTMLInputElement>();
+  let coverMessage = $state('');
+  async function pickImage(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    coverMessage = '';
+    try {
+      cover = await prepareCover(file);
+      coverMessage = 'Cover changed.';
+    } catch (err) {
+      coverMessage = err instanceof ImageError ? err.message : 'That image couldn’t be opened.';
+    }
+  }
+
+  const lengths = $derived(LENGTH_FIELDS[(form.type || 'other') as ItemType] ?? []);
+  const has = (f: string) => (lengths as readonly string[]).includes(f);
+  const estimate = $derived(
+    has('pages') && !form.words.trim() && /^\d+$/.test(form.pages.trim())
+      ? `About ${(Number(form.pages) * WORDS_PER_PAGE).toLocaleString()} words (${WORDS_PER_PAGE} a page).`
+      : '',
+  );
 
   const id = (name: string) => `${idPrefix}-${name}`;
   const errorFor = (field: string) => errors.find((e) => e.field === field)?.message;
@@ -126,6 +159,52 @@
       {/if}
     </div>
   </fieldset>
+
+  <div class="field">
+    <label for={id('genre')}>Category</label>
+    <input id={id('genre')} data-field="genre" bind:value={form.genre} list={id('genres')} autocomplete="off" placeholder="Fantasy, Documentary…" aria-describedby={id('h-genre')} />
+    <datalist id={id('genres')}>
+      {#each GENRES as g (g)}<option value={g}></option>{/each}
+    </datalist>
+    <p class="hint" id={id('h-genre')}>Used to group your shelf. Pick one or type your own.</p>
+    {#if errorFor('genre')}<p class="error">{errorFor('genre')}</p>{/if}
+  </div>
+
+  {#if lengths.some((f) => f !== 'audiobook')}
+    <fieldset class="field">
+      <legend>Length</legend>
+      <div class="lengths">
+        {#if has('pages')}
+          <div class="num">
+            <label for={id('pages')}>Pages</label>
+            <input id={id('pages')} data-field="pages" bind:value={form.pages} inputmode="numeric" autocomplete="off" />
+          </div>
+        {/if}
+        {#if has('words')}
+          <div class="num">
+            <label for={id('words')}>Words</label>
+            <input id={id('words')} data-field="words" bind:value={form.words} inputmode="numeric" autocomplete="off" />
+          </div>
+        {/if}
+        {#if has('episodes')}
+          <div class="num">
+            <label for={id('episodes')}>Episodes</label>
+            <input id={id('episodes')} data-field="episodes" bind:value={form.episodes} inputmode="numeric" autocomplete="off" />
+          </div>
+        {/if}
+        {#if has('minutes')}
+          <div class="num">
+            <label for={id('minutes')}>{form.type === 'movie' ? 'Minutes' : 'Minutes per episode'}</label>
+            <input id={id('minutes')} data-field="minutes" bind:value={form.minutes} inputmode="numeric" autocomplete="off" />
+          </div>
+        {/if}
+      </div>
+      {#if estimate}<p class="hint">{estimate}</p>{/if}
+      {#each ['pages', 'words', 'episodes', 'minutes'] as f (f)}
+        {#if errorFor(f)}<p class="error">{errorFor(f)}</p>{/if}
+      {/each}
+    </fieldset>
+  {/if}
 
   <div class="field">
     <label for={id('tags')}>Tags</label>
@@ -184,12 +263,17 @@
   {/if}
 </div>
 
-{#if cover}
-  <div class="field cover-row">
+<div class="field cover-row">
+  {#if cover}
     <span class="cover-box"><Cover {cover} type={form.type as never} alt="Cover" /></span>
-    <button type="button" class="link" onclick={() => (cover = null)}>Remove cover</button>
-  </div>
-{/if}
+  {/if}
+  <input bind:this={fileInput} id={id('cover-file')} class="visually-hidden" type="file" accept="image/*" tabindex="-1" aria-label="Cover image" onchange={pickImage} />
+  <button type="button" class="link" onclick={() => fileInput?.click()}>{cover ? 'Change cover' : 'Add a cover image'}</button>
+  {#if cover}
+    <button type="button" class="link" onclick={() => { cover = null; coverMessage = 'Cover removed.'; }}>Remove cover</button>
+  {/if}
+  <span class="hint" role="status">{coverMessage}</span>
+</div>
 
 <fieldset class="field" data-field="type" tabindex="-1">
   <legend>Type</legend>
@@ -204,6 +288,15 @@
   </div>
   {#if errorFor('type')}<p class="error">{errorFor('type')}</p>{/if}
 </fieldset>
+
+{#if has('audiobook')}
+  <div class="field">
+    <label class="switch">
+      <input type="checkbox" role="switch" data-field="audiobook" bind:checked={form.audiobook} />
+      <span>Audiobook <span class="hint">(listened, not read)</span></span>
+    </label>
+  </div>
+{/if}
 
 <fieldset class="field">
   <legend>When</legend>
@@ -264,7 +357,7 @@
     font-size: var(--text-sm);
   }
 
-  input:not([type='radio']),
+  input:not([type='radio'], [type='checkbox'], [type='file']),
   select,
   textarea {
     width: 100%;
@@ -437,8 +530,39 @@
     font-size: var(--text-sm);
   }
 
+  .lengths {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+
+  .num {
+    flex: 1 1 8rem;
+  }
+
+  .num input {
+    width: 100%;
+  }
+
+  .switch {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-height: var(--target);
+    cursor: pointer;
+    font-weight: 600;
+  }
+
+  .switch input {
+    width: 1.25rem;
+    height: 1.25rem;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+
   .cover-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3);
   }

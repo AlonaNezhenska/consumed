@@ -4,16 +4,20 @@
  * validation as the add form. Nothing is saved here; the caller shows a
  * preview and saves only after the user confirms.
  */
-import { SCHEMA_VERSION, validateItem, type Item } from './model';
+import { SCHEMA_VERSION, validateItem, validateJournal, type Item } from './model';
 import { fold } from './library';
 
-export const MAX_IMPORT_BYTES = 5 * 1024 * 1024; // 5 MB is roughly 10,000 items
+// Covers are included, at roughly 50 KB each, so 100 MB fits about 2,000 of them.
+export const MAX_IMPORT_BYTES = 100 * 1024 * 1024;
+const MAX_COVER_CHARS = Math.ceil((2 * 1024 * 1024 * 4) / 3) + 40;
+const COVER_RE = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
 export const MAX_IMPORT_ITEMS = 20_000;
 
 /** Fields an exported item may have. Anything else makes the item invalid. */
 const ALLOWED_KEYS = new Set([
   'id', 'type', 'title', 'creator', 'status', 'dateFinished',
   'rating', 'note', 'tags', 'createdAt', 'updatedAt',
+  'genre', 'audiobook', 'pages', 'words', 'minutes', 'episodes', 'journal', 'cover',
 ]);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -22,10 +26,10 @@ export interface ExportFile {
   app: 'consumed';
   schemaVersion: number;
   exportedAt: string;
-  items: Omit<Item, 'cover' | 'deletedAt'>[];
+  items: (Omit<Item, 'cover' | 'deletedAt'> & { cover?: string })[];
 }
 
-/** Active items only. Covers are images and are not included. */
+/** Active items only, without covers (see toExportWithCovers). */
 export function toExport(items: Item[], now = new Date()): ExportFile {
   return {
     app: 'consumed',
@@ -37,7 +41,43 @@ export function toExport(items: Item[], now = new Date()): ExportFile {
   };
 }
 
-const CSV_COLUMNS = ['type', 'title', 'creator', 'status', 'dateFinished', 'rating', 'tags', 'note'] as const;
+/** Like toExport, with each cover as a base64 data URL so the file is a full backup. */
+export async function toExportWithCovers(items: Item[], now = new Date()): Promise<ExportFile> {
+  const out = toExport(items, now);
+  const byId = new Map(items.map((i) => [i.id, i]));
+  for (const entry of out.items) {
+    const cover = byId.get(entry.id)?.cover;
+    if (cover) entry.cover = await blobToDataUrl(cover);
+  }
+  return out;
+}
+
+async function blobToDataUrl(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:${blob.type};base64,${btoa(bin)}`;
+}
+
+/** A checked data URL → image Blob, or null if it isn't a small JPEG/PNG/WebP. */
+export function dataUrlToBlob(v: unknown): Blob | null {
+  if (typeof v !== 'string' || v.length > MAX_COVER_CHARS) return null;
+  const m = COVER_RE.exec(v);
+  if (!m) return null;
+  try {
+    const bin = atob(m[2]!);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes.length ? new Blob([bytes], { type: `image/${m[1]}` }) : null;
+  } catch {
+    return null;
+  }
+}
+
+const CSV_COLUMNS = [
+  'type', 'title', 'creator', 'status', 'dateFinished', 'rating', 'genre', 'tags',
+  'audiobook', 'pages', 'words', 'minutes', 'episodes', 'note',
+] as const;
 
 /**
  * One CSV cell. Cells starting with = + - @ (or tab / carriage return) are
@@ -52,7 +92,7 @@ export function csvCell(value: unknown): string {
 export function toCSV(items: Item[]): string {
   const rows = items
     .filter((i) => i.deletedAt === undefined)
-    .map((i) => CSV_COLUMNS.map((c) => csvCell(c === 'tags' ? i.tags.join(', ') : i[c])).join(','));
+    .map((i) => CSV_COLUMNS.map((c) => csvCell(c === 'tags' ? i.tags.join(', ') : c === 'audiobook' ? (i.audiobook ? 'yes' : '') : i[c])).join(','));
   // Byte-order mark so Excel reads accents correctly.
   return '﻿' + [CSV_COLUMNS.join(','), ...rows].join('\r\n') + '\r\n';
 }
@@ -62,7 +102,7 @@ export function exportFileName(ext: 'json' | 'csv', now = new Date()): string {
   return `consumed-${d}.${ext}`;
 }
 
-export type ImportItem = Omit<Item, 'cover' | 'deletedAt'>;
+export type ImportItem = Omit<Item, 'deletedAt'>;
 
 export type ImportPreview =
   | { ok: false; message: string }
@@ -76,7 +116,7 @@ const dupKey = (i: { type: string; title: string; dateFinished: string }) =>
  * Messages are fixed strings; nothing from the file is echoed back.
  */
 export function previewImport(text: string, existing: Item[], now = Date.now()): ImportPreview {
-  if (text.length > MAX_IMPORT_BYTES) return { ok: false, message: 'That file is too big to import (5 MB at most).' };
+  if (text.length > MAX_IMPORT_BYTES) return { ok: false, message: 'That file is too big to import (100 MB at most).' };
 
   let data: unknown;
   try {
@@ -120,9 +160,13 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
     const check = validateItem({
       type: r.type, title: r.title, creator: r.creator, status: r.status,
       dateFinished: r.dateFinished, rating: r.rating, note: r.note, tags: r.tags,
+      genre: r.genre, audiobook: r.audiobook, pages: r.pages, words: r.words, minutes: r.minutes, episodes: r.episodes,
     });
+    const journal = validateJournal(r.journal, now);
+    const cover = r.cover === undefined ? null : dataUrlToBlob(r.cover);
     const timeOk = (v: unknown) => v === undefined || (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= now + 86_400_000);
-    if (!check.ok || !timeOk(r.createdAt) || !timeOk(r.updatedAt) || (r.dateFinished === undefined)) {
+    if (!check.ok || !timeOk(r.createdAt) || !timeOk(r.updatedAt) || (r.dateFinished === undefined)
+      || journal === null || (r.cover !== undefined && cover === null)) {
       invalid++;
       continue;
     }
@@ -141,6 +185,8 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
       createdAt: (r.createdAt as number | undefined) ?? now,
       // Keep the file's times so export → import gives identical data.
       updatedAt: (r.updatedAt as number | undefined) ?? (r.createdAt as number | undefined) ?? now,
+      ...(journal.length ? { journal } : {}),
+      ...(cover ? { cover } : {}),
     });
   }
 

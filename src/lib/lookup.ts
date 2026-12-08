@@ -11,6 +11,7 @@
  * images, and are stored on the device so they work offline.
  */
 import type { ItemType } from './model';
+import { guessGenre } from './genres';
 
 const KEY = 'consumed:lookup';
 const TIMEOUT_MS = 8000;
@@ -45,7 +46,15 @@ export interface LookupResult {
   year?: number;
   /** Remote cover URL; only ever fetched through fetchCover(). */
   coverUrl?: string;
+  pages?: number;
+  /** Running time, or minutes per episode for series. */
+  minutes?: number;
+  episodes?: number;
+  genre?: string;
 }
+
+const count = (v: unknown, max: number): number | undefined =>
+  typeof v === 'number' && Number.isInteger(v) && v > 0 && v <= max ? v : undefined;
 
 export class LookupError extends Error {}
 
@@ -76,6 +85,11 @@ export function parseOpenLibrary(data: unknown): LookupResult[] {
     if (author) result.creator = author;
     const y = year(r.first_publish_year);
     if (y) result.year = y;
+    const pages = count(r.number_of_pages_median, 100_000);
+    if (pages) result.pages = pages;
+    const subjects = Array.isArray(r.subject) ? r.subject.filter((x): x is string => typeof x === 'string' && x.length <= 100) : [];
+    const genre = guessGenre(subjects);
+    if (genre) result.genre = genre;
     if (typeof r.cover_i === 'number' && Number.isInteger(r.cover_i) && r.cover_i > 0) {
       result.coverUrl = `https://covers.openlibrary.org/b/id/${r.cover_i}-M.jpg?default=false`; // 404 instead of a blank image
     }
@@ -114,8 +128,33 @@ export interface WikidataEntity {
   id: string;
   label: string;
   directorIds: string[];
+  genreIds: string[];
   year?: number;
+  minutes?: number;
+  episodes?: number;
 }
+
+/** A Wikidata quantity in minutes (unit Q7727) or hours (Q25235). */
+const claimMinutes = (claims: Claims, prop: string) => {
+  for (const v of claimValues(claims, prop)) {
+    if (typeof v !== 'object' || v === null) continue;
+    const q = v as { amount?: unknown; unit?: unknown };
+    const n = typeof q.amount === 'string' ? Number(q.amount) : NaN;
+    if (!Number.isFinite(n) || n <= 0) continue;
+    if (typeof q.unit === 'string' && q.unit.endsWith('/Q7727')) return count(Math.round(n), 100_000);
+    if (typeof q.unit === 'string' && q.unit.endsWith('/Q25235')) return count(Math.round(n * 60), 100_000);
+  }
+  return undefined;
+};
+const claimCount = (claims: Claims, prop: string) => {
+  for (const v of claimValues(claims, prop)) {
+    const q = typeof v === 'object' && v !== null ? (v as { amount?: unknown }).amount : undefined;
+    const n = typeof q === 'string' ? Number(q) : NaN;
+    const c = count(n, 10_000);
+    if (c) return c;
+  }
+  return undefined;
+};
 
 /** wbgetentities → films or series of the right kind, in the given order. */
 export function parseWikidataEntities(data: unknown, type: 'movie' | 'series', order: string[]): WikidataEntity[] {
@@ -133,7 +172,12 @@ export function parseWikidataEntities(data: unknown, type: 'movie' | 'series', o
     if (!label || !claimIds(claims, 'P31').some((k) => KINDS[type].includes(k))) continue;
     const y = type === 'movie' ? claimYear(claims, 'P577') : claimYear(claims, 'P580') ?? claimYear(claims, 'P577');
     const directors = type === 'movie' ? claimIds(claims, 'P57') : claimIds(claims, 'P170');
-    out.push({ id, label, directorIds: directors.slice(0, 2), ...(y ? { year: y } : {}) });
+    const minutes = claimMinutes(claims, 'P2047');
+    const episodes = type === 'series' ? claimCount(claims, 'P1113') : undefined;
+    out.push({
+      id, label, directorIds: directors.slice(0, 2), genreIds: claimIds(claims, 'P136').slice(0, 3),
+      ...(y ? { year: y } : {}), ...(minutes ? { minutes } : {}), ...(episodes ? { episodes } : {}),
+    });
   }
   return out;
 }
@@ -204,7 +248,7 @@ export async function lookup(type: ItemType, title: string, f: Fetch = fetch): P
   const q = guard(title);
   if (type === 'book') {
     const url = `https://openlibrary.org/search.json?${new URLSearchParams({
-      title: q, fields: 'title,author_name,first_publish_year,cover_i', limit: '8',
+      title: q, fields: 'title,author_name,first_publish_year,cover_i,number_of_pages_median,subject', limit: '8',
     })}`;
     return parseOpenLibrary(await getJSON(url, f));
   }
@@ -218,7 +262,7 @@ export async function lookup(type: ItemType, title: string, f: Fetch = fetch): P
   const entities = parseWikidataEntities(await getJSON(api + new URLSearchParams({
     action: 'wbgetentities', ids: ids.join('|'), props: 'labels|claims', languages: 'en', format: 'json', origin: '*',
   }), f), type, ids).slice(0, 6);
-  const people = [...new Set(entities.flatMap((e) => e.directorIds))];
+  const people = [...new Set(entities.flatMap((e) => [...e.directorIds, ...e.genreIds]))].slice(0, 50);
   const names = people.length
     ? parseLabels(await getJSON(api + new URLSearchParams({
         action: 'wbgetentities', ids: people.join('|'), props: 'labels', languages: 'en', format: 'json', origin: '*',
@@ -226,7 +270,12 @@ export async function lookup(type: ItemType, title: string, f: Fetch = fetch): P
     : new Map<string, string>();
   return entities.map((e) => {
     const creator = e.directorIds.map((id) => names.get(id)).filter(Boolean).join(', ');
-    return { title: e.label, ...(creator ? { creator } : {}), ...(e.year ? { year: e.year } : {}) };
+    const genre = guessGenre(e.genreIds.map((id) => names.get(id) ?? ''));
+    return {
+      title: e.label, ...(creator ? { creator } : {}), ...(e.year ? { year: e.year } : {}),
+      ...(e.minutes ? { minutes: e.minutes } : {}), ...(e.episodes ? { episodes: e.episodes } : {}),
+      ...(genre ? { genre } : {}),
+    };
   });
 }
 

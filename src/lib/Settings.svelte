@@ -3,6 +3,7 @@
   import type { Item } from './model';
   import DataSettings from './DataSettings.svelte';
   import LookupSettings from './LookupSettings.svelte';
+  import AISettings from './AISettings.svelte';
 
   interface Props {
     all: Item[];
@@ -43,12 +44,15 @@
 
 <LookupSettings />
 
+<AISettings />
+
 <section aria-labelledby="s-privacy">
   <h2 id="s-privacy">Privacy</h2>
   <ul class="facts">
     <li><strong>Everything stays on this device.</strong> Your library lives in this browser's storage. There's no account and no server.</li>
     <li><strong>Nothing is sent anywhere.</strong> No analytics, no ads, no tracking, and no outside scripts or fonts.</li>
     <li><strong>Except lookup, if you turn it on.</strong> Then the title you type is sent to Open Library or Wikidata when you tap “Look up”. The Lookup section above says exactly what is sent and where.</li>
+    <li><strong>And AI categories, if you set them up.</strong> Then titles and authors (nothing else) go to Google AI Studio, or to Ollama on your own computer, when you tap “Sort into categories”.</li>
     <li><strong>Backups are yours.</strong> Exported files are saved where you choose. Anyone with the file can read it, so keep it somewhere private.</li>
   </ul>
 </section>

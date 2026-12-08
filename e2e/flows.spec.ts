@@ -86,7 +86,7 @@ test('export, then import into an empty library', async ({ page, browser }) => {
   const ctx = await browser.newContext();
   const fresh = await ctx.newPage();
   await fresh.goto('/#/settings');
-  await fresh.locator('input[type=file]').setInputFiles(file);
+  await fresh.locator('input[type=file][accept*=json]').setInputFiles(file);
   await expect(fresh.getByText('2 new.')).toBeVisible();
   await fresh.getByRole('button', { name: 'Import 2 items' }).click();
   await expect(fresh.locator('.toast')).toContainText('Imported 2 items');
@@ -95,7 +95,7 @@ test('export, then import into an empty library', async ({ page, browser }) => {
 
   // Importing the same file again adds nothing.
   await fresh.goto('/#/settings');
-  await fresh.locator('input[type=file]').setInputFiles(file);
+  await fresh.locator('input[type=file][accept*=json]').setInputFiles(file);
   await expect(fresh.getByText('0 new, 2 already in your library.')).toBeVisible();
   await ctx.close();
 });

@@ -53,6 +53,8 @@ describe('responses are untrusted', () => {
         { title: 'Dune', author_name: ['Frank Herbert'], first_publish_year: 1965, cover_i: 12345 },
         { title: '<img src=x onerror=alert(1)>', cover_i: 'javascript:alert(1)', first_publish_year: '1965' },
         { title: 'x'.repeat(500) },
+      { title: 'Hobbit', number_of_pages_median: 310, subject: ['Wizards', 'Fiction'] },
+      { title: 'Weird', number_of_pages_median: -3, subject: 'nope' },
         { author_name: ['No title'] },
         null,
         'string',
@@ -61,6 +63,8 @@ describe('responses are untrusted', () => {
     expect(out).toEqual([
       { title: 'Dune', creator: 'Frank Herbert', year: 1965, coverUrl: 'https://covers.openlibrary.org/b/id/12345-M.jpg?default=false' },
       { title: '<img src=x onerror=alert(1)>' }, // kept as plain text; rendered as text
+      { title: 'Hobbit', pages: 310, genre: 'Fantasy' },
+      { title: 'Weird' },
     ]);
     expect(parseOpenLibrary({ docs: 'nope' })).toEqual([]);
     expect(parseOpenLibrary(null)).toEqual([]);
@@ -70,15 +74,19 @@ describe('responses are untrusted', () => {
     const claim = (id: string) => ({ mainsnak: { datavalue: { value: { id } } } });
     const data = {
       entities: {
-        Q1: { labels: { en: { value: 'Arrival' } }, claims: { P31: [claim('Q11424')], P57: [claim('Q42')], P577: [{ mainsnak: { datavalue: { value: { time: '+2016-09-01T00:00:00Z' } } } }] } },
+        Q1: { labels: { en: { value: 'Arrival' } }, claims: {
+          P31: [claim('Q11424')], P57: [claim('Q42')], P136: [claim('Q471839')],
+          P577: [{ mainsnak: { datavalue: { value: { time: '+2016-09-01T00:00:00Z' } } } }],
+          P2047: [{ mainsnak: { datavalue: { value: { amount: '+116', unit: 'http://www.wikidata.org/entity/Q7727' } } } }],
+        } },
         Q2: { labels: { en: { value: 'Arrival (album)' } }, claims: { P31: [claim('Q482994')] } },
         Q3: { labels: { en: { value: 'Bad director' } }, claims: { P31: [claim('Q11424')], P57: [claim('../etc')] } },
         __proto__: { labels: { en: { value: 'evil' } } },
       },
     };
     expect(parseWikidataEntities(data, 'movie', ['Q1', 'Q2', 'Q3', '__proto__'])).toEqual([
-      { id: 'Q1', label: 'Arrival', directorIds: ['Q42'], year: 2016 },
-      { id: 'Q3', label: 'Bad director', directorIds: [] },
+      { id: 'Q1', label: 'Arrival', directorIds: ['Q42'], genreIds: ['Q471839'], year: 2016, minutes: 116 },
+      { id: 'Q3', label: 'Bad director', directorIds: [], genreIds: [] },
     ]);
     expect(parseWikidataSearch({ search: [{ id: 'Q1' }, { id: 'nope' }, {}] })).toEqual(['Q1']);
   });

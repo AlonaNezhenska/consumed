@@ -6,6 +6,9 @@
   import ItemFields from './ItemFields.svelte';
   import Cover from './Cover.svelte';
   import { setCover } from './db';
+  import Journal from './Journal.svelte';
+  import { WORDS_PER_PAGE, minutesWatched } from './model';
+  import { hoursText } from './insights';
 
   interface Props {
     item: Item;
@@ -14,9 +17,11 @@
     /** Leave edit mode (Cancel, or after saving). */
     ondone: () => void;
     onsaved: (item: Item) => void;
+    /** A note or quote was added or removed. */
+    onjournal: (item: Item) => void;
     ondelete: (item: Item) => void;
   }
-  let { item, editing, onedit, ondone, onsaved, ondelete }: Props = $props();
+  let { item, editing, onedit, ondone, onsaved, onjournal, ondelete }: Props = $props();
 
   const DATE_LABELS: Record<Item['status'], string> = {
     finished: 'Finished',
@@ -44,6 +49,22 @@
     cover = untrack(() => item.cover ?? null);
     errors = [];
     void tick().then(() => root.querySelector<HTMLElement>('[data-field="title"]')?.focus());
+  });
+
+  const length = $derived.by(() => {
+    const parts: string[] = [];
+    if (item.pages) parts.push(`${item.pages.toLocaleString()} pages`);
+    if (item.words) parts.push(`${item.words.toLocaleString()} words`);
+    else if (item.pages) parts.push(`about ${(item.pages * WORDS_PER_PAGE).toLocaleString()} words`);
+    if (item.type === 'series' || item.type === 'podcast') {
+      if (item.episodes) parts.push(`${item.episodes} episodes`);
+      if (item.minutes) parts.push(`${item.minutes} min each`);
+      const total = minutesWatched(item);
+      if (total) parts.push(`${hoursText(total)} in all`);
+    } else if (item.minutes) {
+      parts.push(hoursText(item.minutes));
+    }
+    return parts.join(' · ');
   });
 
   async function save(e?: SubmitEvent) {
@@ -120,6 +141,24 @@
           <dd><span class="stars" aria-hidden="true">{'★'.repeat(item.rating)}<span class="off">{'★'.repeat(5 - item.rating)}</span></span><span class="visually-hidden">{item.rating} of 5 stars</span></dd>
         </div>
       {/if}
+      {#if item.genre}
+        <div>
+          <dt>Category</dt>
+          <dd>{item.genre}</dd>
+        </div>
+      {/if}
+      {#if item.audiobook}
+        <div>
+          <dt>Format</dt>
+          <dd>Audiobook</dd>
+        </div>
+      {/if}
+      {#if length}
+        <div>
+          <dt>Length</dt>
+          <dd>{length}</dd>
+        </div>
+      {/if}
       {#if item.tags.length}
         <div>
           <dt>Tags</dt>
@@ -138,6 +177,8 @@
       <button type="button" class="primary" onclick={onedit}>Edit</button>
       <button type="button" class="danger" onclick={() => ondelete(item)}>Delete</button>
     </div>
+
+    <Journal {item} onchanged={onjournal} />
   {/if}
 </article>
 

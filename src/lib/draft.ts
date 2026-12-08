@@ -17,7 +17,16 @@ export interface Draft {
   rating: number | null;
   note: string;
   tags: string;
+  genre: string;
+  audiobook: boolean;
+  /** Number fields are kept as typed text until saved. */
+  pages: string;
+  words: string;
+  minutes: string;
+  episodes: string;
 }
+
+const NUMBER_FIELDS = ['pages', 'words', 'minutes', 'episodes'] as const;
 
 export function loadDraft(): Draft | null {
   try {
@@ -37,6 +46,12 @@ export function loadDraft(): Draft | null {
       rating,
       note: str(d.note),
       tags: str(d.tags),
+      genre: str(d.genre),
+      audiobook: d.audiobook === true,
+      pages: str(d.pages),
+      words: str(d.words),
+      minutes: str(d.minutes),
+      episodes: str(d.episodes),
     };
   } catch {
     return null;
@@ -61,7 +76,7 @@ export function clearDraft(): void {
 
 /** A draft is worth restoring only if something was actually typed. */
 export function hasContent(d: Draft): boolean {
-  return [d.title, d.creator, d.note, d.tags].some((v) => v.trim() !== '') || d.rating !== null;
+  return [d.title, d.creator, d.note, d.tags, d.genre, d.pages, d.words, d.minutes, d.episodes].some((v) => v.trim() !== '') || d.rating !== null;
 }
 
 /** Form state -> what validation and storage expect. Shared by add and edit. */
@@ -75,7 +90,17 @@ export function draftToInput(d: Draft): ItemInput {
     rating: d.rating ?? undefined,
     note: d.note,
     tags: parseTags(d.tags),
+    genre: d.genre,
+    audiobook: d.audiobook,
+    ...Object.fromEntries(NUMBER_FIELDS.map((f) => [f, toNumber(d[f])])),
   };
+}
+
+/** "1 200" or "1,200" → 1200. Anything else is passed on so validation can explain. */
+function toNumber(text: string): number | string | undefined {
+  const t = text.trim().replace(/[\s,._']/g, '');
+  if (t === '') return undefined;
+  return /^\d{1,9}$/.test(t) ? Number(t) : text;
 }
 
 /** A saved item -> form state, for editing. */
@@ -89,5 +114,11 @@ export function draftFromItem(item: Item): Draft {
     rating: item.rating ?? null,
     note: item.note ?? '',
     tags: item.tags.join(', '),
+    genre: item.genre ?? '',
+    audiobook: item.audiobook === true,
+    pages: item.pages ? String(item.pages) : '',
+    words: item.words ? String(item.words) : '',
+    minutes: item.minutes ? String(item.minutes) : '',
+    episodes: item.episodes ? String(item.episodes) : '',
   };
 }

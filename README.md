@@ -34,6 +34,19 @@ npm run build    # production build in dist/ (adds a strict Content Security Pol
 npm run e2e      # browser tests + accessibility checks (first time: npx playwright install chromium)
 ```
 
+## Reading, watching and your shelf
+
+- **On the go:** everything marked *In progress* sits at the top of the library. “Add note” opens its notes and quotes.
+- **Notes and quotes:** each item keeps a journal of notes, comments and quotes, with an optional page, chapter or episode.
+- **Covers:** turn on Lookup in Settings to get covers and details from Open Library and Wikidata, or add your own image (“Add a cover image” / “Change cover”). Your photos are shrunk to 600 px and re-saved, which drops hidden data such as location.
+- **Your shelf (📚):** everything you've finished, as covers grouped by category, year or type, with filters (books only, books and films, and so on). It shows words read (pages × 250 when there's no word count) and hours of films and series. Audiobooks count as read unless you switch them off.
+- **Categories with AI (optional, off by default):** Settings → AI categories. Pick one:
+  - **Gemma on Google AI Studio:** get a free API key at aistudio.google.com and paste it in. The default model is `gemma-3-27b-it`. Titles, authors and types are sent to Google.
+  - **Gemma on your computer:** install [Ollama](https://ollama.com), run `ollama pull gemma3`, and start Ollama with `OLLAMA_ORIGINS` set to the app's address. Nothing leaves your device.
+
+  Then tap “Sort into categories with AI” on your shelf. You see every suggestion and can change it before anything is saved.
+- **Backups:** Settings → Your data → Back up (JSON) saves everything, covers and notes included. Import shows what will change before saving.
+
 ## Keyboard
 
 | Key | Does |

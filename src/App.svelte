@@ -10,6 +10,7 @@
   import RecentlyDeleted from './lib/RecentlyDeleted.svelte';
   import Settings from './lib/Settings.svelte';
   import YearView from './lib/YearView.svelte';
+  import Shelf from './lib/Shelf.svelte';
   import ShortcutsHelp from './lib/ShortcutsHelp.svelte';
   import { onThisDay } from './lib/insights';
   import { parseLaunch } from './lib/launch';
@@ -105,7 +106,7 @@
   });
 
   const title = $derived(
-    router.route.name === 'deleted' ? 'Recently deleted' : router.route.name === 'settings' ? 'Settings' : router.route.name === 'year' ? 'Your year' : router.route.name === 'item' ? (router.route.edit ? 'Edit' : 'Details') : 'consumed',
+    router.route.name === 'deleted' ? 'Recently deleted' : router.route.name === 'settings' ? 'Settings' : router.route.name === 'year' ? 'Your year' : router.route.name === 'shelf' ? 'Your shelf' : router.route.name === 'item' ? (router.route.edit ? 'Edit' : 'Details') : 'consumed',
   );
 
   function open(item: Item) {
@@ -203,7 +204,10 @@
   {/if}
   {#if router.route.name === 'list'}
     <h1>consumed</h1>
-    <a class="icon-btn year-btn" href={routeHash.year} onclick={(e) => { e.preventDefault(); navigate(routeHash.year); }}>
+    <a class="icon-btn shelf-btn" href={routeHash.shelf} onclick={(e) => { e.preventDefault(); navigate(routeHash.shelf); }}>
+      <span aria-hidden="true">📚</span><span class="visually-hidden">Your shelf</span>
+    </a>
+    <a class="icon-btn" href={routeHash.year} onclick={(e) => { e.preventDefault(); navigate(routeHash.year); }}>
       <span aria-hidden="true">▦</span><span class="visually-hidden">Your year</span>
     </a>
     <a class="icon-btn" href={routeHash.settings} onclick={(e) => { e.preventDefault(); navigate(routeHash.settings); }}>
@@ -274,6 +278,7 @@
           onedit={() => current && navigate(routeHash.edit(current.id), { replace: false })}
           ondone={() => goBack(routeHash.item(route.id))}
           onsaved={onedited}
+          onjournal={(it) => { current = it; void refresh(); }}
           ondelete={remove}
         />
       {/key}
@@ -282,6 +287,8 @@
     <RecentlyDeleted items={deleted} onrestore={undelete} onpurge={purge} />
   {:else if router.route.name === 'year'}
     <YearView {items} onopen={open} />
+  {:else if router.route.name === 'shelf'}
+    <Shelf {items} onopen={open} onchanged={refresh} />
   {:else if router.route.name === 'settings'}
     <Settings all={[...items, ...deleted]} onimported={refresh} />
   {/if}
@@ -356,7 +363,7 @@
     text-align: center;
   }
 
-  .year-btn {
+  .shelf-btn {
     margin-left: auto;
     margin-right: 0;
   }

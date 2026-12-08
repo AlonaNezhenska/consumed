@@ -3,7 +3,7 @@
   import { importItems } from './db';
   import type { Item } from './model';
   import {
-    MAX_IMPORT_BYTES, describePreview, exportFileName, previewImport, toCSV, toExport,
+    MAX_IMPORT_BYTES, describePreview, exportFileName, previewImport, toCSV, toExportWithCovers,
     type ImportItem,
   } from './portability';
   import { loadBackupPrefs, saveBackupPrefs } from './backup';
@@ -55,8 +55,8 @@
     saveBackupPrefs({ ...prefs, lastBackup, snoozedUntil: undefined });
   }
 
-  function exportJSON() {
-    download(JSON.stringify(toExport(all), null, 2), 'application/json', exportFileName('json'));
+  async function exportJSON() {
+    download(JSON.stringify(await toExportWithCovers(all)), 'application/json', exportFileName('json'));
     markBackedUp();
     showToast(`Exported ${active.length} ${active.length === 1 ? 'item' : 'items'}`);
   }
@@ -74,7 +74,7 @@
     if (!file) return;
     // Check the size before reading anything into memory.
     if (file.size > MAX_IMPORT_BYTES) {
-      importError = 'That file is too big to import (5 MB at most).';
+      importError = 'That file is too big to import (100 MB at most).';
       return;
     }
     const result = previewImport(await file.text(), all);
@@ -122,7 +122,7 @@
       <button type="button" class="primary" onclick={exportJSON} disabled={active.length === 0}>Back up (JSON)</button>
       <button type="button" class="secondary" onclick={exportCSV} disabled={active.length === 0}>Spreadsheet (CSV)</button>
     </div>
-    <p class="note">JSON can be imported again. CSV opens in Excel, Numbers or Sheets. Cover images aren't included.</p>
+    <p class="note">JSON is a full backup, with covers, notes and quotes, and can be imported again. CSV opens in Excel, Numbers or Sheets (no covers or notes).</p>
     <label class="switch">
       <input type="checkbox" bind:checked={reminderOn} onchange={toggleReminder} />
       Remind me to back up once a month

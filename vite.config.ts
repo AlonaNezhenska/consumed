@@ -12,7 +12,7 @@ export const CSP = [
   "style-src 'self'",
   "script-src 'self'",
   // Lookup (off by default) talks only to these. See src/lib/lookup.ts.
-  "connect-src 'self' https://openlibrary.org https://covers.openlibrary.org https://archive.org https://*.archive.org https://www.wikidata.org",
+  "connect-src 'self' https://openlibrary.org https://covers.openlibrary.org https://archive.org https://*.archive.org https://www.wikidata.org https://generativelanguage.googleapis.com http://localhost:11434",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",

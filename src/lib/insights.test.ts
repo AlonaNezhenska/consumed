@@ -61,3 +61,35 @@ describe('on this day', () => {
     expect(onThisDay(items, '2025-12-07')).toEqual([]);
   });
 });
+
+import { bigNumber, hoursText, totals } from './insights';
+
+describe('words and hours', () => {
+  const mk = (over: Partial<Item>): Item => ({
+    id: crypto.randomUUID(), type: 'book', title: 'x', status: 'finished', dateFinished: '2026-01-01', tags: [], createdAt: 0, updatedAt: 0, ...over,
+  });
+  const lib = [
+    mk({ pages: 400 }),
+    mk({ words: 50_000, audiobook: true }),
+    mk({ type: 'fanfiction', words: 120_000 }),
+    mk({}),
+    mk({ type: 'movie', minutes: 130 }),
+    mk({ type: 'series', minutes: 50, episodes: 10 }),
+    mk({ type: 'movie', minutes: 90, status: 'in_progress' }),
+  ];
+
+  it('counts words from pages, word counts and audiobooks', () => {
+    const t = totals(lib);
+    expect(t.words).toBe(400 * 250 + 50_000 + 120_000);
+    expect(t.unmeasured).toBe(1);
+    expect(t.audiobooks).toBe(1);
+    expect(totals(lib, false).words).toBe(400 * 250 + 120_000);
+  });
+
+  it('counts watched time for finished films and series only', () => {
+    expect(totals(lib).minutes).toBe(130 + 500);
+    expect(hoursText(630)).toBe('10 h 30 min');
+    expect(hoursText(45)).toBe('45 min');
+    expect(bigNumber(1_250_000)).toMatch(/^1[.,]3 million$/);
+  });
+});

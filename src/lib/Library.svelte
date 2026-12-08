@@ -2,6 +2,8 @@
   import { ITEM_STATUSES, ITEM_TYPES, STATUS_LABELS, TYPE_ICONS, TYPE_LABELS, type Item } from './model';
   import { applyFilters, emptyFilters, groupByMonth, isFiltering, yearsOf, type Filters } from './library';
   import Row from './Row.svelte';
+  import Cover from './Cover.svelte';
+  import { journalFocus } from './journalFocus';
 
   interface Props {
     items: Item[];
@@ -18,6 +20,14 @@
   let search = $state<HTMLInputElement>();
 
   const shown = $derived(applyFilters(items, filters));
+  // What's on the go right now, most recently started first.
+  const current = $derived(
+    items.filter((i) => i.status === 'in_progress').sort((a, b) => b.dateFinished.localeCompare(a.dateFinished)),
+  );
+  const VERB: Partial<Record<Item['type'], string>> = {
+    book: 'Reading', fanfiction: 'Reading', article: 'Reading', movie: 'Watching', series: 'Watching',
+    podcast: 'Listening', album: 'Listening', game: 'Playing', course: 'Taking',
+  };
   const groups = $derived(groupByMonth(shown));
   const filtering = $derived(isFiltering(filters));
   // Only offer chips that would match something (plus any already active).
@@ -62,6 +72,34 @@
     <p class="muted">Tap ＋ Add below. Everything you log stays on this device.</p>
   </section>
 {:else}
+  {#if current.length && !filtering}
+    <section class="now" aria-labelledby="now-title">
+      <h2 id="now-title">On the go <span class="count">{current.length}</span></h2>
+      <ul class="cards">
+        {#each current as item (item.id)}
+          <li class="card" style:--c={`var(--type-${item.type})`}>
+            <span class="art"><Cover cover={item.cover} type={item.type} /></span>
+            <div class="card-text">
+              <span class="verb">{VERB[item.type] ?? 'In progress'}</span>
+              <a class="card-title" href={`#/item/${item.id}`} onclick={(e) => { e.preventDefault(); onopen(item); }}>{item.title}</a>
+              {#if item.creator}<span class="card-by">{item.creator}</span>{/if}
+              <span class="card-notes">
+                {#if item.journal?.length}
+                  {item.journal.length} {item.journal.length === 1 ? 'note' : 'notes'}
+                {:else}
+                  No notes yet
+                {/if}
+              </span>
+            </div>
+            <button type="button" class="add-note" onclick={() => { journalFocus.id = item.id; onopen(item); }}>
+              <span aria-hidden="true">✎</span> Add note<span class="visually-hidden"> to {item.title}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
   <div class="tools">
     <div class="search" role="search">
       <label for="q" class="visually-hidden">Search your library</label>
@@ -144,6 +182,93 @@
 {/if}
 
 <style>
+  .now {
+    margin-bottom: var(--space-5);
+  }
+
+  .now h2 {
+    margin-bottom: var(--space-2);
+    font-size: var(--text-lg);
+  }
+
+  .now .count {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-weight: 400;
+  }
+
+  .cards {
+    display: flex;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0 0 var(--space-2);
+    list-style: none;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+  }
+
+  .card {
+    flex: 0 0 min(19rem, 85%);
+    display: grid;
+    grid-template-columns: 3.5rem 1fr;
+    grid-template-rows: 1fr auto;
+    gap: var(--space-2) var(--space-3);
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-left: 4px solid var(--c);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    scroll-snap-align: start;
+  }
+
+  .art {
+    grid-row: 1 / 3;
+    display: grid;
+    place-items: center;
+    width: 3.5rem;
+    aspect-ratio: 2 / 3;
+    border-radius: 3px;
+    overflow: hidden;
+    background: var(--surface-2);
+    font-size: 1.5rem;
+  }
+
+  .card-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .verb,
+  .card-by,
+  .card-notes {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .card-title {
+    color: var(--text);
+    font-weight: 700;
+    text-decoration: none;
+    overflow-wrap: break-word;
+  }
+
+  .card-title:hover {
+    text-decoration: underline;
+  }
+
+  .add-note {
+    justify-self: start;
+    min-height: var(--target);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--accent);
+    font-weight: 700;
+    cursor: pointer;
+  }
+
   .empty {
     text-align: center;
     padding-top: var(--space-7);

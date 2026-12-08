@@ -2,7 +2,7 @@
  * Looking back: year grid, stats, monthly recap and "on this day".
  * Pure functions; only finished items count.
  */
-import { ITEM_TYPES, TYPE_LABELS, type Item, type ItemType } from './model';
+import { ITEM_TYPES, TYPE_LABELS, minutesWatched, wordsOf, type Item, type ItemType } from './model';
 
 export const finished = (items: Item[]) => items.filter((i) => i.status === 'finished' && i.deletedAt === undefined);
 
@@ -70,7 +70,7 @@ export const topCreators = (items: Item[], n = 5) =>
   top(items.flatMap((i) => (i.creator ? [i.creator] : [])), n).filter((c) => c.count > 1);
 
 const PLURAL: Record<ItemType, [string, string]> = {
-  book: ['book', 'books'], movie: ['film', 'films'], series: ['series', 'series'],
+  book: ['book', 'books'], fanfiction: ['fan fiction', 'fan fictions'], movie: ['film', 'films'], series: ['series', 'series'],
   podcast: ['podcast', 'podcasts'], article: ['article', 'articles'], game: ['game', 'games'],
   album: ['album', 'albums'], course: ['course', 'courses'], other: ['other thing', 'other things'],
 };
@@ -124,3 +124,57 @@ export function onThisDay(items: Item[], today: string): { yearsAgo: number; ite
 
 export const typeLabel = (t: ItemType) => TYPE_LABELS[t];
 export { monthName };
+
+export interface Totals {
+  words: number;
+  /** Finished books, fan fiction and articles with a known length. */
+  measured: number;
+  /** Finished reading items with no length yet, so the total is a floor. */
+  unmeasured: number;
+  audiobooks: number;
+  minutes: number;
+  watched: number;
+}
+
+/**
+ * Words read and time watched across finished items. Audiobooks count as
+ * read unless includeAudio is false.
+ */
+export function totals(items: Item[], includeAudio = true): Totals {
+  const t: Totals = { words: 0, measured: 0, unmeasured: 0, audiobooks: 0, minutes: 0, watched: 0 };
+  for (const i of finished(items)) {
+    if (i.type === 'book' || i.type === 'fanfiction' || i.type === 'article') {
+      if (i.audiobook) {
+        t.audiobooks++;
+        if (!includeAudio) continue;
+      }
+      const w = wordsOf(i);
+      if (w) {
+        t.words += w;
+        t.measured++;
+      } else {
+        t.unmeasured++;
+      }
+    }
+    const m = minutesWatched(i);
+    if (m) {
+      t.minutes += m;
+      t.watched++;
+    }
+  }
+  return t;
+}
+
+/** 1234567 → "1.2 million"; 45300 → "45,300". */
+export function bigNumber(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toLocaleString(undefined, { maximumFractionDigits: 1 })} million`;
+  return n.toLocaleString();
+}
+
+/** 135 → "2 h 15 min". */
+export function hoursText(minutes: number): string {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m} min`;
+  return m ? `${h.toLocaleString()} h ${m} min` : `${h.toLocaleString()} h`;
+}
