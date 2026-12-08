@@ -44,14 +44,22 @@
     void main() {
       vec2 p = v_uv * 2.0 - 1.0;
       float dist = length(p);
-      if (dist > 1.02) discard;
-
       float t = u_time * 0.42;
+
+      // A free-form outline: the edge breathes in and out with layered waves,
+      // so the energy is a living blob rather than a circle.
+      float ang = atan(p.y, p.x);
+      float edge = 0.74
+        + 0.10 * sin(3.0 * ang + t * 1.35)
+        + 0.06 * sin(5.0 * ang - t * 1.9 + 1.3)
+        + 0.045 * sin(2.0 * ang + t * 0.8 + 2.1)
+        + 0.03 * sin(7.0 * ang + t * 2.6);
+      if (dist > edge + 0.04) discard;
 
       // Fluid organic warp so blobs stretch, pinch and merge like liquid light
       vec2 q = p;
-      q.x += 0.22 * sin(p.y * 2.6 + t * 1.05) + 0.10 * cos(p.x * 3.4 - t * 0.75);
-      q.y += 0.22 * cos(p.x * 2.4 - t * 0.92) + 0.10 * sin(p.y * 3.1 + t * 1.18);
+      q.x += 0.28 * sin(p.y * 2.6 + t * 1.25) + 0.12 * cos(p.x * 3.4 - t * 0.95);
+      q.y += 0.28 * cos(p.x * 2.4 - t * 1.1) + 0.12 * sin(p.y * 3.1 + t * 1.38);
 
       // Four orbiting metaball fields weighted by 30-day consumption
       float m0 = metaball(q, vec2(0.36 * sin(t * 0.85), 0.34 * cos(t * 0.68)), 0.34 + u_w.x * 0.22);
@@ -77,12 +85,12 @@
       col = mix(col, vec3(0.98, 0.95, 0.88), ridge * 0.62);
       col = mix(col, vec3(0.05, 0.03, 0.07) + baseCol * 0.18, coreDark * 0.82);
 
-      // Subtle atmospheric outer glow
-      float edgeGlow = smoothstep(0.55, 0.92, dist);
+      // Subtle atmospheric glow towards the wobbling edge
+      float edgeGlow = smoothstep(edge * 0.6, edge, dist);
       col = mix(col, u_c0 * 0.85 + u_c3 * 0.25, edgeGlow * 0.25);
 
-      // Soft feathered circular silhouette
-      float alpha = 1.0 - smoothstep(0.86, 1.0, dist);
+      // Soft feathered blob silhouette
+      float alpha = 1.0 - smoothstep(edge - 0.07, edge + 0.03, dist);
       gl_FragColor = vec4(col, alpha);
     }
   `;
@@ -153,7 +161,7 @@
       const m = getMix();
       if (!gl || !canvas || m.empty) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-      const px = Math.round(size * dpr);
+      const px = Math.round(size * 1.18 * dpr);
       if (canvas.width !== px || canvas.height !== px) {
         canvas.width = px;
         canvas.height = px;
@@ -226,7 +234,7 @@
   );
 </script>
 
-<div class="energy-wrap" style:--energy-size={`${size}px`}>
+<div class="energy-wrap" class:floating={!mix.empty} style:--energy-size={`${size}px`}>
   {#if mix.empty}
     <div class="eclipse-stage">
       <div class="eclipse-corona" aria-hidden="true"></div>
@@ -262,29 +270,58 @@
     user-select: none;
   }
 
+  /* The energy drifts and turns a little, as if floating. */
+  .energy-wrap.floating {
+    animation: float 11s ease-in-out infinite;
+  }
+
+  @keyframes float {
+    0% { transform: translate(0, 0) rotate(0deg); }
+    25% { transform: translate(5%, -6%) rotate(6deg); }
+    50% { transform: translate(-3%, -2%) rotate(-4deg); }
+    75% { transform: translate(-6%, 5%) rotate(3deg); }
+    100% { transform: translate(0, 0) rotate(0deg); }
+  }
+
   .orb {
     position: relative;
     z-index: 1;
     width: 100%;
     height: 100%;
-    border-radius: 50%;
     filter: blur(1px) saturate(1.25) contrast(1.08);
+  }
+
+  canvas.orb {
+    /* Room for the wobbling edge to reach past where a circle would end. */
+    width: 118%;
+    height: 118%;
+    margin: -9%;
   }
 
   .orb-halo {
     position: absolute;
-    inset: -22%;
-    border-radius: 50%;
-    opacity: 0.45;
+    inset: -18%;
+    border-radius: 46% 54% 58% 42% / 52% 40% 60% 48%;
+    opacity: 0.4;
     filter: blur(36px) saturate(1.3);
     pointer-events: none;
+    animation: morph 9s ease-in-out infinite alternate;
+  }
+
+  @keyframes morph {
+    0% { border-radius: 46% 54% 58% 42% / 52% 40% 60% 48%; }
+    50% { border-radius: 60% 40% 44% 56% / 42% 58% 44% 56%; }
+    100% { border-radius: 40% 60% 52% 48% / 58% 46% 54% 42%; }
   }
 
   .fallback {
+    border-radius: 46% 54% 58% 42% / 52% 40% 60% 48%;
     box-shadow:
       inset 0 0 42px rgb(10 6 18 / 0.55),
       0 0 54px rgb(124 58 237 / 0.3);
-    animation: breathe 9s ease-in-out infinite alternate;
+    animation:
+      breathe 9s ease-in-out infinite alternate,
+      morph 6s ease-in-out infinite alternate;
   }
 
   .fallback.still {
@@ -377,7 +414,9 @@
   @media (prefers-reduced-motion: reduce) {
     .eclipse-corona,
     .eclipse-rim,
-    .fallback {
+    .fallback,
+    .orb-halo,
+    .energy-wrap.floating {
       animation: none;
     }
   }

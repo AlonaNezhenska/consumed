@@ -58,6 +58,7 @@
 .nb .font-script { font-family: 'Segoe Script', 'Snell Roundhand', 'Brush Script MT', 'Apple Chancery', cursive; }
 .nb .font-serif { font-family: Georgia, 'Iowan Old Style', 'Times New Roman', serif; }
 .nb .font-type { font-family: 'Courier New', 'American Typewriter', Courier, monospace; }
+.nb .font-sans { font-family: 'Avenir Next', 'Segoe UI', system-ui, sans-serif; font-weight: 500; }
 
 /* Sizes follow the page width, so a page looks the same on any screen. */
 .nb .size-1 { font-size: 2.6cqw; }

@@ -37,7 +37,7 @@ export function setLookupOn(on: boolean): void {
   }
 }
 
-export const LOOKUP_TYPES: ItemType[] = ['book', 'movie', 'series'];
+export const LOOKUP_TYPES: ItemType[] = ['book', 'movie', 'series', 'game', 'album', 'podcast'];
 export const lookupService = (type: ItemType) => (type === 'book' ? 'Open Library' : 'Wikidata');
 
 export interface LookupResult {
@@ -100,9 +100,26 @@ export function parseOpenLibrary(data: unknown): LookupResult[] {
 
 const QID = /^Q\d{1,12}$/;
 /** Wikidata "instance of" values we accept, by type. */
-const KINDS: Record<'movie' | 'series', string[]> = {
+export type WikidataType = 'movie' | 'series' | 'game' | 'album' | 'podcast';
+const KINDS: Record<WikidataType, string[]> = {
   movie: ['Q11424', 'Q506240', 'Q24869', 'Q202866', 'Q93204'], // film, TV film, feature film, animated film, documentary film
   series: ['Q5398426', 'Q1259759', 'Q63952888', 'Q581714'], // TV series, miniseries, anime TV series, animated series
+  game: ['Q7889', 'Q4393107', 'Q865493'], // video game, video game remake, video game expansion
+  album: ['Q482994', 'Q208569', 'Q169930', 'Q209939', 'Q222910'], // album, studio album, EP, live album, compilation album
+  podcast: ['Q24634210', 'Q61855877'], // podcast, podcast series
+};
+export const WIKIDATA_TYPES = Object.keys(KINDS) as WikidataType[];
+/** Who made it: director, creator, developer, performer, host. */
+const CREATOR_PROPS: Record<WikidataType, string[]> = {
+  movie: ['P57'],
+  series: ['P170'],
+  game: ['P178', 'P123'],
+  album: ['P175'],
+  podcast: ['P371', 'P170', 'P50'],
+};
+const typeOf = (claims: Claims): WikidataType | undefined => {
+  const kinds = claimIds(claims, 'P31');
+  return WIKIDATA_TYPES.find((t) => kinds.some((k) => KINDS[t].includes(k)));
 };
 
 type Claims = Record<string, unknown>;
@@ -126,6 +143,7 @@ const claimYear = (claims: Claims, prop: string) => {
 
 export interface WikidataEntity {
   id: string;
+  type: WikidataType;
   label: string;
   directorIds: string[];
   genreIds: string[];
@@ -156,8 +174,11 @@ const claimCount = (claims: Claims, prop: string) => {
   return undefined;
 };
 
-/** wbgetentities → films or series of the right kind, in the given order. */
-export function parseWikidataEntities(data: unknown, type: 'movie' | 'series', order: string[]): WikidataEntity[] {
+/**
+ * wbgetentities → films, series, games, albums or podcasts, in the given order.
+ * With a type, only that kind is kept; without, each entity keeps its own kind.
+ */
+export function parseWikidataEntities(data: unknown, type: WikidataType | undefined, order: string[]): WikidataEntity[] {
   if (typeof data !== 'object' || data === null) return [];
   const entities = (data as { entities?: unknown }).entities;
   if (typeof entities !== 'object' || entities === null) return [];
@@ -169,13 +190,14 @@ export function parseWikidataEntities(data: unknown, type: 'movie' | 'series', o
     const ent = e as { labels?: { en?: { value?: unknown } }; claims?: unknown };
     const label = text(ent.labels?.en?.value);
     const claims = (typeof ent.claims === 'object' && ent.claims !== null ? ent.claims : {}) as Claims;
-    if (!label || !claimIds(claims, 'P31').some((k) => KINDS[type].includes(k))) continue;
-    const y = type === 'movie' ? claimYear(claims, 'P577') : claimYear(claims, 'P580') ?? claimYear(claims, 'P577');
-    const directors = type === 'movie' ? claimIds(claims, 'P57') : claimIds(claims, 'P170');
-    const minutes = claimMinutes(claims, 'P2047');
-    const episodes = type === 'series' ? claimCount(claims, 'P1113') : undefined;
+    const kind = type && claimIds(claims, 'P31').some((k) => KINDS[type].includes(k)) ? type : type ? undefined : typeOf(claims);
+    if (!label || !kind) continue;
+    const y = kind === 'series' || kind === 'podcast' ? claimYear(claims, 'P580') ?? claimYear(claims, 'P577') : claimYear(claims, 'P577');
+    const directors = [...new Set(CREATOR_PROPS[kind].flatMap((prop) => claimIds(claims, prop)))];
+    const minutes = kind === 'movie' || kind === 'series' ? claimMinutes(claims, 'P2047') : undefined;
+    const episodes = kind === 'series' || kind === 'podcast' ? claimCount(claims, 'P1113') : undefined;
     out.push({
-      id, label, directorIds: directors.slice(0, 2), genreIds: claimIds(claims, 'P136').slice(0, 3),
+      id, type: kind, label, directorIds: directors.slice(0, 2), genreIds: claimIds(claims, 'P136').slice(0, 3),
       ...(y ? { year: y } : {}), ...(minutes ? { minutes } : {}), ...(episodes ? { episodes } : {}),
     });
   }
@@ -189,7 +211,7 @@ export function parseWikidataSearch(data: unknown): string[] {
   return list
     .map((s) => (typeof s === 'object' && s !== null ? (s as { id?: unknown }).id : undefined))
     .filter((id): id is string => typeof id === 'string' && QID.test(id))
-    .slice(0, 10);
+    .slice(0, 20);
 }
 
 /** wbgetentities (labels only) → id → name. */
@@ -252,16 +274,24 @@ export async function lookup(type: ItemType, title: string, f: Fetch = fetch): P
     })}`;
     return parseOpenLibrary(await getJSON(url, f));
   }
-  if (type !== 'movie' && type !== 'series') return [];
+  if (!(WIKIDATA_TYPES as string[]).includes(type)) return [];
+  return (await lookupWikidata(q, f, type as WikidataType)).map(({ type: _t, ...r }) => r);
+}
 
+/**
+ * One Wikidata search for films, series, games, albums and podcasts at once:
+ * each hit is sorted into its own type. Sends only the title.
+ */
+export async function lookupWikidata(title: string, f: Fetch = fetch, only?: WikidataType): Promise<(LookupResult & { type: WikidataType })[]> {
+  const q = guard(title);
   const api = 'https://www.wikidata.org/w/api.php?';
   const ids = parseWikidataSearch(await getJSON(api + new URLSearchParams({
-    action: 'wbsearchentities', search: q, language: 'en', type: 'item', limit: '10', format: 'json', origin: '*',
+    action: 'wbsearchentities', search: q, language: 'en', type: 'item', limit: '20', format: 'json', origin: '*',
   }), f));
   if (ids.length === 0) return [];
   const entities = parseWikidataEntities(await getJSON(api + new URLSearchParams({
     action: 'wbgetentities', ids: ids.join('|'), props: 'labels|claims', languages: 'en', format: 'json', origin: '*',
-  }), f), type, ids).slice(0, 6);
+  }), f), only, ids).slice(0, 8);
   const people = [...new Set(entities.flatMap((e) => [...e.directorIds, ...e.genreIds]))].slice(0, 50);
   const names = people.length
     ? parseLabels(await getJSON(api + new URLSearchParams({
@@ -269,10 +299,10 @@ export async function lookup(type: ItemType, title: string, f: Fetch = fetch): P
       }), f))
     : new Map<string, string>();
   return entities.map((e) => {
-    const creator = e.directorIds.map((id) => names.get(id)).filter(Boolean).join(', ');
+    const creator = [...new Set(e.directorIds.map((id) => names.get(id)).filter(Boolean))].join(', ');
     const genre = guessGenre(e.genreIds.map((id) => names.get(id) ?? ''));
     return {
-      title: e.label, ...(creator ? { creator } : {}), ...(e.year ? { year: e.year } : {}),
+      type: e.type, title: e.label, ...(creator ? { creator } : {}), ...(e.year ? { year: e.year } : {}),
       ...(e.minutes ? { minutes: e.minutes } : {}), ...(e.episodes ? { episodes: e.episodes } : {}),
       ...(genre ? { genre } : {}),
     };

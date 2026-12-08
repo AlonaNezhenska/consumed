@@ -5,18 +5,32 @@
   import Book from './Book.svelte';
   import PageCanvas from './PageCanvas.svelte';
   import { loadCover } from './notebookColor';
+  import { spreadsOf, type Page } from './page';
 
   /** Every notebook page, book after book, newest first, to leaf through. */
   let { items }: { items: Item[] } = $props();
 
-  const entries = $derived(
-    items
+  type Entry = { item: Item; page: Page; n: number };
+  let twoUp = $state(true);
+  // Pages written one at a time are paired into two-page spreads to read.
+  // Each book starts on a left page, so an odd last page gets a blank partner.
+  const entries = $derived.by(() => {
+    const groups = items
       .filter((i) => i.notebook?.length)
       .sort((a, b) => b.dateFinished.localeCompare(a.dateFinished))
-      .flatMap((item) => item.notebook!.map((page, n) => ({ item, page, n }))),
-  );
+      .map((item) => item.notebook!.map((page, n): Entry => ({ item, page, n })));
+    return twoUp ? spreadsOf(groups).flat() : groups.flat();
+  });
   let index = $state(0);
   const color = loadCover();
+  const current = $derived(entries[index] ?? entries[index - 1] ?? null);
+
+  function setView(two: boolean) {
+    const at = entries[index] ?? entries[index - 1];
+    twoUp = two;
+    const i = at ? entries.indexOf(at) : 0;
+    index = Math.max(0, i);
+  }
 </script>
 
 {#if entries.length === 0}
@@ -25,16 +39,26 @@
     <p class="muted">Open any book, film or series and tap “Open notebook” to write, stick photos and draw.</p>
   </div>
 {:else}
-  <Book count={entries.length} bind:index {color} coverTitle="My notebook">
-    {#snippet page(i)}
-      {@const e = entries[i]!}
-      <div class="labelled">
-        <PageCanvas page={e.page} label={`${e.item.title}, page ${e.n + 1}`} />
-        <span class="tab">{TYPE_LABELS[e.item.type]} · {e.item.title}</span>
-      </div>
-    {/snippet}
-  </Book>
-  {@const e = entries[index]}
+  <div class="view" role="group" aria-label="View">
+    <button type="button" aria-pressed={twoUp} onclick={() => setView(true)}>Two pages</button>
+    <button type="button" aria-pressed={!twoUp} onclick={() => setView(false)}>One page</button>
+  </div>
+  {#key twoUp}
+    <Book count={entries.length} bind:index spread={twoUp ? 'two' : 'one'} {color} coverTitle="My notebook">
+      {#snippet page(i)}
+        {@const e = entries[i]}
+        {#if e}
+          <div class="labelled">
+            <PageCanvas page={e.page} label={`${e.item.title}, page ${e.n + 1}`} />
+            <span class="tab">{TYPE_LABELS[e.item.type]} · {e.item.title}</span>
+          </div>
+        {:else}
+          <div class="blank-page" aria-hidden="true"></div>
+        {/if}
+      {/snippet}
+    </Book>
+  {/key}
+  {@const e = current}
   {#if e}
     <p class="edit">
       <a href={routeHash.notebook(e.item.id, e.n)} onclick={(ev) => { ev.preventDefault(); navigate(routeHash.notebook(e.item.id, e.n)); }}>
@@ -72,6 +96,35 @@
     overflow: hidden;
     text-overflow: ellipsis;
     pointer-events: none;
+  }
+
+  .view {
+    display: flex;
+    justify-content: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+  }
+
+  .view button {
+    min-height: 2.5rem;
+    padding: 0 var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .view button[aria-pressed='true'] {
+    border-color: var(--accent);
+    box-shadow: inset 0 0 0 1px var(--accent);
+    background: var(--surface-2);
+  }
+
+  .blank-page {
+    aspect-ratio: 3 / 4;
+    background: var(--paper);
   }
 
   .edit {

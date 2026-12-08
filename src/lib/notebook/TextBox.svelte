@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { HIGHLIGHTS, HIGHLIGHT_LABELS, PAGE_LIMITS, isAllQuote, mark, plainText, type Highlight, type Run, type TextBlock } from './page';
+  import { HIGHLIGHTS, HIGHLIGHT_LABELS, PAGE_LIMITS, isAllQuote, isHex, mark, plainText, type Highlight, type Run, type TextBlock } from './page';
   import { getSelectionOffsets, readRuns, renderRuns, setSelectionOffsets } from './richtext';
 
   /** A text box on a page. Select text to highlight it or make it a quote. */
@@ -113,8 +113,12 @@
 
 <div
   bind:this={el}
-  class={`text font-${block.font} size-${block.size} pen-${block.pen}`}
+  class={`text font-${block.font} size-${block.size} ${isHex(block.pen) ? '' : `pen-${block.pen}`}`}
   class:editing
+  class:note={!!block.note}
+  style:--ink={isHex(block.pen) ? block.pen : undefined}
+  style:--note={block.note}
+  style:text-align={block.align}
   contenteditable={editing ? 'true' : 'false'}
   role="textbox"
   aria-multiline="true"
@@ -138,6 +142,16 @@
     line-height: 1.35;
     color: var(--ink);
     cursor: inherit;
+  }
+
+  /* Sticky note behind the words. */
+  .text.note {
+    padding: 0.5em 0.6em;
+    background: var(--note);
+    border-radius: 2px;
+    box-shadow: 0 3px 8px rgb(0 0 0 / 0.14);
+    /* Black ink stays dark on a note, even on dark paper. */
+    --pen-ink: #2b2620;
   }
 
   .text.editing {

@@ -12,11 +12,11 @@
       <span><strong>Look up covers and details</strong></span>
     </label>
     <div id="lookup-what" class="note">
-      <p>Off by default. When on, the add and edit forms show a “Look up” button for books, films and series. Only when you tap it:</p>
+      <p>Off by default. When on, the add and edit forms suggest matching books, films, series, games, albums and podcasts as you type a title:</p>
       <ul>
         <li><strong>What's sent:</strong> only the title you typed. No other fields, nothing from your library, no cookies.</li>
         <li><strong>Books:</strong> to Open Library (openlibrary.org), run by the non-profit Internet Archive. A cover you pick is downloaded from covers.openlibrary.org.</li>
-        <li><strong>Films and series:</strong> to Wikidata (wikidata.org), run by the Wikimedia Foundation.</li>
+        <li><strong>Films, series, games, albums and podcasts:</strong> to Wikidata (wikidata.org), run by the Wikimedia Foundation.</li>
         <li><strong>What's kept:</strong> only what you pick, saved on this device. You can edit or remove it.</li>
       </ul>
       <p>Those services can see your device's internet address, like any website you visit.</p>

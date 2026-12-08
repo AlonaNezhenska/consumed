@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { PAGE_H, PAGE_LIMITS, PAGE_W, type Block, type Page, type Pen, type Run } from './page';
+  import { PAGE_H, PAGE_LIMITS, PAGE_W, isDarkPaper, penColor, type Block, type Page, type Pen, type Run } from './page';
   import TextBox from './TextBox.svelte';
   import ImageView from './ImageView.svelte';
 
@@ -180,6 +180,8 @@
   bind:clientWidth={width}
   bind:clientHeight={height}
   class={`page paper-${page.paper}`}
+  class:dark-paper={isDarkPaper(page.bg)}
+  style:--paper={page.bg}
   class:editable
   class:drawing={editable && tool !== 'select'}
   role="group"
@@ -240,10 +242,10 @@
     onpointerdown={inkDown}
   >
     {#each page.strokes as s, i (i)}
-      <path d={path(s.p)} stroke={`var(--pen-${s.pen})`} stroke-width={s.size} />
+      <path d={path(s.p)} stroke={penColor(s.pen)} stroke-width={s.size} />
     {/each}
     {#if current && current.length >= 2}
-      <path d={path(current)} stroke={`var(--pen-${pen})`} stroke-width={penSize} />
+      <path d={path(current)} stroke={penColor(pen)} stroke-width={penSize} />
     {/if}
   </svg>
 </div>
@@ -257,6 +259,14 @@
     container-type: inline-size;
     background-color: var(--paper);
     touch-action: pan-y;
+  }
+
+  /* Dark paper: light ink and pale rules by default. */
+  .page.dark-paper {
+    --rule: rgb(255 255 255 / 0.14);
+    --ink: #f3ece0;
+    --ink-faint: rgb(243 236 224 / 0.55);
+    --pen-ink: #f3ece0;
   }
 
   .page.editable {

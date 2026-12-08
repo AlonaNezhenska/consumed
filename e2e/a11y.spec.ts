@@ -9,6 +9,8 @@ async function noViolations(page: Page, label: string) {
 
 for (const scheme of ['light', 'dark'] as const) {
   test(`no axe violations (${scheme})`, async ({ page }) => {
+    // Seven full-page scans: slow when the whole suite runs at once.
+    test.setTimeout(90_000);
     await page.emulateMedia({ colorScheme: scheme });
     await page.goto('/#/library');
     await expect(page.getByRole('heading', { name: 'Your shelf is empty' })).toBeVisible();

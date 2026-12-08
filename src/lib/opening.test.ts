@@ -6,7 +6,7 @@ describe('opening animation (M12)', () => {
     expect([...LETTER_DROP_ORDER]).toEqual(['D', 'M', 'S', 'N', 'C']);
   });
 
-  it('plays full sequence under 4s on first launch and short version afterwards', () => {
+  it('plays an unhurried full sequence on first launch and a shorter one afterwards', () => {
     expect(decideOpeningMode(false, false)).toBe('full');
     expect(decideOpeningMode(false, true)).toBe('short');
     expect(decideOpeningMode(true, false)).toBe('reduced');
@@ -16,10 +16,12 @@ describe('opening animation (M12)', () => {
     const short = getOpeningTimings('short');
     const reduced = getOpeningTimings('reduced');
 
-    expect(full.totalMs).toBeLessThan(4000);
-    expect(full.totalMs).toBeGreaterThan(2500);
-    expect(short.totalMs).toBeLessThan(1500);
-    expect(reduced.totalMs).toBeLessThan(500);
+    expect(full.totalMs).toBeLessThan(10_000);
+    expect(full.totalMs).toBeGreaterThan(6000);
+    expect(short.totalMs).toBeLessThan(full.totalMs);
+    expect(reduced.totalMs).toBeLessThan(2000);
+    // Letters arrive one at a time, never in a rush.
+    expect(full.letterStepMs).toBeGreaterThanOrEqual(300);
   });
 
   it('fills a phone screen with C N / S M / D and a wide screen with C N S / M D', () => {
@@ -33,6 +35,13 @@ describe('opening animation (M12)', () => {
     const top = desk.filter((l) => l.y < 100).map((l) => l.letter);
     expect(top).toEqual(['C', 'N', 'S']);
     for (const l of desk) expect(l.h).toBeGreaterThan(350);
+  });
+
+  it('lets the blocks pass through before the page turns pink', () => {
+    for (const t of [getOpeningTimings('full'), getOpeningTimings('short')]) {
+      const lastBlockEnds = (t.blocks - 1) * t.blockStepMs + t.blockMs;
+      expect(lastBlockEnds).toBeLessThanOrEqual(t.pinkAtMs + 250);
+    }
   });
 
   it('lands the last letter before the opening fades', () => {

@@ -85,9 +85,12 @@ describe('responses are untrusted', () => {
       },
     };
     expect(parseWikidataEntities(data, 'movie', ['Q1', 'Q2', 'Q3', '__proto__'])).toEqual([
-      { id: 'Q1', label: 'Arrival', directorIds: ['Q42'], genreIds: ['Q471839'], year: 2016, minutes: 116 },
-      { id: 'Q3', label: 'Bad director', directorIds: [], genreIds: [] },
+      { id: 'Q1', type: 'movie', label: 'Arrival', directorIds: ['Q42'], genreIds: ['Q471839'], year: 2016, minutes: 116 },
+      { id: 'Q3', type: 'movie', label: 'Bad director', directorIds: [], genreIds: [] },
     ]);
+    // Without a type, each hit is sorted into its own kind: the album is kept as an album.
+    const mixed = parseWikidataEntities(data, undefined, ['Q1', 'Q2']);
+    expect(mixed.map((e) => [e.label, e.type])).toEqual([['Arrival', 'movie'], ['Arrival (album)', 'album']]);
     expect(parseWikidataSearch({ search: [{ id: 'Q1' }, { id: 'nope' }, {}] })).toEqual(['Q1']);
   });
 

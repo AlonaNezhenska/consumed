@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
+  import { coverHex, type CoverColor } from './notebookColor';
 
   /**
    * A notebook you can open and leaf through. It shows one page, or two
@@ -9,18 +10,21 @@
   interface Props {
     count: number;
     index: number;
-    /** Two pages side by side on wide screens. */
-    spread?: boolean;
-    color?: string;
+    /**
+     * Two pages side by side: 'auto' when there's room, 'two' always (pages
+     * shrink to fit on a phone), 'one' never.
+     */
+    spread?: 'auto' | 'two' | 'one';
+    color?: CoverColor;
     coverTitle: string;
     /** Turning by swipe is off while editing, where dragging moves things. */
     swipe?: boolean;
     page: Snippet<[number]>;
   }
-  let { count, index = $bindable(), spread = true, color = 'red', coverTitle, swipe = true, page }: Props = $props();
+  let { count, index = $bindable(), spread = 'auto', color = 'red', coverTitle, swipe = true, page }: Props = $props();
 
   let width = $state(0);
-  const twoUp = $derived(spread && width >= 720);
+  const twoUp = $derived(spread === 'two' || (spread === 'auto' && width >= 560));
   const step = $derived(twoUp ? 2 : 1);
   // In a spread, the left page is always an even index.
   const base = $derived(twoUp ? index - (index % 2) : index);
@@ -76,8 +80,9 @@
 
 <div class="wrap" bind:clientWidth={width}>
   <div
-    class={`book nb cover-${color}`}
+    class="book nb"
     class:two={twoUp}
+    style:--leather={coverHex(color)}
     role="region"
     aria-roledescription="notebook"
     aria-label={coverTitle}
@@ -166,11 +171,6 @@
     padding: 2%;
   }
 
-  .cover-red { --leather: #7d1f24; }
-  .cover-green { --leather: #3f5a3a; }
-  .cover-navy { --leather: #2b3a5c; }
-  .cover-plum { --leather: #5b3352; }
-  .cover-tan { --leather: #8a6a46; }
 
   .pages {
     position: relative;

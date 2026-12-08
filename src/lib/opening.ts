@@ -1,9 +1,9 @@
 /**
  * M12: Opening animation timing & mode logic.
  *
- * - First launch: full sequence (< 4 seconds)
- * - Later launches: short version (~1.1 seconds)
- * - Reduced motion: simple fade (~0.35 seconds)
+ * - First launch: full sequence, slow and deliberate (~9 seconds, skippable)
+ * - Later launches: shorter version (~5 seconds, skippable)
+ * - Reduced motion: still letters and a gentle fade
  */
 
 const SEEN_KEY = 'consumed.opening.seen.v1';
@@ -15,6 +15,10 @@ export const LETTER_DROP_ORDER = ['D', 'M', 'S', 'N', 'C'] as const;
 
 export interface OpeningTimings {
   mode: OpeningMode;
+  /** How many cover blocks stream through the middle, and how long each takes. */
+  blocks: number;
+  blockMs: number;
+  blockStepMs: number;
   pinkAtMs: number;
   lettersStartMs: number;
   letterStepMs: number;
@@ -28,34 +32,46 @@ export function getOpeningTimings(mode: OpeningMode): OpeningTimings {
   if (mode === 'reduced') {
     return {
       mode,
+      blocks: 0,
+      blockMs: 0,
+      blockStepMs: 0,
       pinkAtMs: 0,
       lettersStartMs: 0,
       letterStepMs: 0,
       dropMs: 0,
-      fadeOutAtMs: 220,
-      totalMs: 380,
+      fadeOutAtMs: 900,
+      totalMs: 1500,
     };
   }
   if (mode === 'short') {
+    // Later launches: the same unhurried feel, fewer blocks and a quicker drop.
     return {
       mode,
-      pinkAtMs: 0,
-      lettersStartMs: 60,
-      letterStepMs: 90,
-      dropMs: 380,
-      fadeOutAtMs: 900,
-      totalMs: 1250,
+      blocks: 8,
+      blockMs: 1500,
+      blockStepMs: 150,
+      pinkAtMs: 2400,
+      lettersStartMs: 2700,
+      letterStepMs: 240,
+      dropMs: 760,
+      fadeOutAtMs: 4600,
+      totalMs: 5300,
     };
   }
-  // Full sequence: covers gather on white -> pink-white -> D, M, S, N, C drop -> hold -> open (< 4s)
+  // Full sequence, deliberately unhurried: cover blocks drift through the middle of a
+  // white page, like thoughts passing through your head (materials/16.56.01.mp4) ->
+  // the page warms to pink-white -> D, M, S, N, C settle in one by one -> a held breath -> open.
   return {
     mode,
-    pinkAtMs: 1300,
-    lettersStartMs: 1450,
-    letterStepMs: 210,
-    dropMs: 560,
-    fadeOutAtMs: 3250,
-    totalMs: 3620,
+    blocks: 14,
+    blockMs: 2400,
+    blockStepMs: 170,
+    pinkAtMs: 4400,
+    lettersStartMs: 4800,
+    letterStepMs: 420,
+    dropMs: 1000,
+    fadeOutAtMs: 8000,
+    totalMs: 8800,
   };
 }
 

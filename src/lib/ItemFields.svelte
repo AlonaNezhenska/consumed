@@ -11,7 +11,7 @@
     type FieldError,
   } from './model';
   import type { Draft } from './draft';
-  import { LOOKUP_TYPES, LookupError, fetchCover, lookup, lookupService, type LookupResult } from './lookup';
+  import { LOOKUP_TYPES, LookupError, fetchCover, lookup, lookupService, lookupWikidata, type LookupResult } from './lookup';
   import { lookupSetting, setLookup } from './lookupSetting.svelte';
   import Cover from './Cover.svelte';
   import { GENRES, genrePillsFor } from './genres';
@@ -51,10 +51,9 @@
   let pickedTitle = '';
   let searchToken = 0;
 
-  const SEARCH_TYPES = ['book', 'movie', 'series'] as const;
   const searchable = $derived(!form.type || (LOOKUP_TYPES as string[]).includes(form.type));
 
-  // Search a moment after typing stops: books, films and series at once.
+  // Search a moment after typing stops: every type at once.
   $effect(() => {
     const q = form.title.trim();
     const on = lookupSetting.on;
@@ -65,11 +64,16 @@
     const token = ++searchToken;
     const timer = setTimeout(async () => {
       busy = true;
-      const settled = await Promise.allSettled(
-        SEARCH_TYPES.map(async (t) =>
-          (await lookup(t, q)).slice(0, t === 'book' ? 4 : 3).map((r, i) => ({ ...r, type: t, key: `${t}-${i}` }) as Suggestion),
-        ),
-      );
+      // Books from Open Library; films, series, games, albums and podcasts from one Wikidata search.
+      const settled = await Promise.allSettled([
+        lookup('book', q).then((list) => list.slice(0, 4).map((r, i) => ({ ...r, type: 'book', key: `book-${i}` }) as Suggestion)),
+        lookupWikidata(q).then((list) => {
+          const per: Record<string, number> = {};
+          return list
+            .filter((r) => (per[r.type] = (per[r.type] ?? 0) + 1) <= 3)
+            .map((r, i) => ({ ...r, key: `${r.type}-${i}` }) as Suggestion);
+        }),
+      ]);
       if (token !== searchToken) return;
       busy = false;
       const list = settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
