@@ -2,8 +2,39 @@
 
 A calm, private place to log everything you read, watch and listen to, and to look back on it later.
 
-- **Local-first:** your data stays on your device. No account, no tracking.
-- **Fast:** logging something takes about 10 seconds.
-- **Made for looking back:** year view, monthly recaps, "on this day".
+## Purpose
 
-See [ROADMAP.md](ROADMAP.md) for the plan, and the GitHub milestones and issues for progress.
+Logging something takes about 10 seconds, and looking back on it feels good.
+
+## What it is not
+
+- **Not a social network.** No followers, likes or public profiles.
+- **Not a feed.** No recommendations, no "trending".
+- **No ads or tracking.** No analytics, no third-party scripts.
+- **No guilt.** No streaks to lose, no red badges.
+
+## How it should feel
+
+Calm and warm, like a personal bookshelf or a diary. Never like a productivity tool.
+
+## Privacy
+
+Everything you log stays on your device, in your browser's local storage (IndexedDB). There is no account and no server. Optional features that would send anything off the device (like cover lookup, M5) are off by default and say exactly what they send.
+
+## Run it
+
+Requires Node 20 or newer.
+
+```sh
+npm install
+npm run dev      # open the printed address; --host makes it reachable from your phone on the same Wi-Fi
+npm test         # unit tests
+npm run check    # type check
+npm run build    # production build in dist/ (adds a strict Content Security Policy)
+```
+
+## Docs
+
+- [ROADMAP.md](ROADMAP.md): the plan, milestone by milestone
+- [docs/DATA_MODEL.md](docs/DATA_MODEL.md): what an item looks like and how it's validated
+- [src/styles/tokens.css](src/styles/tokens.css): colors, type and spacing (light and dark)
