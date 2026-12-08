@@ -6,7 +6,7 @@ export async function addItem(page: Page, title: string, type = 'Book') {
   await sheet.getByLabel('Title').fill(title);
   // The radio itself is visually hidden behind its chip, so check it directly.
   await sheet.getByRole('radio', { name: type, exact: true }).check({ force: true });
-  await sheet.getByRole('button', { name: 'Save' }).click();
+  await sheet.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(sheet).toBeHidden();
   await expect(page.getByRole('link', { name: new RegExp(title) })).toBeVisible();
 }

@@ -120,7 +120,7 @@
     <header class="sheet-head">
       <button type="button" class="ghost" onclick={close}>Cancel</button>
       <h2 id="add-heading">Add</h2>
-      <button type="submit" class="primary" disabled={saving}>Save</button>
+      <button type="submit" class="primary" disabled={saving}>Add to shelf</button>
     </header>
 
     {#if restored}

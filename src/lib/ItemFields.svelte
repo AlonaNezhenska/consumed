@@ -12,7 +12,7 @@
   } from './model';
   import type { Draft } from './draft';
   import { LOOKUP_TYPES, LookupError, fetchCover, lookup, lookupService, type LookupResult } from './lookup';
-  import { lookupSetting } from './lookupSetting.svelte';
+  import { lookupSetting, setLookup } from './lookupSetting.svelte';
   import Cover from './Cover.svelte';
   import { GENRES } from './genres';
   import { LENGTH_FIELDS, WORDS_PER_PAGE, type ItemType } from './model';
@@ -39,35 +39,68 @@
     detailsOpen = $bindable(false), cover = $bindable(null),
   }: Props = $props();
 
-  // --- Optional lookup (off unless turned on in Settings) ---
-  let results = $state<LookupResult[] | null>(null);
+  // --- Suggestions while typing (optional: only the title is ever sent) ---
+  type Suggestion = LookupResult & { type: ItemType; key: string };
+  let results = $state<Suggestion[] | null>(null);
+  let thumbs = $state<Record<string, string>>({});
   let busy = $state(false);
   let lookupMessage = $state('');
-  let filled = $state<{ title: string; creator: string; cover: Blob | null; from: string } | null>(null);
-  const canLookUp = $derived(lookupSetting.on && (LOOKUP_TYPES as string[]).includes(form.type));
+  let filled = $state<{ title: string; creator: string; cover: Blob | null; type: string; from: string } | null>(null);
+  let titleFocused = $state(false);
+  /** The title the user last picked, so picking doesn't search again. */
+  let pickedTitle = '';
+  let searchToken = 0;
 
-  async function runLookup() {
-    if (busy || !form.title.trim()) {
-      lookupMessage = form.title.trim() ? '' : 'Type a title first.';
+  const SEARCH_TYPES = ['book', 'movie', 'series'] as const;
+  const searchable = $derived(!form.type || (LOOKUP_TYPES as string[]).includes(form.type));
+
+  // Search a moment after typing stops: books, films and series at once.
+  $effect(() => {
+    const q = form.title.trim();
+    const on = lookupSetting.on;
+    if (!on || q.length < 2 || q === pickedTitle || !searchable) {
+      results = null;
       return;
     }
-    busy = true;
-    lookupMessage = '';
-    results = null;
-    try {
-      results = await lookup(form.type as never, form.title);
-      if (results.length === 0) lookupMessage = 'Nothing found. You can fill it in yourself.';
-    } catch (e) {
-      lookupMessage = e instanceof LookupError ? e.message : "Lookup isn't available right now. You can still save.";
-    } finally {
+    const token = ++searchToken;
+    const timer = setTimeout(async () => {
+      busy = true;
+      const settled = await Promise.allSettled(
+        SEARCH_TYPES.map(async (t) =>
+          (await lookup(t, q)).slice(0, t === 'book' ? 4 : 3).map((r, i) => ({ ...r, type: t, key: `${t}-${i}` }) as Suggestion),
+        ),
+      );
+      if (token !== searchToken) return;
       busy = false;
+      const list = settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+      // The type you already chose comes first.
+      list.sort((x, y) => Number(y.type === form.type) - Number(x.type === form.type));
+      results = list;
+      lookupMessage = list.length === 0 && settled.some((r) => r.status === 'rejected') ? "Suggestions aren't available right now." : '';
+      loadThumbs(list, token);
+    }, 450);
+    return () => clearTimeout(timer);
+  });
+
+  async function loadThumbs(list: Suggestion[], token: number) {
+    for (const r of list) {
+      if (!r.coverUrl || thumbs[r.key + r.title]) continue;
+      try {
+        const blob = await fetchCover(r.coverUrl.replace('-M.jpg', '-S.jpg'));
+        if (token !== searchToken) return;
+        thumbs = { ...thumbs, [r.key + r.title]: URL.createObjectURL(blob) };
+      } catch {
+        /* no thumbnail; the type icon shows instead */
+      }
     }
   }
 
-  async function pick(r: LookupResult) {
-    const before = { title: form.title, creator: form.creator, cover, from: lookupService(form.type as never) };
+  async function pick(r: Suggestion) {
+    const before = { title: form.title, creator: form.creator, cover, type: form.type, from: lookupService(r.type) };
     results = null;
+    pickedTitle = r.title;
     form.title = r.title;
+    form.type = r.type;
     if (r.creator) form.creator = r.creator;
     // Only fill what's empty, so nothing the user typed is overwritten.
     if (r.pages && !form.pages) form.pages = String(r.pages);
@@ -75,8 +108,7 @@
     if (r.episodes && !form.episodes) form.episodes = String(r.episodes);
     if (r.genre && !form.genre) form.genre = r.genre;
     filled = before;
-    if (r.creator) detailsOpen = true;
-    if (r.coverUrl) {
+    if (r.coverUrl && !cover) {
       busy = true;
       try {
         cover = await fetchCover(r.coverUrl);
@@ -90,8 +122,10 @@
 
   function undoFill() {
     if (!filled) return;
+    pickedTitle = filled.title;
     form.title = filled.title;
     form.creator = filled.creator;
+    form.type = filled.type as never;
     cover = filled.cover;
     filled = null;
   }
@@ -121,6 +155,13 @@
       : '',
   );
 
+  /** A short set of common genres as pills; the one filled in (if any) always shows. */
+  const genrePills = $derived.by(() => {
+    const top = GENRES.slice(0, 8) as readonly string[];
+    const g = form.genre.trim();
+    return g && !top.some((t) => t.toLowerCase() === g.toLowerCase()) ? [g, ...top] : [...top];
+  });
+
   const id = (name: string) => `${idPrefix}-${name}`;
   const errorFor = (field: string) => errors.find((e) => e.field === field)?.message;
   const futureWarning = $derived(form.dateFinished > today() ? 'This date is in the future.' : '');
@@ -132,33 +173,6 @@
     <input id={id('creator')} data-field="creator" bind:value={form.creator} autocomplete="off" placeholder="Author, director, host" />
     {#if errorFor('creator')}<p class="error">{errorFor('creator')}</p>{/if}
   </div>
-
-  <div class="field">
-    <label for={id('status')}>Status</label>
-    <select id={id('status')} data-field="status" bind:value={form.status}>
-      {#each ITEM_STATUSES as s (s)}
-        <option value={s}>{STATUS_LABELS[s]}</option>
-      {/each}
-    </select>
-  </div>
-
-  <fieldset class="field" data-field="rating" tabindex="-1">
-    <legend>Rating</legend>
-    <div class="stars">
-      {#each [1, 2, 3, 4, 5] as n (n)}
-        <label class="star" class:on={form.rating !== null && n <= form.rating}>
-          <input type="radio" name={id('rating')} value={n} bind:group={form.rating} />
-          <span aria-hidden="true">★</span>
-          <span class="visually-hidden">{n} of 5</span>
-        </label>
-      {/each}
-      <!-- Text as well as color, so the choice is clear without seeing the stars' color. -->
-      <span class="rating-text" aria-hidden="true">{form.rating ? `${form.rating} of 5` : 'Not rated'}</span>
-      {#if form.rating !== null}
-        <button type="button" class="link" onclick={() => (form.rating = null)}>Clear<span class="visually-hidden"> rating</span></button>
-      {/if}
-    </div>
-  </fieldset>
 
   <div class="field">
     <label for={id('genre')}>Category</label>
@@ -220,60 +234,83 @@
   </div>
 {/snippet}
 
-<div class="field">
-  <label for={id('title')}>Title</label>
-  <input
-    id={id('title')}
-    class="title-input"
-    data-field="title"
-    bind:value={form.title}
-    maxlength={LIMITS.title + 50}
-    autocomplete="off"
-    enterkeyhint="done"
-    aria-invalid={errorFor('title') ? 'true' : undefined}
-    aria-describedby={errorFor('title') ? id('e-title') : undefined}
-    placeholder="What did you finish?"
-  />
-  {#if errorFor('title')}<p class="error" id={id('e-title')}>{errorFor('title')}</p>{/if}
-
-  {#if canLookUp}
-    <div class="lookup">
-      <button type="button" class="link" onclick={runLookup} disabled={busy} aria-describedby={id('lookup-what')}>
-        {busy ? 'Looking up…' : `Look up on ${lookupService(form.type as never)}`}
-      </button>
-      <span class="hint" id={id('lookup-what')}>Sends only the title.</span>
-    </div>
-  {/if}
-  <p class="hint" role="status">{lookupMessage}</p>
-  {#if results && results.length > 0}
-    <ul class="results" aria-label="Lookup results">
-      {#each results as r, i (i)}
-        <li>
-          <button type="button" onclick={() => pick(r)}>
-            <span class="r-title">{r.title}</span>
-            <span class="r-meta">{[r.creator, r.year].filter(Boolean).join(' · ')}{r.coverUrl ? ' · has cover' : ''}</span>
-          </button>
-        </li>
-      {/each}
-      <li><button type="button" class="link" onclick={() => (results = null)}>None of these</button></li>
-    </ul>
-  {/if}
-  {#if filled}
-    <p class="hint">Filled from {filled.from}. Everything stays editable. <button type="button" class="link" onclick={undoFill}>Undo</button></p>
-  {/if}
-</div>
-
-<div class="field cover-row">
-  {#if cover}
-    <span class="cover-box"><Cover {cover} type={form.type as never} alt="Cover" /></span>
-  {/if}
+<div class="hero">
   <input bind:this={fileInput} id={id('cover-file')} class="visually-hidden" type="file" accept="image/*" tabindex="-1" aria-label="Cover image" onchange={pickImage} />
-  <button type="button" class="link" onclick={() => fileInput?.click()}>{cover ? 'Change cover' : 'Add a cover image'}</button>
-  {#if cover}
-    <button type="button" class="link" onclick={() => { cover = null; coverMessage = 'Cover removed.'; }}>Remove cover</button>
-  {/if}
-  <span class="hint" role="status">{coverMessage}</span>
+  <button
+    type="button"
+    class="cover-tile"
+    class:has-cover={!!cover}
+    style:--chip={`var(--type-${form.type || 'other'})`}
+    onclick={() => fileInput?.click()}
+    aria-label={cover ? 'Change cover' : 'Add a cover image'}
+  >
+    {#if cover}
+      <Cover {cover} type={form.type as never} alt="" />
+    {:else}
+      <span class="tile-icon" aria-hidden="true">{TYPE_ICONS[(form.type || 'other') as ItemType]}</span>
+      <span class="tile-plus" aria-hidden="true">+</span>
+    {/if}
+  </button>
+
+  <div class="title-wrap">
+    <label for={id('title')}>Title</label>
+    <input
+      id={id('title')}
+      class="title-input"
+      data-field="title"
+      bind:value={form.title}
+      maxlength={LIMITS.title + 50}
+      autocomplete="off"
+      enterkeyhint="done"
+      role="combobox"
+      aria-expanded={!!results && results.length > 0 && titleFocused}
+      aria-controls={id('suggestions')}
+      aria-autocomplete="list"
+      aria-invalid={errorFor('title') ? 'true' : undefined}
+      aria-describedby={errorFor('title') ? id('e-title') : undefined}
+      placeholder="What did you finish?"
+      onfocus={() => (titleFocused = true)}
+      onblur={(e) => { const el = e.currentTarget; setTimeout(() => (titleFocused = document.activeElement === el), 150); }}
+    />
+    {#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
+    {#if cover}
+      <button type="button" class="tiny-link" onclick={() => { cover = null; coverMessage = 'Cover removed.'; }}>Remove cover</button>
+    {/if}
+  </div>
 </div>
+{#if errorFor('title')}<p class="error" id={id('e-title')}>{errorFor('title')}</p>{/if}
+
+{#if results && results.length > 0 && titleFocused}
+  <ul class="suggestions" id={id('suggestions')} role="listbox" aria-label="Suggestions">
+    {#each results as r (r.key + r.title)}
+      <li role="option" aria-selected="false">
+        <button type="button" onmousedown={(e) => e.preventDefault()} onclick={() => pick(r)}>
+          <span class="s-thumb" style:--chip={`var(--type-${r.type})`}>
+            {#if thumbs[r.key + r.title]}<img src={thumbs[r.key + r.title]} alt="" />{:else}<span aria-hidden="true">{TYPE_ICONS[r.type]}</span>{/if}
+          </span>
+          <span class="s-text">
+            <span class="s-title">{r.title}</span>
+            <span class="s-meta">{[TYPE_LABELS[r.type], r.creator, r.year].filter(Boolean).join(' · ')}</span>
+          </span>
+        </button>
+      </li>
+    {/each}
+    <li><button type="button" class="manual" onmousedown={(e) => e.preventDefault()} onclick={() => { pickedTitle = form.title.trim(); results = null; }}>Can't find it? Add it yourself</button></li>
+  </ul>
+{/if}
+
+{#if !lookupSetting.on && searchable && form.title.trim().length >= 2}
+  <div class="suggest-offer">
+    <span aria-hidden="true">✨</span>
+    <p>Fill in author, cover and details automatically? Only the title is sent to Open Library and Wikidata.</p>
+    <button type="button" class="soft-btn" onclick={() => { setLookup(true); document.getElementById(id('title'))?.focus(); }}>Turn on suggestions</button>
+  </div>
+{/if}
+
+<p class="hint" role="status">{lookupMessage}{coverMessage ? ` ${coverMessage}` : ''}</p>
+{#if filled}
+  <p class="filled">✓ Filled from {filled.from}. Everything stays editable. <button type="button" class="tiny-link" onclick={undoFill}>Undo</button></p>
+{/if}
 
 <fieldset class="field" data-field="type" tabindex="-1">
   <legend>Type</legend>
@@ -289,10 +326,53 @@
   {#if errorFor('type')}<p class="error">{errorFor('type')}</p>{/if}
 </fieldset>
 
+<fieldset class="field" data-field="status" tabindex="-1">
+  <legend>Status</legend>
+  <div class="when status">
+    {#each ['want', 'in_progress', 'finished', 'abandoned'] as const as st (st)}
+      <label class="seg" class:on={form.status === st}>
+        <input type="radio" name={id('status')} value={st} bind:group={form.status} />
+        {STATUS_LABELS[st]}
+      </label>
+    {/each}
+  </div>
+</fieldset>
+
+{#if form.status === 'finished'}
+  <fieldset class="field" data-field="rating" tabindex="-1">
+    <legend>Rating</legend>
+    <div class="stars">
+      {#each [1, 2, 3, 4, 5] as n (n)}
+        <label class="star" class:on={form.rating !== null && n <= form.rating}>
+          <input type="radio" name={id('rating')} value={n} bind:group={form.rating} />
+          <span aria-hidden="true">★</span>
+          <span class="visually-hidden">{n} of 5</span>
+        </label>
+      {/each}
+      <!-- Text as well as color, so the choice is clear without seeing the stars' color. -->
+      <span class="rating-text" aria-hidden="true">{form.rating ? `${form.rating} of 5` : 'Not rated'}</span>
+      {#if form.rating !== null}
+        <button type="button" class="link" onclick={() => (form.rating = null)}>Clear<span class="visually-hidden"> rating</span></button>
+      {/if}
+    </div>
+  </fieldset>
+{/if}
+
+<fieldset class="field">
+  <legend>Genre</legend>
+  <div class="pills">
+    {#each genrePills as g (g)}
+      <button type="button" class="pill" aria-pressed={form.genre.trim().toLowerCase() === g.toLowerCase()} onclick={() => (form.genre = form.genre.trim().toLowerCase() === g.toLowerCase() ? '' : g)}>{g}</button>
+    {/each}
+    <button type="button" class="pill more-pill" onclick={() => (detailsOpen = true)}>+ Other</button>
+  </div>
+</fieldset>
+
 {#if has('audiobook')}
   <div class="field">
     <label class="switch">
       <input type="checkbox" role="switch" data-field="audiobook" bind:checked={form.audiobook} />
+      <span class="track" aria-hidden="true"></span>
       <span>Audiobook <span class="hint">(listened, not read)</span></span>
     </label>
   </div>
@@ -301,11 +381,13 @@
 <fieldset class="field">
   <legend>When</legend>
   <div class="when">
-    <button type="button" class="chip-btn" aria-pressed={form.dateFinished === today()} onclick={() => (form.dateFinished = today())}>Today</button>
-    <button type="button" class="chip-btn" aria-pressed={form.dateFinished === yesterday()} onclick={() => (form.dateFinished = yesterday())}>Yesterday</button>
+    <button type="button" class="seg" aria-pressed={form.dateFinished === today()} onclick={() => (form.dateFinished = today())}>Today</button>
+    <button type="button" class="seg" aria-pressed={form.dateFinished === yesterday()} onclick={() => (form.dateFinished = yesterday())}>Yesterday</button>
     <label class="visually-hidden" for={id('date')}>Date</label>
     <input
       id={id('date')}
+      class="seg date"
+      class:on={form.dateFinished !== today() && form.dateFinished !== yesterday()}
       type="date"
       data-field="dateFinished"
       bind:value={form.dateFinished}
@@ -358,7 +440,6 @@
   }
 
   input:not([type='radio'], [type='checkbox'], [type='file']),
-  select,
   textarea {
     width: 100%;
     min-height: var(--target);
@@ -405,8 +486,7 @@
     gap: var(--space-2);
   }
 
-  .chip,
-  .chip-btn {
+  .chip {
     display: inline-flex;
     align-items: center;
     gap: var(--space-1);
@@ -441,16 +521,7 @@
     outline-offset: 2px;
   }
 
-  .chip-btn[aria-pressed='true'] {
-    border: 2px solid var(--accent);
-    background: var(--surface);
-    font-weight: 700;
-  }
 
-  .when input[type='date'] {
-    width: auto;
-    flex: 1 1 10rem;
-  }
 
   details {
     margin-bottom: var(--space-2);
@@ -484,51 +555,12 @@
     font-size: var(--text-sm);
   }
 
-  .lookup {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0 var(--space-2);
-    margin-top: var(--space-1);
-  }
 
-  .lookup .link {
-    padding-left: 0;
-  }
 
-  .results {
-    margin: var(--space-2) 0 0;
-    padding: var(--space-1);
-    list-style: none;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-  }
 
-  .results button:not(.link) {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    width: 100%;
-    padding: var(--space-2) var(--space-3);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    text-align: left;
-  }
 
-  .results button:not(.link):hover {
-    background: var(--surface-2);
-  }
 
-  .r-title {
-    font-weight: 600;
-  }
 
-  .r-meta {
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-  }
 
   .lengths {
     display: flex;
@@ -553,32 +585,410 @@
     font-weight: 600;
   }
 
-  .switch input {
-    width: 1.25rem;
-    height: 1.25rem;
-    margin: 0;
-    accent-color: var(--accent);
-  }
 
-  .cover-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
-  }
 
-  .cover-box {
-    display: grid;
-    place-items: center;
-    width: 4rem;
-    height: 5.5rem;
-    border-radius: var(--radius-sm);
-    background: var(--surface-2);
-    overflow: hidden;
-    font-size: 2rem;
-  }
 
   .star.on {
     color: var(--type-album);
+  }
+
+  /* ---------- Hero: cover tile + big title ---------- */
+  .hero {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--space-3);
+    margin-bottom: var(--space-2);
+  }
+
+  .cover-tile {
+    position: relative;
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 4.25rem;
+    height: 5.75rem;
+    padding: 0;
+    overflow: hidden;
+    border: 2px dashed color-mix(in srgb, var(--chip) 55%, var(--border));
+    border-radius: 0.9rem;
+    background: color-mix(in srgb, var(--chip) 14%, var(--surface));
+    font-size: 1.9rem;
+    transition: transform 160ms ease;
+  }
+
+  .cover-tile.has-cover {
+    border: 0;
+    box-shadow: 0 6px 16px rgb(0 0 0 / 0.18);
+  }
+
+  .cover-tile :global(img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .cover-tile:active {
+    transform: scale(0.96);
+  }
+
+  .tile-plus {
+    position: absolute;
+    right: 0.3rem;
+    bottom: 0.3rem;
+    display: grid;
+    place-items: center;
+    width: 1.3rem;
+    height: 1.3rem;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--accent-text);
+    font-size: 0.95rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .title-wrap {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .hero input.title-input {
+    min-height: 3.25rem;
+    padding: var(--space-2) 2.5rem var(--space-2) var(--space-3);
+    border: 0;
+    border-bottom: 2px solid var(--border);
+    border-radius: 0.9rem 0.9rem 0.35rem 0.35rem;
+    background: var(--surface-2);
+    font-size: var(--text-lg);
+    font-weight: 600;
+  }
+
+  .hero input.title-input:focus {
+    outline: none;
+    border-bottom-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+
+  .spinner {
+    position: absolute;
+    right: 0.85rem;
+    bottom: 1rem;
+    width: 1.1rem;
+    height: 1.1rem;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  .tiny-link {
+    min-height: 2rem;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  /* ---------- Suggestions ---------- */
+  .suggestions {
+    margin: 0 0 var(--space-3);
+    padding: var(--space-1);
+    list-style: none;
+    border-radius: 1rem;
+    background: var(--surface);
+    box-shadow: 0 12px 32px rgb(0 0 0 / 0.16);
+    border: 1px solid var(--border);
+    max-height: 19rem;
+    overflow-y: auto;
+  }
+
+  .suggestions button {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: 100%;
+    padding: var(--space-2);
+    border: 0;
+    border-radius: 0.75rem;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+  }
+
+  .suggestions button:hover,
+  .suggestions button:focus-visible {
+    background: var(--surface-2);
+  }
+
+  .s-thumb {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 2.4rem;
+    height: 3.3rem;
+    overflow: hidden;
+    border-radius: 0.4rem;
+    background: color-mix(in srgb, var(--chip) 20%, var(--surface-2));
+    font-size: 1.2rem;
+  }
+
+  .s-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .s-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .s-title {
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .s-meta {
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .suggest-offer {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--space-1) var(--space-2);
+    align-items: start;
+    margin: 0 0 var(--space-3);
+    padding: var(--space-3);
+    border-radius: 1rem;
+    background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  }
+
+  .suggest-offer p {
+    margin: 0;
+    font-size: var(--text-sm);
+  }
+
+  .soft-btn {
+    grid-column: 2;
+    justify-self: start;
+    padding: 0 var(--space-4);
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--accent);
+    color: var(--accent-text);
+    font-weight: 700;
+  }
+
+  .filled {
+    margin: 0 0 var(--space-3);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  /* ---------- Type: one scrolling row ---------- */
+  .chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin: 0 calc(-1 * var(--space-4));
+    padding: 0.2rem var(--space-4) 0.4rem;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+  }
+
+  .chips::-webkit-scrollbar {
+    display: none;
+  }
+
+  .chip {
+    position: relative;
+    flex: none;
+    scroll-snap-align: start;
+    border: 0;
+    background: var(--surface-2);
+    transition: background 150ms ease;
+  }
+
+  /* ---------- Audiobook toggle ---------- */
+  .switch {
+    position: relative;
+  }
+
+  .switch input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+  }
+
+  .track {
+    position: relative;
+    flex: none;
+    width: 2.75rem;
+    height: 1.6rem;
+    border-radius: 999px;
+    background: var(--border);
+    transition: background 160ms ease;
+  }
+
+  .track::after {
+    content: '';
+    position: absolute;
+    top: 0.2rem;
+    left: 0.2rem;
+    width: 1.2rem;
+    height: 1.2rem;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+    transition: transform 160ms ease;
+  }
+
+  .switch:has(input:checked) .track {
+    background: var(--accent);
+  }
+
+  .switch:has(input:checked) .track::after {
+    transform: translateX(1.15rem);
+  }
+
+  .switch:has(input:focus-visible) .track {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  /* ---------- When: one segmented control ---------- */
+  .when {
+    flex-wrap: nowrap;
+    gap: 0;
+    padding: 0.25rem;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+  }
+
+  .when .seg {
+    flex: 1;
+    min-height: 2.5rem;
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+
+  .when input.seg.date {
+    width: auto;
+    min-width: 0;
+    flex: 1.4;
+  }
+
+  .when .seg[aria-pressed='true'],
+  .when .seg.on {
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .spinner {
+      animation-duration: 2s;
+    }
+  }
+
+  /* Status as one segmented bar (radios) */
+  .status {
+    flex-wrap: wrap;
+  }
+
+  .status .seg {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .status .seg input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+  }
+
+  .status .seg:has(input:focus-visible) {
+    outline: 3px solid var(--focus);
+    outline-offset: 1px;
+  }
+
+  .star.on span[aria-hidden='true'] {
+    animation: pop 220ms ease-out;
+  }
+
+  @keyframes pop {
+    50% {
+      transform: scale(1.3);
+    }
+  }
+
+  /* Genre pills */
+  .pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .pill {
+    min-height: 2.5rem;
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    color: inherit;
+    font: inherit;
+    font-size: var(--text-sm);
+  }
+
+  .pill[aria-pressed='true'] {
+    background: var(--accent);
+    color: var(--accent-text);
+    font-weight: 700;
+  }
+
+  .more-pill {
+    background: transparent;
+    border: 1px dashed var(--border);
+  }
+
+  .manual {
+    justify-content: center;
+    color: var(--accent) !important;
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+
+  /* Once a cover is picked, show it big: it's the reward. */
+  .cover-tile.has-cover {
+    width: 6.5rem;
+    height: 9rem;
   }
 </style>

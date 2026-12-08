@@ -46,7 +46,19 @@
     return () => root.classList.remove('ball-open');
   });
 
-  const len = FILTER_BUBBLES.length;
+  /**
+   * Only the types you've actually logged get a face (plus "All content", and any
+   * type that's still selected), so the ring grows with your library.
+   */
+  const bubbles = $derived(
+    FILTER_BUBBLES.filter(
+      (b) =>
+        b.id === 'all' ||
+        selectedTypes.includes(b.id) ||
+        items.some((i) => i.deletedAt === undefined && i.type === b.id),
+    ),
+  );
+  const len = $derived(bubbles.length);
   /** Angle between neighbours on screen: five faces show at a time, the outer two at the sides. */
   const STEP = Math.PI / 4;
 
@@ -61,9 +73,9 @@
   /** The chosen face swells to fill the whole top of the ball, then settles back. */
   let bloom = $state<{ id: string; key: number } | null>(null);
 
-  const focused = $derived(FILTER_BUBBLES[focus]!);
-  const prev = $derived(FILTER_BUBBLES[(focus - 1 + len) % len]!);
-  const next = $derived(FILTER_BUBBLES[(focus + 1) % len]!);
+  const focused = $derived(bubbles[Math.min(focus, len - 1)]!);
+  const prev = $derived(bubbles[(focus - 1 + len) % len]!);
+  const next = $derived(bubbles[(focus + 1) % len]!);
   const availableGenres = $derived(genresForSelection(items, selectedTypes));
   const faceText = $derived(describeBallFace(selectedTypes, selectedGenre));
   const hasFilters = $derived(selectedTypes.length > 0 || selectedGenre !== null);
@@ -243,7 +255,7 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="stage" class:dragging onpointerdown={down} onclickcapture={clickCapture} onkeydown={key}>
     <div class="ring" role="group" aria-label="Content type bubbles">
-      {#each FILTER_BUBBLES as b, i (b.id)}
+      {#each bubbles as b, i (b.id)}
         {@const p = place(i)}
         {@const f = face(b.id)}
         {@const on = isSelected(b)}
@@ -360,7 +372,7 @@
             style:--ink={face(bloom.id).ink}
             style:--rim={face(bloom.id).rim}
           >
-            <span class="puffy">{countFor(FILTER_BUBBLES.find((b) => b.id === bloom?.id) ?? focused)}</span>
+            <span class="puffy">{countFor(bubbles.find((b) => b.id === bloom?.id) ?? focused)}</span>
           </div>
         {/key}
       {/if}

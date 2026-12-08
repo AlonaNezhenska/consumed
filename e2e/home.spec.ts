@@ -17,7 +17,7 @@ async function addWithGenre(page: Page, title: string, type: string, genre: stri
   await sheet.getByRole('radio', { name: type, exact: true }).check({ force: true });
   await sheet.getByText('More details').click();
   await sheet.getByLabel('Category').fill(genre);
-  await sheet.getByRole('button', { name: 'Save' }).click();
+  await sheet.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(sheet).toBeHidden();
 }
 
@@ -32,8 +32,8 @@ test('opening animation skips on tap, eclipse shows when empty, then energy & wa
 
   // Add first item and watch the eclipse become the living energy + wall.
   await page.getByRole('button', { name: 'Add your first item' }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Dune');
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('combobox', { name: 'Title' }).fill('Dune');
+  await page.getByRole('button', { name: 'Add to shelf' }).click();
 
   await expect(page.getByRole('button', { name: 'Add your first item' })).toBeHidden();
   await expect(page.getByRole('link', { name: /Dune/ })).toBeVisible();

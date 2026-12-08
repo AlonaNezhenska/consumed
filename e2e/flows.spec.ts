@@ -16,7 +16,7 @@ test('add, then undo', async ({ page }) => {
 
 test('a title is required', async ({ page }) => {
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(page.getByText('Add a title.')).toBeVisible();
   await expect(page.getByLabel('Title')).toBeFocused();
 });
@@ -25,7 +25,7 @@ test('edit an item', async ({ page }) => {
   await addItem(page, 'Dune');
   await page.getByRole('link', { name: /Dune/ }).click();
   await page.getByRole('button', { name: 'Edit' }).click();
-  await page.getByRole('textbox', { name: 'Title' }).fill('Dune Messiah');
+  await page.getByRole('combobox', { name: 'Title' }).fill('Dune Messiah');
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(toast(page)).toContainText('Saved');
   await expect(page.getByRole('heading', { name: 'Dune Messiah' })).toBeVisible();
