@@ -37,6 +37,15 @@
   };
   const face = (id: string) => FACES[id] ?? FACES.all!;
 
+  // While the ball is open, the page behind it (top panel and wall) is blurred.
+  // A plain filter on those parts is more reliable than a backdrop blur, which
+  // some browsers skip for content inside other layers.
+  $effect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('ball-open', open);
+    return () => root.classList.remove('ball-open');
+  });
+
   const len = FILTER_BUBBLES.length;
   /** Angle between neighbours on screen: five faces show at a time, the outer two at the sides. */
   const STEP = Math.PI / 4;
@@ -365,10 +374,14 @@
     position: fixed;
     inset: 0;
     z-index: 24;
-    background: color-mix(in srgb, var(--bg, #f6f1e9) 35%, transparent);
-    backdrop-filter: blur(14px) saturate(1.1);
-    -webkit-backdrop-filter: blur(14px) saturate(1.1);
+    background: color-mix(in srgb, var(--bg, #f6f1e9) 30%, transparent);
     animation: veil-in 260ms ease-out;
+  }
+
+  :global(html.ball-open .top),
+  :global(html.ball-open .home-shell) {
+    filter: blur(12px);
+    transition: filter 260ms ease-out;
   }
 
   @keyframes veil-in {

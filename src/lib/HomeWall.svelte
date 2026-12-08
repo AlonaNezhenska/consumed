@@ -325,12 +325,15 @@
     white-space: nowrap;
   }
 
+  /* Sits at the top of the wall, away from the filter ball, and under its blur. */
   .wall-empty {
     position: absolute;
     left: 50%;
-    bottom: 14rem;
+    top: var(--space-4);
     transform: translateX(-50%);
-    z-index: 6;
+    z-index: 1;
+    width: max-content;
+    max-width: calc(100% - 2 * var(--space-4));
     display: flex;
     flex-direction: column;
     align-items: center;
