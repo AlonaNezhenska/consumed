@@ -14,7 +14,10 @@ async function addWithGenre(page: Page, title: string, type: string, genre: stri
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Add' });
   await sheet.getByLabel('Title').fill(title);
-  await sheet.getByRole('radio', { name: type, exact: true }).check({ force: true });
+  // Tap the visible chip, as a person would (the radio itself is visually hidden).
+  const radio = sheet.getByRole('radio', { name: type, exact: true });
+  await sheet.locator('label').filter({ has: page.getByRole('radio', { name: type, exact: true }) }).click();
+  await expect(radio).toBeChecked();
   await sheet.getByText('More details').click();
   await sheet.getByLabel('Category').fill(genre);
   await sheet.getByRole('button', { name: 'Add to shelf' }).click();
