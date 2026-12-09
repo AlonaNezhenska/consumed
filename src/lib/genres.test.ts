@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { GENRES, genrePillsFor } from './genres';
 
 describe('genre pills follow the type', () => {
@@ -12,5 +12,29 @@ describe('genre pills follow the type', () => {
     expect(genrePillsFor('other')).toHaveLength(8);
     for (const t of ['book', 'fanfiction', 'movie', 'series', 'game', 'podcast', 'article', 'course', 'album', 'other'])
       for (const g of genrePillsFor(t)) expect(GENRES).toContain(g);
+  });
+});
+
+describe('romance genres and your own', () => {
+  it('offers Romantasy and Dark romance for books and recognises them', async () => {
+    const { genrePillsFor, guessGenre } = await import('./genres');
+    expect(genrePillsFor('book')).toContain('Romantasy');
+    expect(genrePillsFor('book')).toContain('Dark romance');
+    expect(guessGenre(['Romantasy'])).toBe('Romantasy');
+    expect(guessGenre(['Dark romance'])).toBe('Dark romance');
+  });
+
+  it('remembers a genre you add yourself, once', async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    });
+    const { addCustomGenre, loadCustomGenres } = await import('./genres');
+    addCustomGenre('Cozy mystery');
+    addCustomGenre('cozy mystery');
+    addCustomGenre('Fantasy');
+    expect(loadCustomGenres()).toEqual(['Cozy mystery']);
+    vi.unstubAllGlobals();
   });
 });

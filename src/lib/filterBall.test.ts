@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Item } from './model';
-import { describeBallFace, filterHomeItems, genresForSelection, toggleTypeFilter } from './filterBall';
+import { describeBallFace, filterHomeItems, genresForSelection, tagsForSelection, toggleTypeFilter } from './filterBall';
 
 function makeItem(overrides: Partial<Item> = {}): Item {
   return {
@@ -49,5 +49,18 @@ describe('filter ball logic (M14)', () => {
   it('lists unique sorted genres for the current type selection', () => {
     expect(genresForSelection(library, [])).toEqual(['Horror', 'Sci-Fi']);
     expect(genresForSelection(library, ['series'])).toEqual(['Horror']);
+  });
+
+  it('filters by one of your tags and lists tags most used first', () => {
+    const base = { status: 'finished' as const, dateFinished: '2026-12-01', createdAt: 1, updatedAt: 1 };
+    const lib = [
+      { ...base, id: 'a', type: 'book' as const, title: 'A', genre: 'Fantasy', tags: ['romantasy', 'acotar'] },
+      { ...base, id: 'b', type: 'book' as const, title: 'B', genre: 'Fantasy', tags: ['Romantasy'] },
+      { ...base, id: 'c', type: 'book' as const, title: 'C', genre: 'Classics', tags: ['russian classics'] },
+    ];
+    expect(tagsForSelection(lib, [])).toEqual(['romantasy', 'acotar', 'russian classics']);
+    expect(tagsForSelection(lib, [], 'Classics')).toEqual(['russian classics']);
+    expect(filterHomeItems(lib, [], null, 'ROMANTASY').map((i) => i.id)).toEqual(['a', 'b']);
+    expect(describeBallFace([], null, 'acotar')).toBe('#acotar');
   });
 });

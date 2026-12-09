@@ -14,7 +14,8 @@
   import { LOOKUP_TYPES, LookupError, fetchCover, lookup, lookupService, lookupWikidata, type LookupResult } from './lookup';
   import { lookupSetting, setLookup } from './lookupSetting.svelte';
   import Cover from './Cover.svelte';
-  import { GENRES, genrePillsFor } from './genres';
+  import { GENRES, addCustomGenre, genrePillsFor, loadCustomGenres } from './genres';
+  import { tick } from 'svelte';
   import { LENGTH_FIELDS, WORDS_PER_PAGE, type ItemType } from './model';
   import { ImageError, prepareCover } from './image';
 
@@ -159,11 +160,38 @@
       : '',
   );
 
-  /** Common genres for the chosen type as pills; the one filled in (if any) always shows. */
+  /** Your own genres, added with "+ Your own" (kept on this device). */
+  let customGenres = $state<string[]>(loadCustomGenres());
+  let addingGenre = $state(false);
+  let ownGenre = $state('');
+  let ownInput = $state<HTMLInputElement>();
+
+  async function startOwnGenre() {
+    addingGenre = true;
+    ownGenre = '';
+    await tick();
+    ownInput?.focus();
+  }
+
+  function saveOwnGenre() {
+    const g = ownGenre.trim().slice(0, 40);
+    if (g) {
+      form.genre = g;
+      customGenres = addCustomGenre(g);
+    }
+    addingGenre = false;
+  }
+
+  /** Common genres for the chosen type as pills, then your own; the one filled in (if any) always shows. */
   const genrePills = $derived.by(() => {
-    const top = genrePillsFor(form.type) as readonly string[];
-    const g = form.genre.trim();
-    return g && !top.some((t) => t.toLowerCase() === g.toLowerCase()) ? [g, ...top] : [...top];
+    const out: string[] = [];
+    const push = (g: string) => {
+      if (g && !out.some((t) => t.toLowerCase() === g.toLowerCase())) out.push(g);
+    };
+    push(form.genre.trim());
+    for (const g of genrePillsFor(form.type)) push(g);
+    for (const g of customGenres) push(g);
+    return out;
   });
 
   const id = (name: string) => `${idPrefix}-${name}`;
@@ -182,7 +210,7 @@
     <label for={id('genre')}>Category</label>
     <input id={id('genre')} data-field="genre" bind:value={form.genre} list={id('genres')} autocomplete="off" placeholder="Fantasy, Documentary…" aria-describedby={id('h-genre')} />
     <datalist id={id('genres')}>
-      {#each GENRES as g (g)}<option value={g}></option>{/each}
+      {#each [...GENRES, ...customGenres] as g (g)}<option value={g}></option>{/each}
     </datalist>
     <p class="hint" id={id('h-genre')}>Used to group your shelf. Pick one or type your own.</p>
     {#if errorFor('genre')}<p class="error">{errorFor('genre')}</p>{/if}
@@ -368,7 +396,24 @@
     {#each genrePills as g (g)}
       <button type="button" class="pill" aria-pressed={form.genre.trim().toLowerCase() === g.toLowerCase()} onclick={() => (form.genre = form.genre.trim().toLowerCase() === g.toLowerCase() ? '' : g)}>{g}</button>
     {/each}
-    <button type="button" class="pill more-pill" onclick={() => (detailsOpen = true)}>+ Other</button>
+    {#if addingGenre}
+      <span class="own-genre">
+        <input
+          bind:this={ownInput}
+          bind:value={ownGenre}
+          maxlength="40"
+          aria-label="Your own genre"
+          placeholder="Your genre"
+          onkeydown={(e) => {
+            if (e.key === 'Enter') { e.preventDefault(); saveOwnGenre(); }
+            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); addingGenre = false; }
+          }}
+        />
+        <button type="button" class="pill" onclick={saveOwnGenre}>Add</button>
+      </span>
+    {:else}
+      <button type="button" class="pill more-pill" onclick={startOwnGenre}>+ Your own</button>
+    {/if}
   </div>
 </fieldset>
 
@@ -976,6 +1021,23 @@
     background: var(--accent);
     color: var(--accent-text);
     font-weight: 700;
+  }
+
+  .own-genre {
+    display: inline-flex;
+    gap: 0.35rem;
+    align-items: center;
+  }
+
+  .own-genre input {
+    width: 9rem;
+    min-height: var(--target);
+    padding: 0 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
   }
 
   .more-pill {

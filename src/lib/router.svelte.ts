@@ -4,7 +4,7 @@
  * scroll position, so returning puts you where you were.
  *
  *   #/                 the new home screen (energy + wall + filter ball)
- *   #/?types=...&genre=...  home with filter ball state in the address
+ *   #/?types=...&genre=...&tag=...  home with filter ball state in the address
  *   #/library          the full searchable/editable library timeline
  *   #/item/<id>        one item
  *   #/item/<id>/edit   editing it
@@ -18,7 +18,7 @@
 import { ITEM_TYPES, type ItemType } from './model';
 
 export type Route =
-  | { name: 'home'; types: ItemType[]; genre: string | null }
+  | { name: 'home'; types: ItemType[]; genre: string | null; tag?: string }
   | { name: 'list' }
   | { name: 'item'; id: string; edit: boolean }
   | { name: 'notebook'; id: string; page: number }
@@ -33,7 +33,7 @@ const ITEM_RE = /^#\/item\/([0-9a-f-]{36})(\/edit)?$/i;
 
 const NOTEBOOK_RE = /^#\/item\/([0-9a-f-]{36})\/notebook(?:\/(\d{1,3}))?$/i;
 
-function parseHomeQuery(query: string): { types: ItemType[]; genre: string | null } {
+function parseHomeQuery(query: string): { types: ItemType[]; genre: string | null; tag?: string } {
   const params = new URLSearchParams(query);
   const rawTypes = params.get('types') ?? '';
   const types = rawTypes
@@ -43,7 +43,9 @@ function parseHomeQuery(query: string): { types: ItemType[]; genre: string | nul
   const uniqueTypes = [...new Set(types)];
   const rawGenre = params.get('genre')?.trim() ?? '';
   const genre = rawGenre.length > 0 && rawGenre.length <= 40 ? rawGenre : null;
-  return { types: uniqueTypes, genre };
+  const rawTag = params.get('tag')?.trim() ?? '';
+  const tag = rawTag.length > 0 && rawTag.length <= 40 ? rawTag : undefined;
+  return { types: uniqueTypes, genre, ...(tag ? { tag } : {}) };
 }
 
 export function parseHash(hash: string): Route {
@@ -59,15 +61,15 @@ export function parseHash(hash: string): Route {
   if (hash === '#/shelf') return { name: 'shelf' };
   const qIdx = hash.indexOf('?');
   const query = qIdx >= 0 ? hash.slice(qIdx + 1) : '';
-  const { types, genre } = parseHomeQuery(query);
-  return { name: 'home', types, genre };
+  return { name: 'home', ...parseHomeQuery(query) };
 }
 
 export const routeHash = {
-  home: (types: ItemType[] = [], genre: string | null = null) => {
+  home: (types: ItemType[] = [], genre: string | null = null, tag: string | null = null) => {
     const params = new URLSearchParams();
     if (types.length > 0) params.set('types', types.join(','));
     if (genre) params.set('genre', genre);
+    if (tag) params.set('tag', tag);
     const qs = params.toString();
     return qs ? `#/?${qs}` : '#/';
   },

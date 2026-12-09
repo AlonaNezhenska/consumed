@@ -4,6 +4,7 @@
     FILTER_BUBBLES,
     describeBallFace,
     genresForSelection,
+    tagsForSelection,
     toggleTypeFilter,
     type BubbleDef,
   } from './filterBall';
@@ -12,11 +13,13 @@
     items: Item[];
     selectedTypes: ItemType[];
     selectedGenre: string | null;
-    onchange: (types: ItemType[], genre: string | null) => void;
+    selectedTag?: string | null;
+    /** `tag` left out keeps the current tag. */
+    onchange: (types: ItemType[], genre: string | null, tag?: string | null) => void;
     /** Open shows the big ball and its ring; closed, only a small ball sits in the corner. */
     open?: boolean;
   }
-  let { items, selectedTypes, selectedGenre, onchange, open = $bindable(false) }: Props = $props();
+  let { items, selectedTypes, selectedGenre, selectedTag = null, onchange, open = $bindable(false) }: Props = $props();
 
   /**
    * Each bubble is a round "face", like a smart-clock theme: a rich background
@@ -77,8 +80,9 @@
   const prev = $derived(bubbles[(focus - 1 + len) % len]!);
   const next = $derived(bubbles[(focus + 1) % len]!);
   const availableGenres = $derived(genresForSelection(items, selectedTypes));
-  const faceText = $derived(describeBallFace(selectedTypes, selectedGenre));
-  const hasFilters = $derived(selectedTypes.length > 0 || selectedGenre !== null);
+  const availableTags = $derived(tagsForSelection(items, selectedTypes, selectedGenre));
+  const faceText = $derived(describeBallFace(selectedTypes, selectedGenre, selectedTag));
+  const hasFilters = $derived(selectedTypes.length > 0 || selectedGenre !== null || !!selectedTag);
 
   function countFor(b: BubbleDef): number {
     return items.filter((i) => i.deletedAt === undefined && (b.id === 'all' || i.type === b.id)).length;
@@ -162,6 +166,10 @@
     onchange(selectedTypes, selectedGenre?.toLowerCase() === g.toLowerCase() ? null : g);
   }
 
+  function pickTag(t: string) {
+    onchange(selectedTypes, selectedGenre, selectedTag?.toLowerCase() === t.toLowerCase() ? null : t);
+  }
+
   // Drag sideways anywhere on the ball or ring to turn the ring.
   let startX = 0;
   let startRot = 0;
@@ -236,18 +244,38 @@
 <div class="veil" aria-hidden="true" onclick={() => (open = false)}></div>
 
 <nav class="dock" aria-label="Filter home wall">
-  {#if (genreOpen || selectedGenre) && availableGenres.length > 0}
-    <div class="genres" role="group" aria-label="Filter by genre">
-      {#each availableGenres as g (g)}
-        <button
-          type="button"
-          class="genre"
-          aria-pressed={selectedGenre?.toLowerCase() === g.toLowerCase()}
-          onclick={() => pickGenre(g)}>{g}</button
-        >
-      {/each}
-      {#if selectedGenre}
-        <button type="button" class="genre clear" onclick={() => onchange(selectedTypes, null)}>All genres</button>
+  {#if (genreOpen || selectedGenre || selectedTag) && (availableGenres.length > 0 || availableTags.length > 0)}
+    <div class="tray">
+      {#if availableGenres.length > 0}
+        <div class="genres" role="group" aria-label="Filter by genre">
+          {#each availableGenres as g (g)}
+            <button
+              type="button"
+              class="genre"
+              aria-pressed={selectedGenre?.toLowerCase() === g.toLowerCase()}
+              onclick={() => pickGenre(g)}>{g}</button
+            >
+          {/each}
+          {#if selectedGenre}
+            <button type="button" class="genre clear" onclick={() => onchange(selectedTypes, null)}>All genres</button>
+          {/if}
+        </div>
+      {/if}
+      {#if availableTags.length > 0 || selectedTag}
+        <!-- Your own tags, in one row you can scroll sideways. -->
+        <div class="tags" role="group" aria-label="Filter by tag">
+          {#if selectedTag}
+            <button type="button" class="genre clear" onclick={() => onchange(selectedTypes, selectedGenre, null)}>All tags</button>
+          {/if}
+          {#each availableTags as t (t)}
+            <button
+              type="button"
+              class="genre tag"
+              aria-pressed={selectedTag?.toLowerCase() === t.toLowerCase()}
+              onclick={() => pickTag(t)}>#{t}</button
+            >
+          {/each}
+        </div>
       {/if}
     </div>
   {/if}
@@ -345,7 +373,7 @@
             aria-label="Clear filters"
             onclick={() => {
               genreOpen = false;
-              onchange([], null);
+              onchange([], null, null);
             }}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
@@ -356,7 +384,7 @@
             class="pill"
             aria-label="Filter by genre"
             aria-pressed={genreOpen}
-            disabled={availableGenres.length === 0}
+            disabled={availableGenres.length === 0 && availableTags.length === 0}
             onclick={() => (genreOpen = !genreOpen)}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" /></svg>
@@ -475,25 +503,57 @@
     pointer-events: none;
   }
 
-  .genres,
+  .tray,
   .disc,
   .bezel {
     pointer-events: auto;
   }
 
-  /* ---------- Genre tray ---------- */
-  .genres {
+  /* ---------- Genre and tag tray ---------- */
+  .tray {
     display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 0.35rem;
-    max-width: min(94vw, 30rem);
+    flex-direction: column;
+    gap: 0.4rem;
+    width: min(94vw, 30rem);
     margin-bottom: 0.4rem;
     padding: 0.4rem 0.5rem;
     border-radius: 1.4rem;
     background: rgb(20 20 24 / 0.88);
     backdrop-filter: blur(14px);
     box-shadow: 0 10px 28px rgb(0 0 0 / 0.25);
+  }
+
+  .genres {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.35rem;
+    max-height: 9.5rem;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .tags {
+    display: flex;
+    gap: 0.35rem;
+    overflow-x: auto;
+    overscroll-behavior: contain;
+    scroll-snap-type: x proximity;
+    padding-top: 0.4rem;
+    border-top: 1px solid rgb(255 255 255 / 0.12);
+    scrollbar-width: thin;
+    scrollbar-color: rgb(255 255 255 / 0.3) transparent;
+    mask-image: linear-gradient(90deg, #000 88%, transparent);
+  }
+
+  .tags .genre {
+    flex: none;
+    white-space: nowrap;
+    scroll-snap-align: start;
+  }
+
+  .genre.tag {
+    color: #e6d6ff;
   }
 
   .genre {

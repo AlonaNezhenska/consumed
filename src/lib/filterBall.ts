@@ -41,12 +41,15 @@ export function filterHomeItems(
   items: readonly Item[],
   types: readonly ItemType[],
   genre: string | null,
+  tag: string | null = null,
 ): Item[] {
   const active = items.filter((i) => i.deletedAt === undefined);
   const gLower = genre?.trim().toLowerCase() ?? null;
+  const tLower = tag?.trim().toLowerCase() ?? null;
   return active.filter((item) => {
     if (types.length > 0 && !types.includes(item.type)) return false;
     if (gLower && (item.genre?.trim().toLowerCase() ?? '') !== gLower) return false;
+    if (tLower && !item.tags.some((t) => t.trim().toLowerCase() === tLower)) return false;
     return true;
   });
 }
@@ -68,7 +71,38 @@ export function genresForSelection(items: readonly Item[], types: readonly ItemT
   return [...seen.values()].sort((a, b) => a.localeCompare(b));
 }
 
-export function describeBallFace(types: readonly ItemType[], genre: string | null): string {
+/**
+ * Your own tags within the current type and genre filter, most used first,
+ * so the tray can offer every tag in your library.
+ */
+export function tagsForSelection(
+  items: readonly Item[],
+  types: readonly ItemType[],
+  genre: string | null = null,
+): string[] {
+  const gLower = genre?.trim().toLowerCase() ?? null;
+  const counts = new Map<string, { label: string; n: number }>();
+  for (const item of items) {
+    if (item.deletedAt !== undefined) continue;
+    if (types.length > 0 && !types.includes(item.type)) continue;
+    if (gLower && (item.genre?.trim().toLowerCase() ?? '') !== gLower) continue;
+    for (const raw of item.tags) {
+      const t = raw.trim();
+      if (!t) continue;
+      const key = t.toLowerCase();
+      const hit = counts.get(key);
+      if (hit) hit.n++;
+      else counts.set(key, { label: t, n: 1 });
+    }
+  }
+  return [...counts.values()].sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)).map((c) => c.label);
+}
+
+export function describeBallFace(types: readonly ItemType[], genre: string | null, tag: string | null = null): string {
+  if (tag) {
+    const base = describeBallFace(types, genre);
+    return base === 'All' ? `#${tag}` : `${base} · #${tag}`;
+  }
   const labels = types.map((t) => FILTER_BUBBLES.find((b) => b.id === t)?.label ?? t);
   if (labels.length === 0 && !genre) return 'All';
   if (labels.length === 0 && genre) return genre;

@@ -96,13 +96,28 @@
 
   async function testImport() {
     try {
-      const [{ previewImport }, { importItems, listItems }] = await Promise.all([import('./lib/portability'), import('./lib/db')]);
+      const [{ previewImport }, { importItems, listItems, setGenres }] = await Promise.all([import('./lib/portability'), import('./lib/db')]);
       const res = await fetch('/my-books.json', { cache: 'no-store' });
-      const preview = previewImport(await res.text(), await listItems());
+      const text = await res.text();
+      const existing = await listItems();
+      const preview = previewImport(text, existing);
       if (!preview.ok) return showToast(preview.message);
       const n = await importItems(preview.fresh);
+      // Books already here get the list's genre too (e.g. Romantasy, Dark romance).
+      const fileGenres = new Map<string, string>();
+      for (const it of (JSON.parse(text) as { items: { id: string; genre?: string }[] }).items) {
+        if (it.genre) fileGenres.set(it.id, it.genre);
+      }
+      const changed = new Map<string, string>();
+      for (const item of existing) {
+        const g = fileGenres.get(item.id);
+        if (g && item.genre !== g) changed.set(item.id, g);
+      }
+      if (changed.size) await setGenres(changed);
       await refresh();
-      showToast(n ? `Imported ${n} books.` : 'Your books are already here.');
+      showToast(
+        n ? `Imported ${n} books.` : changed.size ? `Updated the genre on ${changed.size} books.` : 'Your books are already here.',
+      );
     } catch {
       showToast("Couldn't load the test books.");
     }
@@ -302,11 +317,11 @@
     <p class="message" aria-live="polite">Opening your library…</p>
   {:else if router.route.name === 'home'}
     {@const homeRoute = router.route}
-    {@const homeFiltered = filterHomeItems(items, homeRoute.types, homeRoute.genre)}
+    {@const homeFiltered = filterHomeItems(items, homeRoute.types, homeRoute.genre, homeRoute.tag ?? null)}
     <HomeWall
       allItems={items}
       items={homeFiltered}
-      filtered={homeRoute.types.length > 0 || homeRoute.genre !== null}
+      filtered={homeRoute.types.length > 0 || homeRoute.genre !== null || !!homeRoute.tag}
       onopen={open}
       onadd={() => sheet.open()}
       ontestbooks={import.meta.env.DEV ? testImport : undefined}
@@ -319,7 +334,8 @@
         {items}
         selectedTypes={homeRoute.types}
         selectedGenre={homeRoute.genre}
-        onchange={(types, genre) => navigate(routeHash.home(types, genre))}
+        selectedTag={homeRoute.tag ?? null}
+        onchange={(types, genre, tag) => navigate(routeHash.home(types, genre, tag === undefined ? (homeRoute.tag ?? null) : tag))}
       />
     {/if}
   {:else if router.route.name === 'list'}
