@@ -17,6 +17,7 @@
   import YearView from './lib/YearView.svelte';
   import Shelf from './lib/Shelf.svelte';
   import Collections from './lib/Collections.svelte';
+  import Pile from './lib/Pile.svelte';
   import Universes from './lib/Universes.svelte';
   import BookNotebook from './lib/notebook/BookNotebook.svelte';
   import AllNotebook from './lib/notebook/AllNotebook.svelte';
@@ -182,7 +183,7 @@
   });
 
   const title = $derived(
-    router.route.name === 'list' ? 'Library' : router.route.name === 'deleted' ? 'Recently deleted' : router.route.name === 'settings' ? 'Settings' : router.route.name === 'year' ? 'Your year' : router.route.name === 'shelf' ? 'Your shelf' : router.route.name === 'collections' ? 'Collections' : router.route.name === 'universes' ? 'Universes' : router.route.name === 'notebook' || router.route.name === 'notebooks' ? 'Notebook' : router.route.name === 'item' ? (router.route.edit ? 'Edit' : 'Details') : 'consumed',
+    router.route.name === 'list' ? 'Library' : router.route.name === 'deleted' ? 'Recently deleted' : router.route.name === 'settings' ? 'Settings' : router.route.name === 'year' ? 'Your year' : router.route.name === 'shelf' ? 'Your shelf' : router.route.name === 'pile' ? 'Your pile' : router.route.name === 'collections' ? 'Collections' : router.route.name === 'universes' ? 'Universes' : router.route.name === 'notebook' || router.route.name === 'notebooks' ? 'Notebook' : router.route.name === 'item' ? (router.route.edit ? 'Edit' : 'Details') : 'consumed',
   );
 
   function open(item: Item) {
@@ -321,9 +322,11 @@
     <p class="message" aria-live="polite">Opening your library…</p>
   {:else if router.route.name === 'home'}
     {@const homeRoute = router.route}
-    {@const homeFiltered = filterHomeItems(items, homeRoute.types, homeRoute.genre, homeRoute.tag ?? null)}
+    <!-- Things you only want to try live in the Pile, not here. -->
+    {@const consumed = items.filter((i) => i.status !== 'want')}
+    {@const homeFiltered = filterHomeItems(consumed, homeRoute.types, homeRoute.genre, homeRoute.tag ?? null)}
     <HomeWall
-      allItems={items}
+      allItems={consumed}
       items={homeFiltered}
       filtered={homeRoute.types.length > 0 || homeRoute.genre !== null || !!homeRoute.tag}
       onopen={open}
@@ -332,10 +335,10 @@
       bind:listMode={homeListMode}
       onclearfilters={() => navigate(routeHash.home())}
     />
-    {#if items.length > 0}
+    {#if consumed.length > 0}
       <FilterBall
         bind:open={filterOpen}
-        {items}
+        items={consumed}
         selectedTypes={homeRoute.types}
         selectedGenre={homeRoute.genre}
         selectedTag={homeRoute.tag ?? null}
@@ -406,6 +409,8 @@
     <YearView {items} onopen={open} />
   {:else if router.route.name === 'shelf'}
     <Shelf {items} {stacks} onopen={open} onchanged={() => refresh(true)} />
+  {:else if router.route.name === 'pile'}
+    <Pile {items} onopen={open} onchanged={() => refresh(true)} />
   {:else if router.route.name === 'collections'}
     <Collections {items} groups={stacks} onopen={open} onchanged={() => refresh(true)} />
   {:else if router.route.name === 'universes'}

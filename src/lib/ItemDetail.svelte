@@ -12,6 +12,7 @@
   import { hoursText } from './insights';
   import Connections from './Connections.svelte';
   import Episodes from './Episodes.svelte';
+  import QuickStatus from './QuickStatus.svelte';
   import { MOOD_ICONS, EPISODIC } from './model';
 
   interface Props {
@@ -147,6 +148,8 @@
         {#if item.creator}<p class="creator">{item.creator}</p>{/if}
       </div>
     </div>
+
+    <QuickStatus {item} onchanged={(saved) => onepisodes(saved)} />
 
     <dl class="facts">
       <div>

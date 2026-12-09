@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ViewTabs from './ViewTabs.svelte';
   import { createGroup } from './db';
   import type { Group } from './groups';
   import MediaObject from './MediaObject.svelte';
@@ -36,11 +37,7 @@
 </script>
 
 <div class="page">
-  <nav class="tabs" aria-label="Ways to see your things">
-    <a href={routeHash.shelf} onclick={(e) => { e.preventDefault(); navigate(routeHash.shelf); }}>Shelf</a>
-    <a href={routeHash.collections} onclick={(e) => { e.preventDefault(); navigate(routeHash.collections); }}>Collections</a>
-    <a href={routeHash.universes} aria-current="page">Universes</a>
-  </nav>
+<ViewTabs current="universes" pile={items.filter((i) => i.status === 'want' && !i.deletedAt).length} />
 
   <p class="intro">A universe is everything joined up through links: sequels, seasons, spin-offs, adaptations. Link things on their pages, or when you add them from search, and they gather here by themselves.</p>
   <p class="status" role="status">{message}</p>
@@ -109,30 +106,6 @@
     gap: var(--space-3);
   }
 
-  .tabs {
-    display: flex;
-    gap: var(--space-1);
-    padding: 0.25rem;
-    border-radius: var(--radius-pill);
-    background: var(--surface-2);
-    align-self: flex-start;
-  }
-
-  .tabs a {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--target);
-    padding: 0 var(--space-4);
-    border-radius: var(--radius-pill);
-    color: var(--text);
-    font-weight: 600;
-    text-decoration: none;
-  }
-
-  .tabs a[aria-current='page'] {
-    background: var(--surface);
-    box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
-  }
 
   .intro,
   .empty,

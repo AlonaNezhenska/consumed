@@ -12,6 +12,7 @@
  *   #/settings         Settings
  *   #/year             Your year
  *   #/shelf            Everything finished, as covers
+ *   #/pile             Everything you want to try
  *   #/collections      Your collections (groups)
  *   #/universes        Everything joined up through links
  *   #/notebook         Every notebook page, to leaf through
@@ -29,6 +30,7 @@ export type Route =
   | { name: 'settings' }
   | { name: 'year' }
   | { name: 'shelf' }
+  | { name: 'pile' }
   | { name: 'collections' }
   | { name: 'universes' };
 
@@ -63,6 +65,7 @@ export function parseHash(hash: string): Route {
   if (hash === '#/settings') return { name: 'settings' };
   if (hash === '#/year') return { name: 'year' };
   if (hash === '#/shelf') return { name: 'shelf' };
+  if (hash === '#/pile') return { name: 'pile' };
   if (hash === '#/collections') return { name: 'collections' };
   if (hash === '#/universes') return { name: 'universes' };
   const qIdx = hash.indexOf('?');
@@ -86,6 +89,7 @@ export const routeHash = {
   settings: '#/settings',
   year: '#/year',
   shelf: '#/shelf',
+  pile: '#/pile',
   collections: '#/collections',
   universes: '#/universes',
   notebooks: '#/notebook',

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ViewTabs from './ViewTabs.svelte';
   import { ITEM_TYPES, MOODS, MOOD_ICONS, TYPE_ICONS, TYPE_LABELS, minutesWatched, wordsOf, type Item, type ItemType, type Mood } from './model';
   import { bigNumber, finished, hoursText, totals } from './insights';
   import { GENRES } from './genres';
@@ -486,11 +487,7 @@
   }
 </script>
 
-<nav class="view-tabs" aria-label="Ways to see your things">
-  <a href={routeHash.shelf} aria-current="page">Shelf</a>
-  <a href={routeHash.collections} onclick={(e) => { e.preventDefault(); navigate(routeHash.collections); }}>Collections</a>
-  <a href={routeHash.universes} onclick={(e) => { e.preventDefault(); navigate(routeHash.universes); }}>Universes</a>
-</nav>
+<ViewTabs current="shelf" pile={items.filter((i) => i.status === 'want' && !i.deletedAt).length} />
 
 {#if done.length === 0}
   <p class="empty">Nothing finished yet. When you mark something finished, it goes on your shelf.</p>
@@ -1370,30 +1367,6 @@
     overflow: hidden;
   }
 
-  .view-tabs {
-    display: inline-flex;
-    gap: var(--space-1);
-    margin-bottom: var(--space-3);
-    padding: 0.25rem;
-    border-radius: var(--radius-pill);
-    background: var(--surface-2);
-  }
-
-  .view-tabs a {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--target);
-    padding: 0 var(--space-4);
-    border-radius: var(--radius-pill);
-    color: var(--text);
-    font-weight: 600;
-    text-decoration: none;
-  }
-
-  .view-tabs a[aria-current='page'] {
-    background: var(--surface);
-    box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
-  }
 
   .more-filters {
     display: flex;

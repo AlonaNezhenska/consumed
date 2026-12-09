@@ -105,3 +105,39 @@ test('settings show which sources wait for a key', async ({ page }) => {
   await expect(src).toContainText('Open Library');
   await expect(src).toContainText(/TMDB\s*Waiting for a key|TMDB On/);
 });
+
+test('want to try waits in the pile, off the shelf and home, and moves on in one tap', async ({ page }) => {
+  await page.goto('/#/library');
+  await addItem(page, 'Dune', 'Book');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add' });
+  await sheet.getByLabel('Title').fill('Piranesi');
+  await sheet.getByText('More details').click();
+  await sheet.getByRole('radio', { name: 'Want to try' }).check({ force: true });
+  await pickGenre(sheet);
+  await sheet.getByRole('button', { name: 'Add to shelf' }).click();
+  await expect(sheet).toBeHidden();
+
+  // Not on the home wall or the shelf…
+  await page.goto('/#/');
+  await expect(page.getByRole('link', { name: /Dune/ }).first()).toBeAttached();
+  await expect(page.getByRole('link', { name: /Piranesi/ })).toHaveCount(0);
+  await page.goto('/#/shelf');
+  await expect(page.getByRole('link', { name: /Piranesi/ })).toHaveCount(0);
+
+  // …but in the pile, where one tap starts it.
+  await page.getByRole('navigation', { name: 'Ways to see your things' }).getByRole('link', { name: /Pile/ }).click();
+  await expect(page.getByRole('heading', { name: /Book/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Start: Piranesi' }).click();
+  await expect(page.getByText('Your pile is empty')).toBeVisible();
+
+  // On its page, finishing and rating are one tap each.
+  await page.goto('/#/library');
+  await page.getByRole('link', { name: 'Piranesi', exact: true }).click();
+  const status = page.getByRole('radiogroup', { name: 'Status' });
+  await expect(status.getByRole('radio', { name: 'In progress' })).toHaveAttribute('aria-checked', 'true');
+  await status.getByRole('radio', { name: 'Finished' }).click();
+  await expect(status.getByRole('radio', { name: 'Finished' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('group', { name: 'Rate it' }).getByRole('button', { name: '4 of 5' }).click();
+  await expect(page.getByText('4 of 5 stars')).toBeAttached();
+});
