@@ -4,7 +4,7 @@
  * franchises. Used to suggest connections such as Adventure Time →
  * Adventure Time: Distant Lands.
  */
-import { guessGenre } from '../../genres';
+import { guessGenre, isAnimated } from '../../genres';
 import { CREATOR_PROPS, KINDS, type WikidataType } from '../../lookup';
 import type { ItemType } from '../../model';
 import { arr, count, date, getJSON, obj, result, text } from '../clean';
@@ -111,6 +111,7 @@ function toResult(e: Entity, category: ItemType, names: Map<string, Entity>): Me
     released: category === 'series' || category === 'podcast' ? firstDate(c, 'P580', 'P577') : firstDate(c, 'P577', 'P571'),
     genres: genreNames.slice(0, 5),
     genre: guessGenre(genreNames),
+    ...((category === 'movie' || category === 'series') && isAnimated(genreNames) ? { animated: true } : {}),
     minutes: category === 'movie' || category === 'series' ? quantity(c, 'P2047', true) : undefined,
     episodes: category === 'series' || category === 'podcast' ? quantity(c, 'P1113') : undefined,
     url: `https://www.wikidata.org/wiki/${e.id}`,

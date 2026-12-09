@@ -9,6 +9,7 @@
     today,
     yesterday,
     MOODS,
+    ANIMATED_TYPES,
     MOOD_ICONS,
     MAX_MOODS,
     type FieldError,
@@ -460,6 +461,16 @@
   </div>
   {#if errorFor('genre')}<p class="error" id={id('e-genre')}>{errorFor('genre')}</p>{/if}
 </fieldset>
+
+{#if ANIMATED_TYPES.includes(form.type as ItemType)}
+  <div class="field">
+    <label class="switch">
+      <input type="checkbox" role="switch" data-field="animated" bind:checked={form.animated} />
+      <span class="track" aria-hidden="true"></span>
+      <span>Animated <span class="hint">(cartoon, anime, stop-motion)</span></span>
+    </label>
+  </div>
+{/if}
 
 {#if has('audiobook')}
   <div class="field">

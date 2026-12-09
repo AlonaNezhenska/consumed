@@ -123,17 +123,19 @@
   let minRating = $state(0);
   let statusOnly = $state<'' | 'finished' | 'revisiting'>('');
   let audio = $state<'' | 'only' | 'none'>('');
+  let anim = $state<'' | 'only' | 'none'>('');
   let tag = $state('');
   let year = $state('');
   const presentMoods = $derived(MOODS.filter((m) => done.some((i) => i.moods?.includes(m))));
   const presentTags = $derived([...new Set(done.flatMap((i) => i.tags))].sort((a, b) => collator.compare(a, b)));
   const presentYears = $derived([...new Set(done.map((i) => i.dateFinished.slice(0, 4)))].sort().reverse());
-  const filterCount = $derived(moods.length + (minRating ? 1 : 0) + (statusOnly ? 1 : 0) + (audio ? 1 : 0) + (tag ? 1 : 0) + (year ? 1 : 0));
+  const filterCount = $derived(moods.length + (minRating ? 1 : 0) + (statusOnly ? 1 : 0) + (audio ? 1 : 0) + (anim ? 1 : 0) + (tag ? 1 : 0) + (year ? 1 : 0));
   function clearFilters() {
     moods = [];
     minRating = 0;
     statusOnly = '';
     audio = '';
+    anim = '';
     tag = '';
     year = '';
   }
@@ -145,6 +147,7 @@
         (!minRating || (i.rating ?? 0) >= minRating) &&
         (!statusOnly || i.status === statusOnly) &&
         (!audio || (audio === 'only' ? i.audiobook === true : i.audiobook !== true)) &&
+        (!anim || (anim === 'only' ? i.animated === true : i.animated !== true)) &&
         (!tag || i.tags.includes(tag)) &&
         (!year || i.dateFinished.startsWith(year)),
     ),
@@ -592,6 +595,16 @@
             <select bind:value={audio}>
               <option value="">Included</option>
               <option value="only">Only audiobooks</option>
+              <option value="none">Leave out</option>
+            </select>
+          </label>
+        {/if}
+        {#if done.some((i) => i.animated)}
+          <label>
+            <span>Animated</span>
+            <select bind:value={anim}>
+              <option value="">Included</option>
+              <option value="only">Only animated</option>
               <option value="none">Leave out</option>
             </select>
           </label>

@@ -9,7 +9,7 @@ import type { Page } from './notebook/page';
 import { cleanLinks, cleanMeta, type ItemLink, type ItemMeta } from './meta';
 import { cleanSeasons, progressOf, type Season } from './episodes';
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const ITEM_TYPES = [
   'book',
@@ -73,6 +73,9 @@ export const MOOD_ICONS: Record<Mood, string> = {
 };
 export const MAX_MOODS = 5;
 
+/** Types that can be marked Animated. */
+export const ANIMATED_TYPES: readonly ItemType[] = ['movie', 'series'];
+
 /** Types that can be followed episode by episode. */
 export const EPISODIC: readonly ItemType[] = ['series', 'podcast'];
 
@@ -118,6 +121,8 @@ export interface Item {
   genre?: string;
   /** Books only: listened to rather than read. */
   audiobook?: boolean;
+  /** Films and series: animated (a format, not a genre). */
+  animated?: boolean;
   pages?: number;
   words?: number;
   /** Movies: running time. Series and podcasts: minutes per episode. */
@@ -154,6 +159,7 @@ export interface ItemInput {
   tags?: unknown;
   genre?: unknown;
   audiobook?: unknown;
+  animated?: unknown;
   pages?: unknown;
   words?: unknown;
   minutes?: unknown;
@@ -341,6 +347,19 @@ export function validateItem(input: ItemInput, now = new Date()): ValidationResu
     else audiobook = input.audiobook && allowed.includes('audiobook');
   }
 
+  const canAnimate = (ANIMATED_TYPES as readonly string[]).includes(type as string);
+  let animated = false;
+  if (input.animated !== undefined && input.animated !== null) {
+    if (typeof input.animated !== 'boolean') errors.push({ field: 'animated', message: 'Choose yes or no.' });
+    else animated = input.animated && canAnimate;
+  }
+  // "Animation" used to be a genre: from older backups and devices it becomes the mark.
+  let category = genre;
+  if (category?.toLowerCase() === 'animation') {
+    category = undefined;
+    if (canAnimate) animated = true;
+  }
+
   if (errors.length > 0) return { ok: false, errors };
 
   const value: ItemValue = {
@@ -353,8 +372,9 @@ export function validateItem(input: ItemInput, now = new Date()): ValidationResu
   if (creator !== undefined) value.creator = creator;
   if (note !== undefined) value.note = note;
   if (rating !== undefined) value.rating = rating;
-  if (genre !== undefined) value.genre = genre;
+  if (category !== undefined) value.genre = category;
   if (audiobook) value.audiobook = true;
+  if (animated) value.animated = true;
   Object.assign(value, numbers);
   // Search details and links are kept only in their checked form; anything odd is dropped.
   const meta = cleanMeta(input.meta);

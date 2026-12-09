@@ -168,10 +168,10 @@
           <dd>{item.genre}</dd>
         </div>
       {/if}
-      {#if item.audiobook}
+      {#if item.audiobook || item.animated}
         <div>
           <dt>Format</dt>
-          <dd>Audiobook</dd>
+          <dd>{item.audiobook ? 'Audiobook' : 'Animated'}</dd>
         </div>
       {/if}
       {#if length}

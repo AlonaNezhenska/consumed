@@ -94,6 +94,8 @@ export interface MediaResult {
   episodes?: number;
   words?: number;
   audiobook?: boolean;
+  /** Films and series: the source calls it animation. */
+  animated?: boolean;
   relations?: RelationHint[];
 }
 

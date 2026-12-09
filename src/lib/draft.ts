@@ -19,6 +19,7 @@ export interface Draft {
   tags: string;
   genre: string;
   audiobook: boolean;
+  animated: boolean;
   /** Number fields are kept as typed text until saved. */
   pages: string;
   words: string;
@@ -50,6 +51,7 @@ export function loadDraft(): Draft | null {
       tags: str(d.tags),
       genre: str(d.genre),
       audiobook: d.audiobook === true,
+      animated: d.animated === true,
       pages: str(d.pages),
       words: str(d.words),
       minutes: str(d.minutes),
@@ -95,6 +97,7 @@ export function draftToInput(d: Draft): ItemInput {
     tags: parseTags(d.tags),
     genre: d.genre,
     audiobook: d.audiobook,
+    animated: d.animated,
     moods: d.moods ?? [],
     ...Object.fromEntries(NUMBER_FIELDS.map((f) => [f, toNumber(d[f])])),
   };
@@ -120,6 +123,7 @@ export function draftFromItem(item: Item): Draft {
     tags: item.tags.join(', '),
     genre: item.genre ?? '',
     audiobook: item.audiobook === true,
+    animated: item.animated === true,
     pages: item.pages ? String(item.pages) : '',
     words: item.words ? String(item.words) : '',
     minutes: item.minutes ? String(item.minutes) : '',

@@ -5,6 +5,7 @@ import { INVERSE, cleanLinks, cleanMeta, type ItemLink } from './meta';
 import type { LinkKind } from './search/types';
 import { validatePages, type Page } from './notebook/page';
 import { cleanSeasons } from './episodes';
+import { guessGenre, isAnimated } from './genres';
 import { MAX_GROUPS, MAX_GROUP_ITEMS, cleanName, settle, type Group } from './groups';
 
 /**
@@ -34,6 +35,23 @@ export class ConsumedDB extends Dexie {
       items: 'id, type, status, dateFinished, updatedAt, deletedAt, *tags, genre',
       groups: 'id, updatedAt, deletedAt, *itemIds',
     });
+    // v4: Animation stops being a genre and becomes the Animated mark (films and series).
+    this.version(4)
+      .stores({
+        items: 'id, type, status, dateFinished, updatedAt, deletedAt, *tags, genre',
+        groups: 'id, updatedAt, deletedAt, *itemIds',
+      })
+      .upgrade((tx) =>
+        tx.table('items').toCollection().modify((item: Item) => {
+          if (item.genre?.toLowerCase() !== 'animation') return;
+          if (item.type === 'movie' || item.type === 'series') item.animated = true;
+          // The source's own genres often say what it really is.
+          const real = guessGenre((item.meta?.genres ?? []).filter((g) => !isAnimated([g])));
+          if (real) item.genre = real;
+          else delete item.genre;
+          item.updatedAt = Date.now();
+        }),
+      );
   }
 }
 
@@ -405,11 +423,15 @@ export async function saveNotebook(id: string, pages: Page[], database: Consumed
 
 /** Sets categories for many items at once (from AI or lookup suggestions). */
 /** Fills a category or creator only where it's empty; never overwrites what you typed. */
-export async function fillBlanks(id: string, v: { genre?: string; creator?: string }, replaceVagueGenre = false, database: ConsumedDB = db): Promise<void> {
+export async function fillBlanks(id: string, v: { genre?: string; creator?: string; animated?: boolean }, replaceVagueGenre = false, database: ConsumedDB = db): Promise<void> {
   await database.items.where('id').equals(id).modify((item) => {
     let changed = false;
     if (v.genre && (!item.genre || (replaceVagueGenre && item.genre === 'Literary fiction')) && v.genre.length <= LIMITS.genre) {
       item.genre = v.genre;
+      changed = true;
+    }
+    if (v.animated && !item.animated && (item.type === 'movie' || item.type === 'series')) {
+      item.animated = true;
       changed = true;
     }
     if (v.creator && !item.creator && v.creator.trim().length <= LIMITS.creator) {

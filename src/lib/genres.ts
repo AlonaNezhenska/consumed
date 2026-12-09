@@ -6,7 +6,7 @@ export const GENRES = [
   'Fantasy', 'Romantasy', 'Science fiction', 'Mystery', 'Thriller', 'Crime', 'Horror', 'Romance', 'Dark romance',
   'Historical fiction', 'Literary fiction', 'Classics', 'Young adult', "Children's",
   'Comics', 'Poetry', 'Biography', 'History', 'Science', 'Philosophy', 'Self-help',
-  'Business', 'Politics', 'Travel', 'Comedy', 'Drama', 'Action', 'Animation', 'Documentary',
+  'Business', 'Politics', 'Travel', 'Comedy', 'Drama', 'Action', 'Documentary',
 ] as const;
 
 type Genre = (typeof GENRES)[number];
@@ -15,8 +15,8 @@ type Genre = (typeof GENRES)[number];
 const PILLS_BY_TYPE: Record<string, readonly Genre[]> = {
   book: ['Fantasy', 'Romantasy', 'Romance', 'Dark romance', 'Science fiction', 'Mystery', 'Thriller', 'Literary fiction', 'Historical fiction', 'Classics', 'Young adult', 'Biography'],
   fanfiction: ['Romance', 'Dark romance', 'Romantasy', 'Fantasy', 'Drama', 'Comedy', 'Action', 'Science fiction', 'Horror', 'Young adult'],
-  movie: ['Drama', 'Comedy', 'Action', 'Thriller', 'Horror', 'Science fiction', 'Romance', 'Animation', 'Documentary', 'Crime'],
-  series: ['Drama', 'Comedy', 'Crime', 'Thriller', 'Science fiction', 'Fantasy', 'Animation', 'Documentary', 'Romance', 'Horror'],
+  movie: ['Drama', 'Comedy', 'Action', 'Thriller', 'Horror', 'Science fiction', 'Romance', 'Fantasy', 'Documentary', 'Crime'],
+  series: ['Drama', 'Comedy', 'Crime', 'Thriller', 'Science fiction', 'Fantasy', 'Documentary', 'Romance', 'Horror', 'Mystery'],
   game: ['Action', 'Fantasy', 'Science fiction', 'Horror', 'Mystery', 'Comedy', 'Drama'],
   podcast: ['Comedy', 'Crime', 'History', 'Science', 'Politics', 'Business', 'Self-help', 'Philosophy'],
   article: ['Science', 'Politics', 'Business', 'History', 'Philosophy', 'Self-help', 'Travel', 'Biography'],
@@ -57,7 +57,6 @@ export const GENRE_COLORS: Record<Genre, string> = {
   Comedy: '#facc15',
   Drama: '#c026d3',
   Action: '#ea580c',
-  Animation: '#22d3ee',
   Documentary: '#78716c',
 };
 
@@ -153,7 +152,6 @@ const RULES: [RegExp, string][] = [
   [/politic|government/, 'Politics'],
   [/travel/, 'Travel'],
   [/science|physics|biology|mathematics|astronomy|chemistry/, 'Science'],
-  [/animated|animation|anime/, 'Animation'],
   [/documentary/, 'Documentary'],
   [/comedy|humou?r|sitcom/, 'Comedy'],
   [/action|adventure|martial arts|superhero/, 'Action'],
@@ -162,6 +160,9 @@ const RULES: [RegExp, string][] = [
   // Only when a source says literary. A bare "Fiction" (Google Books says that for most novels) tells us nothing.
   [/literary/, 'Literary fiction'],
 ];
+
+/** Animated (cartoons, anime, stop-motion…) is how it's made, not a genre: it's a mark of its own. */
+export const isAnimated = (names: readonly string[]) => names.some((n) => /\banimat(ed|ion)\b|\banime\b|\bcartoons?\b|stop[- ]motion/i.test(n));
 
 /** Picks a category from subject or genre names, e.g. Open Library subjects. */
 export function guessGenre(subjects: string[]): string | undefined {

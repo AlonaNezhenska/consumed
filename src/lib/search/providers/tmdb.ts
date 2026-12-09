@@ -2,7 +2,7 @@
  * Films and series: TMDB. Needs TMDB_API_KEY (a v3 key or a v4 read token), so it only runs on the server.
  * "This product uses the TMDB API but is not endorsed or certified by TMDB."
  */
-import { guessGenre } from '../../genres';
+import { guessGenre, isAnimated } from '../../genres';
 import { arr, count, date, getJSON, longText, obj, result, strings, text } from '../clean';
 import type { Context, MediaResult, Provider, RelationHint } from '../types';
 
@@ -43,6 +43,7 @@ function base(r: Record<string, unknown>, kind: 'movie' | 'tv'): MediaResult | n
     released: date(kind === 'movie' ? r.release_date : r.first_air_date),
     genres: [...new Set(genreNames)],
     genre: guessGenre(genreNames),
+    ...(isAnimated(genreNames) ? { animated: true } : {}),
     coverUrl: poster(r.poster_path),
     url: `https://www.themoviedb.org/${kind}/${id}`,
     identifiers: { tmdb: `${kind}/${id}` },

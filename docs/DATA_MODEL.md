@@ -17,6 +17,7 @@ Code: [src/lib/model.ts](../src/lib/model.ts) (types and validation) and [src/li
 | `tags` | string[] | yes (may be empty) | Trimmed, each up to 40 characters, at most 20, duplicates removed ignoring case |
 | `cover` | Blob | no | Stored locally. Never a remote URL |
 | `meta` | object | no | From search: `source` (database and id), `also` (other databases' ids), `identifiers` (ISBN, DOI, IMDb, Wikidata…), `description`, `released`, `subcategory`, `altTitles`, `publisher`, `genres`, `original` (title and creator as found, kept through edits) and `dismissed` (related titles you turned down). Used to spot duplicates. See `src/lib/meta.ts` |
+| `animated` | boolean | no | Films and series: animated (cartoon, anime, stop-motion). A format, not a genre. Before schema 4, "Animation" was a genre; old items, backups and sync files are moved to this mark, keeping the source's real genre when it gives one |
 | `moods` | string[] | no | Up to 5 from a fixed list (`cozy`, `funny`, `dark`, … see `MOODS` in model.ts). Unknown ones are dropped |
 | `seasons` | `{n, name?, episodes, watched[]}[]` | no | Series and podcasts only. `n` 0 is specials; `watched` lists episode numbers seen. `episodes` on the item follows the number ticked |
 | `links` | `{to, kind}[]` | no | Links to other items: `part_of`, `has_part`, `sequel`, `prequel`, `adaptation_of`, `adapted_as`, `spinoff`, `same_universe`, `related`. Written on both items, the other side inverted (a season is `part_of` its show; the show `has_part` the season). Items are never merged |

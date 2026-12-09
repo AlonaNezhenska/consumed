@@ -12,7 +12,7 @@ const file = (items: unknown[], extra: object = {}) => JSON.stringify({ app: 'co
 describe('export', () => {
   it('includes the schema version and skips deleted items and covers', () => {
     const out = toExport([item(), item({ title: 'Gone', deletedAt: 1 }), item({ title: 'Pic', cover: new Blob(['x']) })]);
-    expect(out.schemaVersion).toBe(3);
+    expect(out.schemaVersion).toBe(4);
     expect(out.items.map((i) => i.title)).toEqual(['Dune', 'Pic']);
     expect(out.items.every((i) => !('cover' in i) && !('deletedAt' in i))).toBe(true);
   });
@@ -95,9 +95,9 @@ describe('CSV', () => {
     const csv = toCSV([item({ title: '=cmd', tags: ['a', 'b'] }), item({ deletedAt: 1 })]);
     expect(csv.charCodeAt(0)).toBe(0xfeff);
     const lines = csv.slice(1).trimEnd().split(String.fromCharCode(13, 10));
-    expect(lines[0]).toBe('type,title,creator,status,dateFinished,rating,genre,tags,audiobook,pages,words,minutes,episodes,note');
+    expect(lines[0]).toBe('type,title,creator,status,dateFinished,rating,genre,tags,audiobook,animated,pages,words,minutes,episodes,note');
     expect(lines).toHaveLength(2);
-    expect(lines[1]).toBe(`book,'=cmd,,finished,2026-12-01,,,"a, b",,,,,,`);
+    expect(lines[1]).toBe(`book,'=cmd,,finished,2026-12-01,,,"a, b",,,,,,,`);
   });
 });
 

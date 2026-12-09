@@ -21,7 +21,7 @@
   const blank = (): Draft => ({
     type: 'book', title: '', creator: '', status: 'finished',
     dateFinished: today(), rating: null, note: '', tags: '',
-    genre: '', audiobook: false, pages: '', words: '', minutes: '', episodes: '', moods: [],
+    genre: '', audiobook: false, animated: false, pages: '', words: '', minutes: '', episodes: '', moods: [],
   });
 
   let dialog: HTMLDialogElement;
@@ -125,6 +125,7 @@
     set('genre', knownGenre(r.genre));
     for (const f of ['pages', 'words', 'minutes', 'episodes'] as const) if (r[f]) set(f, String(r[f]));
     if (r.audiobook && !onlyEmpty) form.audiobook = true;
+    if (r.animated && (!onlyEmpty || !form.animated)) form.animated = true;
   }
 
   async function pick(r: MediaResult) {
@@ -203,7 +204,7 @@
           const type = h.category && (ITEM_TYPES as readonly string[]).includes(h.category) ? h.category : item.type;
           const found = await findCover({ title: h.title, category: type, provider: h.provider, providerId: h.providerId, coverUrl: h.coverUrl, released: h.released });
           other = await addItem({
-            type, title: h.title, status: addAs[hintKey(h)] ?? 'want', dateFinished: today(), ...(found.creator ? { creator: found.creator } : {}), ...(found.genre ? { genre: found.genre } : {}),
+            type, title: h.title, status: addAs[hintKey(h)] ?? 'want', dateFinished: today(), ...(found.creator ? { creator: found.creator } : {}), ...(found.genre ? { genre: found.genre } : {}), ...(found.animated ? { animated: true } : {}),
             meta: h.provider && h.providerId ? { source: { provider: h.provider, id: h.providerId }, ...(h.released ? { released: h.released } : {}) } : h.released ? { released: h.released } : undefined,
           });
           if (found.cover) await setCover(other.id, found.cover).catch(() => {});

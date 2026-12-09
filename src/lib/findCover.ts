@@ -4,7 +4,7 @@
  * Uses the same lookup as Add, so it's only asked when lookup is on.
  */
 import { fillBlanks, setCover } from './db';
-import { GENRES, guessGenre } from './genres';
+import { GENRES, guessGenre, isAnimated } from './genres';
 import { normTitle } from './meta';
 import type { Item, ItemType } from './model';
 import { coverFor, getDetails, searchAll } from './search/client';
@@ -25,6 +25,7 @@ export interface Found {
   creator?: string;
   /** One of the app's categories (GENRES), when the source's genres say which. */
   genre?: string;
+  animated?: boolean;
 }
 
 const year = (d?: string) => d?.slice(0, 4);
@@ -43,6 +44,7 @@ export async function findCover(q: CoverQuery, need: { cover?: boolean; genre?: 
   const take = async (r: MediaResult | null | undefined) => {
     if (!r) return;
     if (!out.creator && r.creator) out.creator = r.creator;
+    if (r.animated || isAnimated(r.genres ?? [])) out.animated = true;
     if (need.genre && !out.genre) {
       const g = categoryOf(r);
       if (g) out.genre = g;
@@ -123,8 +125,8 @@ export async function fillDetails(
       }
     }
     const newGenre = r.genre && needsGenre(i) && r.genre !== i.genre;
-    if (newGenre || (r.creator && !i.creator)) {
-      await fillBlanks(i.id, { ...(newGenre ? { genre: r.genre } : {}), ...(r.creator ? { creator: r.creator } : {}) }, vagueGenre(i));
+    if (newGenre || (r.creator && !i.creator) || (r.animated && !i.animated)) {
+      await fillBlanks(i.id, { ...(newGenre ? { genre: r.genre } : {}), ...(r.creator ? { creator: r.creator } : {}), ...(r.animated ? { animated: true } : {}) }, vagueGenre(i));
       if (newGenre) genres++;
     }
     onProgress(++done, covers, genres);
