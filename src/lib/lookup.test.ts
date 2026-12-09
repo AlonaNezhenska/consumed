@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  fetchCover, isAllowedCoverUrl, lookup, parseOpenLibrary, parseWikidataEntities, parseWikidataSearch, setLookupOn,
+  fetchCover, isAllowedCoverUrl, lookup, lookupWikidata, parseOpenLibrary, parseWikidataEntities, parseWikidataSearch, setLookupOn,
 } from './lookup';
 
 // A tiny in-memory localStorage for the on/off switch.
@@ -113,5 +113,37 @@ describe('responses are untrusted', () => {
     for (const bad of [res('text/html'), res('image/svg+xml'), res('image/jpeg', 'https://evil.example/x.jpg'), res('image/jpeg', undefined, 3 * 1024 * 1024)]) {
       await expect(fetchCover('https://covers.openlibrary.org/b/id/1-M.jpg', (async () => bad) as unknown as typeof fetch)).rejects.toThrow();
     }
+  });
+});
+
+describe('cartoons', () => {
+  it('counts animated TV series and anime films as series and films', () => {
+    const claim = (id: string) => ({ mainsnak: { datavalue: { value: { id } } } });
+    const data = {
+      entities: {
+        Q1: { labels: { en: { value: 'Bluey' } }, claims: { P31: [claim('Q117467246')] } },
+        Q2: { labels: { en: { value: 'Spirited Away' } }, claims: { P31: [claim('Q20650540')] } },
+      },
+    };
+    expect(parseWikidataEntities(data, undefined, ['Q1', 'Q2']).map((e) => [e.label, e.type])).toEqual([
+      ['Bluey', 'series'],
+      ['Spirited Away', 'movie'],
+    ]);
+  });
+
+  it('waits and tries once more when Wikidata asks to slow down', async () => {
+    vi.useFakeTimers();
+    setLookupOn(true);
+    let calls = 0;
+    const f = vi.fn(async () => {
+      calls++;
+      if (calls === 1) return { ok: false, status: 429, headers: new Headers({ 'Retry-After': '1' }) } as unknown as Response;
+      return json({ search: [] });
+    });
+    const p = lookupWikidata('Bluey slow', f as unknown as typeof fetch);
+    await vi.advanceTimersByTimeAsync(1100);
+    await expect(p).resolves.toEqual([]);
+    expect(f).toHaveBeenCalledTimes(2);
+    vi.useRealTimers();
   });
 });

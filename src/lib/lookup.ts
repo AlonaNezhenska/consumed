@@ -102,8 +102,10 @@ const QID = /^Q\d{1,12}$/;
 /** Wikidata "instance of" values we accept, by type. */
 export type WikidataType = 'movie' | 'series' | 'game' | 'album' | 'podcast';
 const KINDS: Record<WikidataType, string[]> = {
-  movie: ['Q11424', 'Q506240', 'Q24869', 'Q202866', 'Q93204'], // film, TV film, feature film, animated film, documentary film
-  series: ['Q5398426', 'Q1259759', 'Q63952888', 'Q581714'], // TV series, miniseries, anime TV series, animated series
+  // film, TV film, feature film, animated film, documentary film, anime film, animated feature film
+  movie: ['Q11424', 'Q506240', 'Q24869', 'Q202866', 'Q93204', 'Q20650540', 'Q29168811'],
+  // TV series, miniseries, anime TV series, animated series, animated TV series (cartoons), web series
+  series: ['Q5398426', 'Q1259759', 'Q63952888', 'Q581714', 'Q117467246', 'Q526877'],
   game: ['Q7889', 'Q4393107', 'Q865493'], // video game, video game remake, video game expansion
   album: ['Q482994', 'Q208569', 'Q169930', 'Q209939', 'Q222910'], // album, studio album, EP, live album, compilation album
   podcast: ['Q24634210', 'Q61855877'], // podcast, podcast series
@@ -239,7 +241,7 @@ export function isAllowedCoverUrl(raw: string): boolean {
 
 type Fetch = typeof fetch;
 
-async function getJSON(url: string, f: Fetch): Promise<unknown> {
+async function getJSON(url: string, f: Fetch, retry = true): Promise<unknown> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
@@ -249,6 +251,13 @@ async function getJSON(url: string, f: Fetch): Promise<unknown> {
       referrerPolicy: 'no-referrer',
       headers: { Accept: 'application/json' },
     });
+    // Asked to slow down: wait a moment (at most 3 s) and try once more.
+    if (res.status === 429 && retry) {
+      clearTimeout(timer);
+      const wait = Math.min(3, Math.max(1, Number(res.headers?.get?.('Retry-After')) || 1.5));
+      await new Promise((r) => setTimeout(r, wait * 1000));
+      return await getJSON(url, f, false);
+    }
     if (!res.ok) throw new LookupError('bad status');
     return await res.json();
   } catch {
@@ -282,8 +291,21 @@ export async function lookup(type: ItemType, title: string, f: Fetch = fetch): P
  * One Wikidata search for films, series, games, albums and podcasts at once:
  * each hit is sorted into its own type. Sends only the title.
  */
+/** Recent answers, so retyping the same title doesn't ask Wikidata again. */
+const wikidataCache = new Map<string, (LookupResult & { type: WikidataType })[]>();
+
 export async function lookupWikidata(title: string, f: Fetch = fetch, only?: WikidataType): Promise<(LookupResult & { type: WikidataType })[]> {
   const q = guard(title);
+  const key = `${only ?? '*'}:${q.toLowerCase()}`;
+  const hit = wikidataCache.get(key);
+  if (hit) return hit;
+  const found = await searchWikidata(q, f, only);
+  if (wikidataCache.size > 40) wikidataCache.clear();
+  wikidataCache.set(key, found);
+  return found;
+}
+
+async function searchWikidata(q: string, f: Fetch, only?: WikidataType): Promise<(LookupResult & { type: WikidataType })[]> {
   const api = 'https://www.wikidata.org/w/api.php?';
   const ids = parseWikidataSearch(await getJSON(api + new URLSearchParams({
     action: 'wbsearchentities', search: q, language: 'en', type: 'item', limit: '20', format: 'json', origin: '*',
