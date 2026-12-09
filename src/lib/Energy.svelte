@@ -25,7 +25,7 @@
   `;
 
   // Energy ball shader inspired by materials/16.55.52.mp4:
-  // deep velvet-dark pockets ringed by blazing luminous bands of your 30-day colors.
+  // luminous bands of your 30-day colors, glowing brighter where they gather (never dark).
   const FRAG = `
     precision mediump float;
     varying vec2 v_uv;
@@ -73,19 +73,23 @@
       float ridge = exp(-pow((field - 2.35) * 1.35, 2.0));
       // Saturated halo ring
       float halo = exp(-pow((field - 1.55) * 1.5, 2.0));
-      // Deep velvety core pocket inside high-density blobs
-      float coreDark = smoothstep(2.9, 4.8, field);
+      // Where the colours gather most, they glow: a soft, pale, bright core.
+      float core = smoothstep(2.9, 4.8, field);
 
       vec3 col = baseCol * 1.15;
       col = mix(col, u_c2 * 1.25 + vec3(0.06), halo * 0.55);
       col = mix(col, vec3(0.98, 0.95, 0.88), ridge * 0.62);
-      col = mix(col, vec3(0.05, 0.03, 0.07) + baseCol * 0.18, coreDark * 0.82);
+      col = mix(col, mix(baseCol, vec3(1.0, 0.98, 0.95), 0.6), core * 0.55);
 
       // Sphere shading: lit from the upper left, darker towards the lower right.
       float r = dist / edge;
       vec3 n = vec3(p / edge, sqrt(max(0.0, 1.0 - r * r)));
       float lit = clamp(dot(n, normalize(vec3(-0.45, 0.5, 0.75))), 0.0, 1.0);
-      col *= 0.55 + 0.6 * lit;
+      // Gentle: the far side only dims a little, so no muddy shadow.
+      col *= 0.86 + 0.24 * lit;
+      // A soft highlight where the light falls.
+      float spec = pow(clamp(dot(n, normalize(vec3(-0.5, 0.55, 0.9))), 0.0, 1.0), 18.0);
+      col += vec3(1.0) * spec * 0.28;
       // A thin bright rim, like light catching the edge of a sphere.
       float rimBand = smoothstep(edge - 0.06, edge - 0.008, dist);
       vec3 rimCol = mix(u_c0, u_c3, 0.5 + 0.5 * sin(ang * 2.0 + t * 0.7));
@@ -249,7 +253,7 @@
   const fallbackGradient = $derived(
     mix.empty
       ? `radial-gradient(circle at 50% 50%, #08070c 0%, #08070c 60%, ${mix.hexes[0]}66 84%, ${mix.hexes[3]}22 94%, transparent 100%)`
-      : `radial-gradient(circle at 38% 36%, #140f1c 0%, ${mix.hexes[0]} 34%, ${mix.hexes[2]} 58%, ${mix.hexes[1]} 78%, ${mix.hexes[3]} 100%)`,
+      : `radial-gradient(circle at 38% 36%, #fffaf2 0%, ${mix.hexes[0]} 30%, ${mix.hexes[2]} 58%, ${mix.hexes[1]} 78%, ${mix.hexes[3]} 100%)`,
   );
 </script>
 
@@ -329,7 +333,7 @@
   .fallback {
     border-radius: 50%;
     box-shadow:
-      inset 0 0 42px rgb(10 6 18 / 0.55),
+      inset 0 0 42px rgb(255 255 255 / 0.22),
       0 0 54px rgb(124 58 237 / 0.3);
     animation: breathe 9s ease-in-out infinite alternate;
   }
