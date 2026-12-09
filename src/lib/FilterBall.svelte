@@ -182,7 +182,6 @@
       const color = genreColor(g, custom);
       return { kind: 'genre', value: g, color, ink: inkFor(color) };
     });
-    for (const t of availableTags) out.push({ kind: 'tag', value: t, color: '#26272d', ink: '#e6d6ff' });
     return out;
   });
 
@@ -453,7 +452,7 @@
             class="pill"
             aria-label="Filter by genre"
             aria-pressed={genreOpen}
-            disabled={availableGenres.length === 0 && availableTags.length === 0}
+            disabled={availableGenres.length === 0}
             onclick={() => (genreOpen = !genreOpen)}
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" /></svg>
