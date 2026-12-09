@@ -6,6 +6,12 @@
   import { setGenres } from './db';
   import { navigate, routeHash } from './router.svelte';
   import Cover from './Cover.svelte';
+  import { DECOR, decorById, themeById, unlockState, type ThemeId } from './decor/catalog';
+  import {
+    addPiece, current, deleteLayout, loadDecor, makePiece, removePiece, saveDecor, saveLayoutAs, updatePiece, type Placed,
+  } from './decor/store';
+  import DecorLayer from './decor/DecorLayer.svelte';
+  import DecorPanel from './decor/DecorPanel.svelte';
 
   /** Everything finished, shown as covers on shelves. */
   interface Props {
@@ -66,6 +72,106 @@
 
   function toggle(t: ItemType) {
     types = types.includes(t) ? types.filter((x) => x !== t) : [...types, t];
+  }
+
+  // --- Decorating the shelves ---
+  let decor = $state(loadDecor());
+  let decorating = $state(false);
+  let target = $state<string | null>(null);
+  let selected = $state<{ shelf: string; uid: string } | null>(null);
+  let decorMessage = $state('');
+
+  $effect(() => {
+    const snap = $state.snapshot(decor);
+    if (!saveDecor(snap)) decorMessage = 'This device is out of room for more decorations. Try smaller or fewer photos.';
+  });
+
+  const shelfId = (key: string) => `${groupBy}:${key}`;
+  const layout = $derived(decor.layouts[decor.active] ?? current(decor));
+  const themeFor = (id: string) => themeById(layout.shelfThemes[id] ?? layout.theme);
+  const decorProgress = $derived({
+    finished: done.length,
+    byType: done.reduce<Record<string, number>>((m, i) => ((m[i.type] = (m[i.type] ?? 0) + 1), m), {}),
+    month: new Date().getMonth() + 1,
+  });
+  const targetId = $derived(target ?? (groups[0] ? shelfId(groups[0].key) : null));
+  const targetLabel = $derived(groups.find((g) => shelfId(g.key) === targetId)?.label ?? 'your shelf');
+  const selectedPiece = $derived.by((): Placed | null => {
+    if (!selected) return null;
+    return layout.shelves[selected.shelf]?.find((p) => p.uid === selected!.uid) ?? null;
+  });
+
+  function startDecorating() {
+    decorating = true;
+    decorMessage = '';
+  }
+
+  function place(kind: string, shelf: string, at?: { x: number; y: number }) {
+    const def = decorById(kind);
+    const piece = makePiece(kind, at ?? { x: 15 + Math.random() * 70, y: def?.hangs ? 2 : 97 });
+    if (!piece) return;
+    if (!addPiece(decor, shelf, piece)) {
+      decorMessage = 'This shelf is full of decorations. Remove one to add another.';
+      return;
+    }
+    target = shelf;
+    selected = { shelf, uid: piece.uid };
+    decorMessage = '';
+  }
+
+  function patchSelected(patch: Partial<Placed>) {
+    if (selected) updatePiece(decor, selected.shelf, selected.uid, patch);
+  }
+
+  function removeSelected() {
+    if (!selected) return;
+    removePiece(decor, selected.shelf, selected.uid);
+    selected = null;
+  }
+
+  function duplicateSelected() {
+    if (!selected || !selectedPiece) return;
+    const copy = makePiece(selectedPiece.kind);
+    if (!copy) return;
+    const { uid: _old, ...rest } = $state.snapshot(selectedPiece);
+    Object.assign(copy, rest, { x: Math.min(100, rest.x + 8) });
+    if (addPiece(decor, selected.shelf, copy)) selected = { shelf: selected.shelf, uid: copy.uid };
+  }
+
+  /** Photos are made small before they are kept, so the device doesn't fill up. */
+  async function setPhoto(file: File) {
+    try {
+      const bmp = await createImageBitmap(file);
+      const k = Math.min(1, 320 / Math.max(bmp.width, bmp.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * k);
+      c.height = Math.round(bmp.height * k);
+      c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
+      patchSelected({ photo: c.toDataURL('image/jpeg', 0.8) });
+    } catch {
+      decorMessage = "Couldn't use that picture. Try a JPEG or PNG.";
+    }
+  }
+
+  function setTheme(id: ThemeId, scope: 'all' | 'shelf') {
+    const l = current(decor);
+    if (scope === 'all') {
+      l.theme = id;
+      l.shelfThemes = {};
+    } else if (targetId) {
+      l.shelfThemes[targetId] = id;
+    }
+  }
+
+  /** A handful of the theme's pieces, spread along the chosen shelf. */
+  function addThemeSet(id: ThemeId) {
+    if (!targetId) return;
+    const picks = DECOR.filter((d) => d.themes.includes(id) && unlockState(d, decorProgress).open);
+    const hanging = picks.find((d) => d.hangs);
+    const standing = picks.filter((d) => !d.hangs && !d.photo).slice(0, 4);
+    if (hanging) place(hanging.id, targetId, { x: 50, y: 2 });
+    standing.forEach((d, i) => place(d.id, targetId, { x: 10 + i * (80 / Math.max(1, standing.length - 1)), y: 97 }));
+    selected = null;
   }
 
   // --- Sorting into categories with AI ---
@@ -161,6 +267,9 @@
   </div>
 
   <div class="bar">
+    <button type="button" class="decorate" aria-pressed={decorating} onclick={() => (decorating ? (decorating = false) : startDecorating())}>
+      ✨ {decorating ? 'Done decorating' : 'Decorate'}
+    </button>
     <label for="group-by">Group by</label>
     <select id="group-by" bind:value={groupBy}>
       <option value="genre">Category</option>
@@ -204,8 +313,49 @@
   </section>
 
   {#each groups as g (g.key)}
+    {@const id = shelfId(g.key)}
+    {@const th = themeFor(id)}
+    {@const pieces = layout.shelves[id] ?? []}
     <section class="shelf" aria-labelledby={`sh-${g.key || 'none'}`}>
-      <h2 id={`sh-${g.key || 'none'}`}>{g.label} <span class="count">{g.list.length}</span></h2>
+      <div class="shelf-head">
+        <h2 id={`sh-${g.key || 'none'}`}>{g.label} <span class="count">{g.list.length}</span></h2>
+        {#if decorating}
+          <button type="button" class="here" aria-pressed={targetId === id} onclick={() => (target = id)}>
+            {targetId === id ? 'Adding here' : 'Add here'}
+          </button>
+        {/if}
+      </div>
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+      <div
+        class="shelf-box"
+        class:decorating
+        class:target={decorating && targetId === id}
+        data-shelf={id}
+        style:--wall={th.wall}
+        style:--wood={th.wood}
+        style:--wood-dark={th.woodDark}
+        style:--shelf-ink={th.ink}
+        style:--light={th.light}
+        onclick={(e) => {
+          if (decorating && !(e.target as HTMLElement).closest('.placed')) {
+            target = id;
+            selected = null;
+          }
+        }}
+      >
+        {#if decor.motion && th.light !== 'rgb(255 255 255 / 0)'}
+          <span class="dust" aria-hidden="true">{#each [0, 1, 2, 3, 4, 5, 6, 7] as d (d)}<i style:--d={d}></i>{/each}</span>
+        {/if}
+        <DecorLayer
+          {pieces}
+          layer="back"
+          editing={decorating}
+          motion={decor.motion}
+          selected={selected?.shelf === id ? selected.uid : null}
+          onselect={(uid) => { selected = { shelf: id, uid }; target = id; }}
+          onmove={(uid, patch) => updatePiece(decor, id, uid, patch)}
+          onremove={(uid) => { removePiece(decor, id, uid); selected = null; }}
+        />
       <ul class="row">
         {#each g.list as item (item.id)}
           <li>
@@ -237,8 +387,47 @@
           </li>
         {/each}
       </ul>
+        <DecorLayer
+          {pieces}
+          layer="front"
+          editing={decorating}
+          motion={decor.motion}
+          selected={selected?.shelf === id ? selected.uid : null}
+          onselect={(uid) => { selected = { shelf: id, uid }; target = id; }}
+          onmove={(uid, patch) => updatePiece(decor, id, uid, patch)}
+          onremove={(uid) => { removePiece(decor, id, uid); selected = null; }}
+        />
+      </div>
     </section>
   {/each}
+
+  {#if decorating}
+    <div class="panel-room" aria-hidden="true"></div>
+    <DecorPanel
+      {decor}
+      progress={decorProgress}
+      {targetLabel}
+      targetTheme={targetId ? layout.shelfThemes[targetId] : undefined}
+      selected={selectedPiece}
+      message={decorMessage}
+      onadd={(kind) => targetId && place(kind, targetId)}
+      ondrop={(kind, shelf, x, y) => {
+        const def = decorById(kind);
+        place(kind, shelf, { x, y: def?.hangs ? y : y + 4 });
+      }}
+      onpatch={patchSelected}
+      onremove={removeSelected}
+      onduplicate={duplicateSelected}
+      onphoto={setPhoto}
+      ontheme={setTheme}
+      onthemeset={addThemeSet}
+      onlayout={(name) => { decor.active = name; selected = null; }}
+      onsaveas={(name) => { if (!saveLayoutAs(decor, name)) decorMessage = 'You can keep up to 12 layouts.'; }}
+      ondeletelayout={(name) => { deleteLayout(decor, name); selected = null; }}
+      onmotion={(on) => (decor.motion = on)}
+      ondone={() => { decorating = false; selected = null; }}
+    />
+  {/if}
 {/if}
 
 <style>
@@ -435,17 +624,132 @@
     font-weight: 400;
   }
 
-  /* Covers stand on a shelf: a wrapping row with a board underneath. */
+  .shelf-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+
+  .here,
+  .decorate {
+    min-height: var(--target);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .here[aria-pressed='true'],
+  .decorate[aria-pressed='true'] {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent, #fff);
+  }
+
+  /* A little room: a wall, a wooden board, light falling from the top left. */
+  .shelf-box {
+    position: relative;
+    isolation: isolate;
+    padding-top: var(--space-6, 2.5rem);
+    border-radius: 0.6rem 0.6rem 0.3rem 0.3rem;
+    background:
+      radial-gradient(120% 90% at 12% 0%, var(--light), transparent 60%),
+      repeating-linear-gradient(90deg, rgb(0 0 0 / 0.018) 0 2px, transparent 2px 7px),
+      var(--wall);
+    color: var(--shelf-ink);
+    box-shadow: inset 0 10px 18px -12px rgb(0 0 0 / 0.35);
+  }
+
+  /* The board the things stand on. */
+  .shelf-box::after {
+    content: '';
+    position: absolute;
+    left: -0.4rem;
+    right: -0.4rem;
+    bottom: -0.2rem;
+    z-index: 1;
+    height: 0.95rem;
+    border-radius: 0.2rem;
+    background:
+      repeating-linear-gradient(90deg, rgb(255 255 255 / 0.06) 0 1px, transparent 1px 13px),
+      linear-gradient(180deg, var(--wood) 0 55%, var(--wood-dark) 100%);
+    box-shadow: 0 6px 10px -4px rgb(0 0 0 / 0.45);
+    pointer-events: none;
+  }
+
+  .shelf-box.decorating {
+    cursor: copy;
+  }
+
+  .shelf-box.target {
+    outline: 2px dashed var(--accent);
+    outline-offset: 3px;
+  }
+
+  .shelf-box .book {
+    color: var(--shelf-ink);
+  }
+
+  /* While decorating, taps go to the decorations, not to the media. */
+  .shelf-box.decorating .row {
+    pointer-events: none;
+  }
+
+  /* Dust drifting slowly in the light. */
+  .dust {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .dust i {
+    position: absolute;
+    left: calc(6% + var(--d) * 9%);
+    top: calc(10% + var(--d) * 7%);
+    width: 3px;
+    height: 3px;
+    border-radius: 50%;
+    background: rgb(255 248 225 / 0.9);
+    box-shadow: 0 0 4px rgb(255 240 200 / 0.9);
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .dust i {
+      animation: dust 14s linear infinite;
+      animation-delay: calc(var(--d) * -1.8s);
+    }
+  }
+
+  @keyframes dust {
+    0% { transform: translate(0, 0); opacity: 0; }
+    20% { opacity: 0.8; }
+    80% { opacity: 0.6; }
+    100% { transform: translate(40px, 60px); opacity: 0; }
+  }
+
+  /* Room under the shelves, so the last one can scroll above the decorating panel. */
+  .panel-room {
+    height: 50dvh;
+  }
+
+  /* Covers stand on the board: a wrapping row. */
   .row {
+    position: relative;
+    z-index: 1;
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr));
     gap: var(--space-4) var(--space-3);
     margin: 0;
     padding: var(--space-3) var(--space-3) var(--space-4);
     list-style: none;
-    border-bottom: 6px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: linear-gradient(to bottom, transparent 0, var(--surface) 100%);
   }
 
   /* Each item fills its slot, so discs can rest on the shelf board like the books. */
