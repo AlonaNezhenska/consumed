@@ -180,6 +180,8 @@
   });
   const visibleRelated = $derived(showAllRelated ? related : related.slice(0, 6));
   const owned = (h: RelationHint) => findByHint(library, h);
+  /** For ones not in the library yet: on the Want list, or already finished. */
+  let addAs = $state<Record<string, 'want' | 'finished'>>({});
   const toggle = (h: RelationHint) => {
     const k = hintKey(h);
     chosen = { ...chosen, [k]: !chosen[k] };
@@ -201,7 +203,7 @@
           const type = h.category && (ITEM_TYPES as readonly string[]).includes(h.category) ? h.category : item.type;
           const found = await findCover({ title: h.title, category: type, provider: h.provider, providerId: h.providerId, coverUrl: h.coverUrl, released: h.released });
           other = await addItem({
-            type, title: h.title, status: 'want', dateFinished: today(), ...(found.creator ? { creator: found.creator } : {}), ...(found.genre ? { genre: found.genre } : {}),
+            type, title: h.title, status: addAs[hintKey(h)] ?? 'want', dateFinished: today(), ...(found.creator ? { creator: found.creator } : {}), ...(found.genre ? { genre: found.genre } : {}),
             meta: h.provider && h.providerId ? { source: { provider: h.provider, id: h.providerId }, ...(h.released ? { released: h.released } : {}) } : h.released ? { released: h.released } : undefined,
           });
           if (found.cover) await setCover(other.id, found.cover).catch(() => {});
@@ -360,7 +362,7 @@
     {#if related.length}
       <section class="related" aria-labelledby="rel-heading">
         <h3 id="rel-heading">Related</h3>
-        <p class="hint">Pick any to link to this one. Ones you don't have yet go on your Want list. Nothing is merged.</p>
+        <p class="hint">Pick any to link to this one. Ones you don't have yet are added too: choose Want or Finished for each. Nothing is merged.</p>
         <ul>
           {#each visibleRelated as h (hintKey(h))}
             {@const k = hintKey(h)}
@@ -374,6 +376,13 @@
                   <span class="rel-meta">{[h.category ? TYPE_LABELS[h.category] : '', h.released?.slice(0, 4), have ? 'in your library' : ''].filter(Boolean).join(' · ')}</span>
                 </span>
               </label>
+              {#if chosen[k] && !have && !dismissed[k]}
+                <span class="rel-as" role="radiogroup" aria-label={`Add ${h.title} as`}>
+                  {#each [['want', 'Want'], ['finished', 'Finished']] as const as [v, label] (v)}
+                    <button type="button" role="radio" aria-checked={(addAs[k] ?? 'want') === v} onclick={() => (addAs = { ...addAs, [k]: v })}>{label}</button>
+                  {/each}
+                </span>
+              {/if}
               <button type="button" class="rel-x" aria-pressed={!!dismissed[k]} aria-label={dismissed[k] ? `Suggest ${h.title} again` : `Not related: ${h.title}`} onclick={() => dismiss(h)}>{dismissed[k] ? '↺' : '✕'}</button>
             </li>
           {/each}
@@ -388,6 +397,32 @@
 </dialog>
 
 <style>
+  .rel-as {
+    display: inline-flex;
+    flex: none;
+    align-self: center;
+    padding: 2px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+  }
+
+  .rel-as button {
+    min-height: 2.25rem;
+    padding: 0 0.7rem;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: none;
+    color: var(--text);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+
+  .rel-as button[aria-checked='true'] {
+    background: var(--surface);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
+    font-weight: 700;
+  }
+
   dialog {
     width: 100%;
     max-width: 46rem;

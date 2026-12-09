@@ -99,14 +99,14 @@
     }
   }
 
-  function approve(h: RelationHint) {
+  function approve(h: RelationHint, status: 'want' | 'finished' = 'want') {
     void run(async () => {
       let other = findByHint(library, h);
       if (!other) {
         const type = h.category && (ITEM_TYPES as readonly string[]).includes(h.category) ? h.category : item.type;
         const found = await findCover({ title: h.title, category: type, provider: h.provider, providerId: h.providerId, coverUrl: h.coverUrl, released: h.released });
         other = await addItem({
-          type, title: h.title, status: 'want', dateFinished: today(), ...(found.creator ? { creator: found.creator } : {}), ...(found.genre ? { genre: found.genre } : {}),
+          type, title: h.title, status, dateFinished: today(), ...(found.creator ? { creator: found.creator } : {}), ...(found.genre ? { genre: found.genre } : {}),
           meta: {
             ...(h.provider && h.providerId ? { source: { provider: h.provider, id: h.providerId } } : {}),
             ...(h.released ? { released: h.released } : {}),
@@ -116,7 +116,7 @@
       }
       await linkItems(item.id, other.id, h.kind);
       suggestions = suggestions?.filter((x) => x !== h) ?? null;
-    }, findByHint(library, h) ? `Linked to “${h.title}”.` : `Added “${h.title}” to Want and linked it.`);
+    }, findByHint(library, h) ? `Linked to “${h.title}”.` : status === 'finished' ? `Added “${h.title}” as finished and linked it.` : `Added “${h.title}” to Want and linked it.`);
   }
 
   function reject(h: RelationHint) {
@@ -193,7 +193,12 @@
           <span class="s-title">{h.title}</span>
           <span class="meta">{[h.category ? TYPE_LABELS[h.category] : '', h.released?.slice(0, 4), have ? 'in your library' : ''].filter(Boolean).join(' · ')}</span>
           <span class="s-actions">
-            <button type="button" class="ok" disabled={busy} onclick={() => approve(h)}>{have ? 'Link' : 'Add to Want'}</button>
+            {#if have}
+              <button type="button" class="ok" disabled={busy} onclick={() => approve(h)}>Link</button>
+            {:else}
+              <button type="button" class="ok" disabled={busy} aria-label={`Add ${h.title} to Want`} onclick={() => approve(h, 'want')}>Add to Want</button>
+              <button type="button" class="ok" disabled={busy} aria-label={`Add ${h.title} as finished`} onclick={() => approve(h, 'finished')}>Add as finished</button>
+            {/if}
             <button type="button" class="x" disabled={busy} aria-label={`Not related: ${h.title}`} onclick={() => reject(h)}>✕</button>
           </span>
         </li>

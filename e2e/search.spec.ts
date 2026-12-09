@@ -43,11 +43,16 @@ test('search, preview, link a related title, and catch a duplicate', async ({ pa
   await expect(sheet.getByLabel('Title')).toHaveValue('Adventure Time');
   await expect(sheet.getByText('Finn and Jake go on adventures.')).toBeVisible();
   await sheet.getByRole('checkbox', { name: /Adventure Time: Season 1/ }).check();
+  // Not in the library yet: added as Want unless you say you've finished it.
+  const as = sheet.getByRole('radiogroup', { name: 'Add Adventure Time: Season 1 as' });
+  await expect(as.getByRole('radio', { name: 'Want' })).toHaveAttribute('aria-checked', 'true');
+  await as.getByRole('radio', { name: 'Finished' }).click();
   await sheet.getByRole('button', { name: 'Not related: Adventure Time: Fionna and Cake' }).click();
   await pickGenre(sheet);
   await sheet.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(sheet).toBeHidden();
   await expect(page.getByRole('link', { name: /^Adventure Time: Season 1/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Adventure Time: Season 1/ })).not.toContainText('Want to try');
 
   // The link shows on the show's page, and can be removed.
   await page.getByRole('link', { name: /^Adventure Time(?!:)/ }).first().click();
