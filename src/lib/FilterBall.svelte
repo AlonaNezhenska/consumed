@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Item, ItemType } from './model';
+  import { genreColor, loadCustomGenreList } from './genres';
   import {
     FILTER_BUBBLES,
     describeBallFace,
@@ -166,6 +167,77 @@
     onchange(selectedTypes, selectedGenre?.toLowerCase() === g.toLowerCase() ? null : g);
   }
 
+  /** One bubble on the genre screen: a genre, or one of your tags. */
+  type GenreBubble = { kind: 'genre' | 'tag'; value: string; color: string; ink: string };
+
+  function inkFor(hex: string): string {
+    const n = parseInt(hex.slice(1, 7), 16);
+    const l = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
+    return l > 150 ? '#141414' : '#ffffff';
+  }
+
+  const genreBubbles = $derived.by((): GenreBubble[] => {
+    const custom = loadCustomGenreList();
+    const out: GenreBubble[] = availableGenres.map((g) => {
+      const color = genreColor(g, custom);
+      return { kind: 'genre', value: g, color, ink: inkFor(color) };
+    });
+    for (const t of availableTags) out.push({ kind: 'tag', value: t, color: '#26272d', ink: '#e6d6ff' });
+    return out;
+  });
+
+  /** Honeycomb rows, 3 then 2, like the watch's app grid. */
+  const honeycomb = $derived.by(() => {
+    const rows: GenreBubble[][] = [];
+    let i = 0;
+    let three = true;
+    while (i < genreBubbles.length) {
+      const n = three ? 3 : 2;
+      rows.push(genreBubbles.slice(i, i + n));
+      i += n;
+      three = !three;
+    }
+    return rows;
+  });
+
+  /** Bubbles swell in the middle of the round screen and shrink towards its rim. */
+  function fisheye(node: HTMLElement, _deps?: unknown) {
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const box = node.getBoundingClientRect();
+      const cx = box.left + box.width / 2;
+      const cy = box.top + box.height / 2;
+      const r = box.width / 2;
+      for (const el of node.querySelectorAll<HTMLElement>('.gbub')) {
+        const b = el.getBoundingClientRect();
+        const d = Math.hypot(b.left + b.width / 2 - cx, b.top + b.height / 2 - cy) / r;
+        const k = Math.max(0.3, Math.min(1.12, 1.18 - d * 0.85));
+        el.style.setProperty('--k', k.toFixed(3));
+        el.style.setProperty('--o', Math.max(0.25, Math.min(1, 1.35 - d)).toFixed(3));
+      }
+    };
+    const schedule = () => {
+      if (!raf) raf = requestAnimationFrame(update);
+    };
+    node.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    // Start with the selected bubble (or the first) in the middle.
+    requestAnimationFrame(() => {
+      const on = node.querySelector<HTMLElement>('.gbub[aria-pressed="true"]') ?? node.querySelector<HTMLElement>('.gbub');
+      if (on) node.scrollTop = on.offsetTop + on.offsetHeight / 2 - node.clientHeight / 2;
+      update();
+    });
+    return {
+      update: schedule,
+      destroy() {
+        cancelAnimationFrame(raf);
+        node.removeEventListener('scroll', schedule);
+        window.removeEventListener('resize', schedule);
+      },
+    };
+  }
+
   function pickTag(t: string) {
     onchange(selectedTypes, selectedGenre, selectedTag?.toLowerCase() === t.toLowerCase() ? null : t);
   }
@@ -244,42 +316,6 @@
 <div class="veil" aria-hidden="true" onclick={() => (open = false)}></div>
 
 <nav class="dock" aria-label="Filter home wall">
-  {#if (genreOpen || selectedGenre || selectedTag) && (availableGenres.length > 0 || availableTags.length > 0)}
-    <div class="tray">
-      {#if availableGenres.length > 0}
-        <div class="genres" role="group" aria-label="Filter by genre">
-          {#each availableGenres as g (g)}
-            <button
-              type="button"
-              class="genre"
-              aria-pressed={selectedGenre?.toLowerCase() === g.toLowerCase()}
-              onclick={() => pickGenre(g)}>{g}</button
-            >
-          {/each}
-          {#if selectedGenre}
-            <button type="button" class="genre clear" onclick={() => onchange(selectedTypes, null)}>All genres</button>
-          {/if}
-        </div>
-      {/if}
-      {#if availableTags.length > 0 || selectedTag}
-        <!-- Your own tags, in one row you can scroll sideways. -->
-        <div class="tags" role="group" aria-label="Filter by tag">
-          {#if selectedTag}
-            <button type="button" class="genre clear" onclick={() => onchange(selectedTypes, selectedGenre, null)}>All tags</button>
-          {/if}
-          {#each availableTags as t (t)}
-            <button
-              type="button"
-              class="genre tag"
-              aria-pressed={selectedTag?.toLowerCase() === t.toLowerCase()}
-              onclick={() => pickTag(t)}>#{t}</button
-            >
-          {/each}
-        </div>
-      {/if}
-    </div>
-  {/if}
-
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="stage" class:dragging onpointerdown={down} onclickcapture={clickCapture} onkeydown={key}>
     <div class="ring" role="group" aria-label="Content type bubbles">
@@ -328,6 +364,39 @@
 
     <div class="bezel">
       <div class="screen">
+        {#if genreOpen && genreBubbles.length > 0}
+          <!-- The genre screen: scroll the honeycomb and tap a genre (or tag), like a watch. -->
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <div class="gscreen" use:fisheye={genreBubbles} onpointerdown={(e) => e.stopPropagation()}>
+            <div class="gcomb">
+              {#each honeycomb as row, ri (ri)}
+                <div class="grow">
+                  {#each row as g (g.kind + g.value)}
+                    {@const on = g.kind === 'genre'
+                      ? selectedGenre?.toLowerCase() === g.value.toLowerCase()
+                      : selectedTag?.toLowerCase() === g.value.toLowerCase()}
+                    <button
+                      type="button"
+                      class="gbub"
+                      class:tag={g.kind === 'tag'}
+                      class:on
+                      aria-pressed={on}
+                      style:--bg={g.color}
+                      style:--ink={g.ink}
+                      onclick={() => (g.kind === 'genre' ? pickGenre(g.value) : pickTag(g.value))}
+                    >
+                      <span class="glabel" lang="en" style:--len={Math.max(5, ...(g.kind === 'tag' ? `#${g.value}` : g.value).split(' ').map((w) => w.length))}>{g.kind === 'tag' ? `#${g.value}` : g.value}</span>
+                    </button>
+                  {/each}
+                </div>
+              {/each}
+            </div>
+          </div>
+          <p class="screen-label genre-label" aria-live="polite">{selectedGenre || selectedTag ? faceText : 'Genres'}</p>
+          <button type="button" class="pill" aria-label="Back to types" onclick={() => (genreOpen = false)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+          </button>
+        {:else}
         <p class="screen-label" aria-live="polite">{hasFilters ? faceText : focused.label}</p>
 
         <button
@@ -389,6 +458,7 @@
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4" /></svg>
           </button>
+        {/if}
         {/if}
       </div>
       {#if bloom}
@@ -503,79 +573,105 @@
     pointer-events: none;
   }
 
-  .tray,
   .disc,
   .bezel {
     pointer-events: auto;
   }
 
-  /* ---------- Genre and tag tray ---------- */
-  .tray {
-    display: flex;
-    flex-direction: column;
-    gap: 0.4rem;
-    width: min(94vw, 30rem);
-    margin-bottom: 0.4rem;
-    padding: 0.4rem 0.5rem;
-    border-radius: 1.4rem;
-    background: rgb(20 20 24 / 0.88);
-    backdrop-filter: blur(14px);
-    box-shadow: 0 10px 28px rgb(0 0 0 / 0.25);
-  }
-
-  .genres {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 0.35rem;
-    max-height: 9.5rem;
+  /* ---------- Genre screen (inside the ball) ---------- */
+  .gscreen {
+    position: absolute;
+    inset: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
+    scrollbar-width: none;
+    border-radius: 50%;
+    touch-action: pan-y;
+    animation: gscreen-in 320ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
   }
 
-  .tags {
+  .gscreen::-webkit-scrollbar {
+    display: none;
+  }
+
+  @keyframes gscreen-in {
+    from {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+  }
+
+  /* Room above and below, so the first and last rows can reach the middle. */
+  .gcomb {
+    padding: 40% 0;
+  }
+
+  .grow {
     display: flex;
-    gap: 0.35rem;
-    overflow-x: auto;
-    overscroll-behavior: contain;
-    scroll-snap-type: x proximity;
-    padding-top: 0.4rem;
-    border-top: 1px solid rgb(255 255 255 / 0.12);
-    scrollbar-width: thin;
-    scrollbar-color: rgb(255 255 255 / 0.3) transparent;
-    mask-image: linear-gradient(90deg, #000 88%, transparent);
+    justify-content: center;
+    gap: 2%;
+    margin-top: -5%;
   }
 
-  .tags .genre {
+  .gbub {
     flex: none;
-    white-space: nowrap;
-    scroll-snap-align: start;
-  }
-
-  .genre.tag {
-    color: #e6d6ff;
-  }
-
-  .genre {
-    min-height: 2.75rem;
-    padding: 0 1rem;
-    border: 1px solid rgb(255 255 255 / 0.18);
-    border-radius: 999px;
-    background: rgb(255 255 255 / 0.08);
-    color: #f4f4f6;
-    font: inherit;
-    font-size: 0.85rem;
-    font-weight: 600;
+    width: 31%;
+    aspect-ratio: 1;
+    padding: 0 4%;
+    border: 0;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--bg) 70%, #fff), var(--bg) 60%);
+    color: var(--ink);
+    transform: scale(var(--k, 1));
+    opacity: var(--o, 1);
+    transition: transform 90ms linear;
     cursor: pointer;
+    box-shadow: inset 0 -4px 8px rgb(0 0 0 / 0.25);
   }
 
-  .genre[aria-pressed='true'] {
-    background: #fff;
-    color: #111;
+  .gbub.tag {
+    background: #26272d;
+    box-shadow:
+      inset 0 0 0 1.5px #6b4fa8,
+      inset 0 -4px 8px rgb(0 0 0 / 0.35);
   }
 
-  .genre.clear {
-    color: #f6c6a4;
+  .gbub.on {
+    box-shadow:
+      0 0 0 3px #fff,
+      0 0 14px 3px rgb(255 255 255 / 0.5);
+  }
+
+  .gbub:focus-visible {
+    outline: 3px solid #fff;
+    outline-offset: 2px;
+  }
+
+  .glabel {
+    max-width: 100%;
+    overflow: hidden;
+    /* Sized to its longest word, so a word is never split or clipped. */
+    font-size: min(clamp(0.5rem, calc(var(--d) * 0.03), 0.66rem), calc(var(--d) * 0.22 / var(--len, 6)));
+    font-weight: 800;
+    line-height: 1.2;
+    text-align: center;
+    overflow-wrap: normal;
+    hyphens: auto;
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    -webkit-box-orient: vertical;
+  }
+
+
+  .genre-label {
+    z-index: 2;
+    pointer-events: none;
+    padding: 0.1rem 0.5rem;
+    border-radius: 999px;
+    background: rgb(5 5 6 / 0.75);
   }
 
   /* ---------- Stage: ring + ball ---------- */
