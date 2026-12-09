@@ -33,7 +33,8 @@
   let scrollY = $state(0);
 
   const energyMix = $derived(computeEnergyMix(allItems));
-  const orbSize = $derived(stageW < 480 ? 168 : stageW < 900 ? 220 : 256);
+  // The ball is kept small next to the wall, like the reference picture (about a fifth of the height).
+  const orbSize = $derived(Math.round(Math.max(96, Math.min(160, Math.min(stageW, stageH) * 0.19))));
   const metrics = $derived(getWallMetrics(items.length, stageW, stageH));
   const visibleCards = $derived(
     listMode ? [] : computeVisibleWallCards(items, scrollY, 0, stageW, stageH, orbSize / 2 + 8),
@@ -81,7 +82,7 @@
 <div class="home-shell">
   {#if allItems.length === 0}
     <div class="empty-home">
-      <Energy mix={energyMix} onadd={onadd} size={orbSize + 28} />
+      <Energy mix={energyMix} onadd={onadd} size={200} />
       <p class="empty-note">Nothing logged yet. Add your first book, film or series and watch your energy come alive.</p>
       {#if ontestbooks}
         <button type="button" class="test-books" onclick={ontestbooks}>Test: load my books</button>
@@ -135,21 +136,24 @@
           </div>
         {:else}
           <div class="cards-layer" role="group" aria-label="Your consumed wall">
-            {#each visibleCards as card (card.item.id)}
+            {#each visibleCards as card (card.slot)}
               <a
                 class="wall-card"
+                aria-hidden={card.copy ? 'true' : undefined}
+                tabindex={card.copy ? -1 : undefined}
                 href={routeHash.item(card.item.id)}
                 onclick={(e) => { e.preventDefault(); onopen(card.item); }}
                 style:transform={`translate(-50%, -50%) translate3d(${card.x.toFixed(1)}px, ${card.y.toFixed(1)}px, 0) perspective(900px) rotate(${card.rotate.toFixed(1)}deg) rotateY(${card.rotateY.toFixed(1)}deg) rotateX(${card.rotateX.toFixed(1)}deg) scale(${card.scale.toFixed(3)})`}
                 style:opacity={card.opacity}
                 style:z-index={Math.round(card.scale * 100)}
               >
-                <div class="card-media">
-                  <Cover cover={card.item.cover} type={card.item.type} />
-                </div>
-                <div class="card-info">
-                  <span class="card-title">{card.item.title}</span>
-                  <span class="card-sub">{card.item.genre ?? TYPE_LABELS[card.item.type]}</span>
+                <span class="visually-hidden">{card.item.title}, {card.item.genre ?? TYPE_LABELS[card.item.type]}</span>
+                <div class="card-media" class:blank={!card.item.cover} aria-hidden="true">
+                  {#if card.item.cover}
+                    <Cover cover={card.item.cover} type={card.item.type} />
+                  {:else}
+                    <span class="blank-title">{card.item.title}</span>
+                  {/if}
                 </div>
               </a>
             {/each}
@@ -217,6 +221,7 @@
 
   /* Curved gallery wall (materials/16.56.04.jpeg). The page itself scrolls:
      the tall track gives the scroll length, the stage stays pinned under the header. */
+  /* Full-bleed: the wall runs edge to edge (the home page has no content column). */
   .wall-track {
     position: relative;
     margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
@@ -244,74 +249,56 @@
     z-index: 2;
   }
 
+  /* Square tiles with the cover sitting inside, like prints on a pale mount. */
   .wall-card {
     position: absolute;
     left: 50%;
     top: 46%;
     width: var(--card-w, 7rem);
-    padding: 0.4rem;
-    border: 0;
-    border-radius: 0.9rem;
+    aspect-ratio: 1;
+    display: grid;
+    place-items: center;
+    border-radius: 0.6rem;
     background: var(--surface);
     color: var(--text);
     text-decoration: none;
-    box-shadow:
-      0 12px 28px rgb(16 12 10 / 0.1),
-      0 2px 6px rgb(16 12 10 / 0.06);
     will-change: transform;
-    display: flex;
-    flex-direction: column;
-    gap: 0.35rem;
-    transition: box-shadow 160ms ease;
-  }
-
-  @media (hover: hover) {
-    .wall-card:hover {
-      box-shadow:
-        0 18px 40px rgb(16 12 10 / 0.18),
-        0 3px 8px rgb(16 12 10 / 0.08);
-    }
   }
 
   .wall-card:focus-visible {
     outline: 3px solid var(--focus);
     outline-offset: 2px;
-    z-index: 10;
+    z-index: 200 !important;
   }
 
   .card-media {
-    width: 100%;
+    height: 80%;
     aspect-ratio: 3 / 4;
-    border-radius: 0.65rem;
     overflow: hidden;
+    border-radius: 2px;
     background: var(--surface-2);
     display: grid;
     place-items: center;
-    font-size: 1.85rem;
+    box-shadow: 0 2px 8px rgb(16 12 10 / 0.14);
   }
 
-  .card-info {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    padding: 0 0.15rem 0.1rem;
+  /* No cover yet: a plain jacket with the title set on it. */
+  .card-media.blank {
+    padding: 10%;
+    background: var(--text);
+    color: var(--bg);
   }
 
-  .card-title {
-    font-size: clamp(0.74rem, calc(var(--card-w, 7rem) * 0.075), 0.9rem);
+  .blank-title {
+    font-size: calc(var(--card-w, 7rem) * 0.085);
     font-weight: 700;
-    line-height: 1.2;
+    line-height: 1.15;
+    text-align: center;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .card-sub {
-    font-size: clamp(0.64rem, calc(var(--card-w, 7rem) * 0.062), 0.76rem);
-    color: var(--text-muted);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    -webkit-box-orient: vertical;
   }
 
   /* Sits at the top of the wall, away from the filter ball, and under its blur. */
