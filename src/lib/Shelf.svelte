@@ -215,7 +215,18 @@
               style:--c={`var(--type-${item.type})`}
               onclick={(e) => { e.preventDefault(); onopen(item); }}
             >
-              {#if item.cover}
+              {#if item.type === 'movie' || item.type === 'series'}
+                <!-- Films and series sit on the shelf as discs, their picture printed on top. -->
+                <span class="disc" aria-hidden="true" style:--tilt={`${(item.id.charCodeAt(0) % 7) - 3}deg`}>
+                  {#if item.cover}
+                    <span class="disc-print"><Cover cover={item.cover} type={item.type} /></span>
+                  {:else}
+                    <span class="disc-print disc-marker"><span>{item.title}</span></span>
+                  {/if}
+                  <span class="disc-sheen"></span>
+                  <span class="disc-hub"></span>
+                </span>
+              {:else if item.cover}
                 <span class="art"><Cover cover={item.cover} type={item.type} /></span>
               {:else}
                 <span class="spine" aria-hidden="true"><span class="s-icon">{TYPE_ICONS[item.type]}</span><span class="s-title">{item.title}</span></span>
@@ -437,8 +448,14 @@
     background: linear-gradient(to bottom, transparent 0, var(--surface) 100%);
   }
 
+  /* Each item fills its slot, so discs can rest on the shelf board like the books. */
+  .row > li {
+    display: flex;
+  }
+
   .book {
     position: relative;
+    flex: 1;
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
@@ -494,6 +511,107 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
     overflow-wrap: anywhere;
+  }
+
+  /* ---------- Discs (films and series) ---------- */
+  .disc {
+    position: relative;
+    display: block;
+    aspect-ratio: 1;
+    margin-top: auto;
+    border-radius: 50%;
+    /* Bare silver: what shows where nothing is printed. */
+    background:
+      conic-gradient(from 30deg, #e9eaee, #b9bcc6, #f6f6f8, #a9adb8, #eceef2, #c3c6cf, #e9eaee);
+    box-shadow:
+      0 3px 8px rgb(0 0 0 / 0.25),
+      inset 0 0 0 1px rgb(0 0 0 / 0.08);
+    transform: rotate(var(--tilt, 0deg));
+    /* A real hole in the middle: the shelf shows through. */
+    -webkit-mask: radial-gradient(circle, transparent 0 7.5%, #000 8%);
+    mask: radial-gradient(circle, transparent 0 7.5%, #000 8%);
+  }
+
+  .book:hover .disc {
+    transform: rotate(calc(var(--tilt, 0deg) + 25deg)) translateY(-2px);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .disc {
+      transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.3, 1);
+    }
+  }
+
+  /* The label print covers the disc, leaving the clear centre ring. */
+  .disc-print {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: 50%;
+    -webkit-mask: radial-gradient(circle, transparent 0 22%, #000 22.5%);
+    mask: radial-gradient(circle, transparent 0 22%, #000 22.5%);
+  }
+
+  .disc-print :global(img) {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  /* No cover: the title written on a silver disc in marker. */
+  .disc-marker {
+    display: grid;
+    place-items: start center;
+    padding: 9% 12% 0;
+    -webkit-mask: none;
+    mask: none;
+  }
+
+  .disc-marker span {
+    max-width: 82%;
+    color: #17161c;
+    font-family: 'Segoe Print', 'Bradley Hand', 'Marker Felt', 'Comic Sans MS', cursive;
+    font-size: clamp(0.62rem, 2.6vw, 0.8rem);
+    font-weight: 700;
+    line-height: 1.05;
+    text-align: center;
+    transform: rotate(-6deg);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  /* The rainbow sheen of a disc catching the light. */
+  .disc-sheen {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: conic-gradient(
+      from 200deg,
+      transparent 0deg,
+      rgb(255 120 200 / 0.28) 30deg,
+      rgb(120 220 255 / 0.3) 60deg,
+      rgb(255 255 160 / 0.25) 90deg,
+      transparent 120deg,
+      transparent 200deg,
+      rgb(170 140 255 / 0.25) 240deg,
+      rgb(140 255 200 / 0.22) 270deg,
+      transparent 300deg
+    );
+    mix-blend-mode: screen;
+    pointer-events: none;
+  }
+
+  /* The clear plastic hub around the hole. */
+  .disc-hub {
+    position: absolute;
+    inset: 30%;
+    border-radius: 50%;
+    background:
+      radial-gradient(circle, transparent 0 34%, rgb(255 255 255 / 0.7) 36%, rgb(205 208 216 / 0.6) 60%, rgb(255 255 255 / 0.85) 62%, rgb(220 222 228 / 0.5) 100%);
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
   }
 
   .caption {
