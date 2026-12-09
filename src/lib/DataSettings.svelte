@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { importItems } from './db';
+  import { allGroups, importItems, listGroups, putGroups } from './db';
+  import type { Group } from './groups';
   import type { Item } from './model';
   import {
     MAX_IMPORT_BYTES, describePreview, exportFileName, previewImport, toCSV, toExportWithCovers,
@@ -19,7 +20,7 @@
   const active = $derived(all.filter((i) => i.deletedAt === undefined));
 
   let fileInput: HTMLInputElement;
-  let preview = $state<{ fresh: ImportItem[]; duplicates: number; invalid: number } | null>(null);
+  let preview = $state<{ fresh: ImportItem[]; duplicates: number; invalid: number; groups: Group[] } | null>(null);
   let importError = $state('');
   let importing = $state(false);
   let previewBox = $state<HTMLElement>();
@@ -56,7 +57,7 @@
   }
 
   async function exportJSON() {
-    download(JSON.stringify(await toExportWithCovers(all)), 'application/json', exportFileName('json'));
+    download(JSON.stringify(await toExportWithCovers(all, new Date(), await listGroups())), 'application/json', exportFileName('json'));
     markBackedUp();
     showToast(`Exported ${active.length} ${active.length === 1 ? 'item' : 'items'}`);
   }
@@ -92,6 +93,9 @@
     importing = true;
     try {
       const n = await importItems(preview.fresh);
+      // Groups from the file that aren't here yet; existing ones are left as they are.
+      const have = new Set((await allGroups()).map((g) => g.id));
+      await putGroups(preview.groups.filter((g) => !have.has(g.id) && !g.deletedAt));
       preview = null;
       onimported();
       showToast(`Imported ${n} ${n === 1 ? 'item' : 'items'}`);

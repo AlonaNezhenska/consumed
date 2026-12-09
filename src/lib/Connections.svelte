@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { addItem, linkItems, setMeta, unlinkItems } from './db';
+  import { addItem, createGroup, linkItems, setMeta, unlinkItems } from './db';
+  import { suggestName } from './groups';
   import { ITEM_TYPES, TYPE_LABELS, today, type Item } from './model';
   import { findByHint, hintKey, normTitle } from './meta';
   import { navigate, routeHash } from './router.svelte';
@@ -143,6 +144,13 @@
 
   <div class="actions">
     <button type="button" class="soft" aria-expanded={adding} onclick={() => (adding = !adding)}>Link to something</button>
+    {#if linked.length}
+      <button type="button" class="soft" disabled={busy} onclick={() => {
+        const all = [item, ...linked.map((l) => l.other)];
+        const name = suggestName(all.map((i) => i.title));
+        void run(() => createGroup(name, all.map((i) => i.id)), `Grouped as “${name}” on your shelf. Open it there to rename, split or add a cover.`);
+      }}>Group these on the shelf</button>
+    {/if}
     {#if canFind}
       <button type="button" class="soft" onclick={findRelated} disabled={finding}>{finding ? 'Looking…' : 'Find related'}</button>
     {/if}

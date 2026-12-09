@@ -15,14 +15,19 @@
   import { tick } from 'svelte';
   import DecorLayer from './decor/DecorLayer.svelte';
   import DecorPanel from './decor/DecorPanel.svelte';
+  import GroupView from './GroupView.svelte';
+  import { addToGroup, createGroup } from './db';
+  import { groupIndex, suggestName, type Group } from './groups';
 
   /** Everything finished, shown as covers on shelves. */
   interface Props {
     items: Item[];
     onopen: (item: Item) => void;
     onchanged: () => void;
+    /** Groups that stand together as one stack. */
+    stacks?: Group[];
   }
-  let { items, onopen, onchanged }: Props = $props();
+  let { items, onopen, onchanged, stacks = [] }: Props = $props();
 
   type GroupBy = 'genre' | 'year' | 'type' | 'own';
   const GROUP_KEY = 'consumed:shelf-group';
@@ -71,8 +76,63 @@
   const hasReading = $derived(shown.some((i) => i.type === 'book' || i.type === 'fanfiction' || i.type === 'article'));
   const hasWatching = $derived(shown.some((i) => i.type === 'movie' || i.type === 'series'));
 
+  // --- Groups: the members stand as one stack, where the first one shown would be ---
+  const byItem = $derived(groupIndex(stacks));
+  const stackAt = $derived.by(() => {
+    const shownIds = new Set(shown.map((i) => i.id));
+    const lead = new Map<string, Group>();
+    for (const g of stacks) {
+      if (g.deletedAt) continue;
+      const first = g.itemIds.find((id) => shownIds.has(id));
+      if (first) lead.set(first, g);
+    }
+    return lead;
+  });
+  const visible = $derived(shown.filter((i) => !byItem.has(i.id) || stackAt.has(i.id)));
+  const itemById = $derived(new Map(items.map((i) => [i.id, i])));
+  const membersOf = (g: Group) => g.itemIds.map((id) => itemById.get(id)).filter((i): i is Item => !!i && !i.deletedAt);
+
+  let openGroupId = $state<string | null>(null);
+  let openOrigin = $state<DOMRect | null>(null);
+  let groupView = $state<GroupView>();
+  const openGroup = $derived(stacks.find((g) => g.id === openGroupId && !g.deletedAt) ?? null);
+  async function showGroup(g: Group, el: HTMLElement) {
+    openOrigin = el.getBoundingClientRect();
+    openGroupId = g.id;
+    await tick();
+    await groupView?.show();
+  }
+
+  // --- Choosing things to group ---
+  let selecting = $state(false);
+  let chosen = $state<string[]>([]);
+  let groupName = $state('');
+  let groupMessage = $state('');
+  const chosenItems = $derived(chosen.flatMap((id) => (stackAt.get(id) ? membersOf(stackAt.get(id)!) : itemById.get(id) ? [itemById.get(id)!] : [])));
+  const chosenStacks = $derived(chosen.map((id) => stackAt.get(id)).filter((g): g is Group => !!g));
+  const choose = (id: string) => (chosen = chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
+
+  async function makeGroup() {
+    const list = chosenItems;
+    if (list.length < 2) return;
+    try {
+      // Choosing a stack and other things combines them: the stack's group takes them in.
+      const into = chosenStacks[0];
+      const name = groupName.trim() || (into ? into.name : suggestName(list.map((i) => i.title)));
+      if (into && chosenStacks.length === 1) await addToGroup(into.id, list.map((i) => i.id));
+      else await createGroup(name, list.map((i) => i.id));
+      groupMessage = `Grouped ${list.length} as “${name}”.`;
+      chosen = [];
+      groupName = '';
+      selecting = false;
+      onchanged();
+    } catch {
+      groupMessage = "Couldn't group those. Try again.";
+    }
+  }
+
   const groups = $derived.by(() => {
-    const newestFirst = [...shown].sort((a, b) => b.dateFinished.localeCompare(a.dateFinished));
+    const newestFirst = [...visible].sort((a, b) => b.dateFinished.localeCompare(a.dateFinished));
     if (groupBy === 'own') {
       // Your own shelves, in your order, empty ones included so things can be moved onto them.
       const own = layout.own;
@@ -85,7 +145,7 @@
     const map = new Map<string, Item[]>();
     const keyOf = (i: Item) =>
       groupBy === 'genre' ? (i.genre ?? '') : groupBy === 'year' ? i.dateFinished.slice(0, 4) : i.type;
-    for (const i of [...shown].sort((a, b) => b.dateFinished.localeCompare(a.dateFinished))) {
+    for (const i of newestFirst) {
       const k = keyOf(i);
       map.set(k, [...(map.get(k) ?? []), i]);
     }
@@ -390,7 +450,10 @@
   </div>
 
   <div class="bar">
-    <button type="button" class="decorate" aria-pressed={decorating} onclick={() => (decorating ? (decorating = false) : startDecorating())}>
+    <button type="button" class="decorate" aria-pressed={selecting} onclick={() => { selecting = !selecting; chosen = []; if (selecting) decorating = false; }}>
+      ▦ {selecting ? 'Done grouping' : 'Group things'}
+    </button>
+    <button type="button" class="decorate" aria-pressed={decorating} onclick={() => { selecting = false; if (decorating) decorating = false; else startDecorating(); }}>
       ✨ {decorating ? 'Done decorating' : 'Decorate'}
     </button>
     <label for="group-by">Group by</label>
@@ -534,18 +597,55 @@
             />
             <ul class="row">
               {#each rowItems as item (item.id)}
+                {@const stack = stackAt.get(item.id)}
+                {@const isChosen = chosen.includes(item.id)}
                 <li
                   data-item={item.id}
                   class:dragging={bookDrag?.id === item.id && bookDrag.moved}
                   style:--dx={bookDrag?.id === item.id ? `${bookDrag.dx}px` : undefined}
                   style:--dy={bookDrag?.id === item.id ? `${bookDrag.dy}px` : undefined}
                 >
+                  {#if stack}
+                    {@const ms = membersOf(stack)}
+                    {@const coverOf = stack.cover ? null : (stack.coverFrom ? itemById.get(stack.coverFrom) : ms[0]) ?? null}
+                    <button
+                      type="button"
+                      class="book stack-btn"
+                      class:chosen={isChosen}
+                      aria-pressed={selecting ? isChosen : undefined}
+                      style:--c={`var(--type-${(coverOf ?? item).type})`}
+                      onclick={(e) => { if (selecting) choose(item.id); else if (!decorating) void showGroup(stack, e.currentTarget); }}
+                      onpointerdown={(e) => bookDown(e, item, id)}
+                      onpointermove={bookMove}
+                      onpointerup={bookUp}
+                      onpointercancel={() => (bookDrag = null)}
+                      onkeydown={(e) => bookKey(e, item, id, ordered)}
+                    >
+                      <span class="stack" aria-hidden="true">
+                        {#each ms.filter((m) => m.id !== coverOf?.id).slice(0, 2) as b, k (b.id)}
+                          <span class="behind" style:--k={k + 1}><MediaObject type={b.type} title={b.title} cover={b.cover} seed={b.id} /></span>
+                        {/each}
+                        <span class="front"><MediaObject type={(coverOf ?? item).type} title={stack.name} cover={stack.cover ?? coverOf?.cover} seed={stack.id} /></span>
+                        {#if !decorating && !selecting}
+                          <span class="fan" style:--n={Math.min(ms.length, 6)}>
+                            {#each ms.slice(0, 6) as f, k (f.id)}
+                              <span class="fan-item" style:--k={k}><MediaObject type={f.type} title={f.title} cover={f.cover} seed={f.id} /></span>
+                            {/each}
+                          </span>
+                        {/if}
+                      </span>
+                      <span class="caption">{stack.name}</span>
+                      <span class="visually-hidden">, a group of {ms.length}: {ms.map((m) => m.title).join(', ')}.{selecting ? '' : ' Opens the group.'}</span>
+                      <span class="badge count-badge" aria-hidden="true">{ms.length}</span>
+                    </button>
+                  {:else}
                   <a
                     class="book"
                     href={routeHash.item(item.id)}
                     style:--c={`var(--type-${item.type})`}
                     draggable="false"
-                          onclick={(e) => { e.preventDefault(); if (!decorating) onopen(item); }}
+                          class:chosen={isChosen}
+                    onclick={(e) => { e.preventDefault(); if (selecting) choose(item.id); else if (!decorating) onopen(item); }}
                     onpointerdown={(e) => bookDown(e, item, id)}
                     onpointermove={bookMove}
                     onpointerup={bookUp}
@@ -561,9 +661,11 @@
                       <span class="spine" aria-hidden="true"><span class="s-icon">{TYPE_ICONS[item.type]}</span><span class="s-title">{item.title}</span></span>
                     {/if}
                     <span class="caption">{item.title}</span>
+                    {#if selecting}<span class="visually-hidden">{isChosen ? ', chosen' : ''}. Tap to {isChosen ? 'leave it out' : 'choose it'}.</span>{/if}
                     {#if decorating}<span class="visually-hidden">. Drag, or use the arrow keys, to move it.</span>{/if}
                     {#if item.audiobook}<span class="badge">🎧<span class="visually-hidden"> audiobook</span></span>{/if}
                   </a>
+                  {/if}
                 </li>
               {/each}
               {#if rowItems.length === 0}
@@ -598,6 +700,38 @@
     </form>
   {/if}
   <p class="visually-hidden" role="status">{moveMessage}</p>
+  {#if groupMessage}<p class="hint" role="status">{groupMessage}</p>{/if}
+
+  {#if selecting}
+    <div class="group-bar" role="region" aria-label="Group things">
+      {#if chosenItems.length < 2}
+        <p>Tap the things that belong together{chosenItems.length === 1 ? ', and one more' : ''}. Tap a group to add to it.</p>
+      {:else}
+        <p>{chosenItems.length} chosen{chosenStacks.length ? `, including ${chosenStacks.map((g) => `“${g.name}”`).join(' and ')}` : ''}.</p>
+        <form onsubmit={(e) => { e.preventDefault(); void makeGroup(); }}>
+          {#if chosenStacks.length !== 1}
+            <label class="visually-hidden" for="new-group-name">Name for the group</label>
+            <input id="new-group-name" bind:value={groupName} placeholder={suggestName(chosenItems.map((i) => i.title))} maxlength="120" />
+          {/if}
+          <button type="submit" class="primary">{chosenStacks.length === 1 ? `Add to “${chosenStacks[0]!.name}”` : chosenStacks.length > 1 ? 'Combine into one group' : 'Group them'}</button>
+        </form>
+      {/if}
+      <button type="button" class="link" onclick={() => { selecting = false; chosen = []; }}>Cancel</button>
+    </div>
+  {/if}
+
+  {#if openGroup}
+    <GroupView
+      bind:this={groupView}
+      group={openGroup}
+      {items}
+      groups={stacks}
+      origin={openOrigin}
+      onopen={(i) => { openGroupId = null; onopen(i); }}
+      onclose={() => (openGroupId = null)}
+      {onchanged}
+    />
+  {/if}
   {#if moveMessage && !moveMessage.startsWith('Moved')}<p class="hint">{moveMessage}</p>{/if}
 {/if}
 
@@ -1073,6 +1207,148 @@
     line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+  }
+
+  /* ---------- Groups: a stack, fanning out on hover ---------- */
+  .stack-btn {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .stack {
+    position: relative;
+    display: flex;
+    flex: 1;
+    align-items: flex-end;
+  }
+
+  .stack .front {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    align-items: flex-end;
+    width: 100%;
+  }
+
+  /* The others peek out from behind, like cards behind a folder. */
+  .stack .behind {
+    position: absolute;
+    inset: auto 0 0 0;
+    z-index: calc(2 - var(--k));
+    display: flex;
+    align-items: flex-end;
+    transform: translate(calc(var(--k) * 9%), calc(var(--k) * -6%)) rotate(calc(var(--k) * 4deg)) scale(calc(1 - var(--k) * 0.05));
+    transform-origin: 50% 100%;
+    filter: brightness(0.92);
+  }
+
+  .count-badge {
+    left: auto;
+    right: -0.3rem;
+    top: -0.4rem;
+    z-index: 3;
+    min-width: 1.4rem;
+    text-align: center;
+    font-weight: 700;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+  }
+
+  /* On hover, what's inside rises out of the stack in a fan. */
+  .fan {
+    position: absolute;
+    left: 50%;
+    bottom: 75%;
+    z-index: 5;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+  }
+
+  .fan-item {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    display: flex;
+    align-items: flex-end;
+    width: 70px;
+    opacity: 0;
+    transform: translate(-50%, 30%) scale(0.4);
+    transform-origin: 50% 100%;
+    filter: drop-shadow(0 6px 10px rgb(0 0 0 / 0.25));
+  }
+
+  @media (hover: hover) {
+    .stack-btn:hover .fan-item,
+    .stack-btn:focus-visible .fan-item {
+      --off: calc(var(--k) - (var(--n) - 1) / 2);
+      opacity: 1;
+      transform:
+        translate(calc(-50% + var(--off) * 62px), calc(-20px - (2.2 - var(--off) * var(--off) * 0.18) * 12px))
+        rotate(calc(var(--off) * 7deg));
+    }
+
+    /* Everything else steps back while a group is open in your hand. */
+    .wall:has(.stack-btn:hover) .row > li:not(:has(.stack-btn:hover)) {
+      opacity: 0.4;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .fan-item {
+      transition: transform 0.35s cubic-bezier(0.2, 0.9, 0.25, 1.15), opacity 0.25s ease;
+      transition-delay: calc(var(--k) * 35ms);
+    }
+
+    .row > li {
+      transition: opacity 0.25s ease;
+    }
+  }
+
+  /* Chosen for grouping. */
+  .book.chosen {
+    outline: 3px solid var(--accent);
+    outline-offset: 4px;
+    border-radius: var(--radius-sm);
+  }
+
+  .group-bar {
+    position: sticky;
+    bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
+    z-index: 20;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    margin-top: var(--space-3);
+    padding: var(--space-2) var(--space-4);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    box-shadow: 0 6px 24px rgb(0 0 0 / 0.2);
+  }
+
+  .group-bar p {
+    flex: 1 1 14rem;
+    margin: 0;
+    font-size: var(--text-sm);
+  }
+
+  .group-bar form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  .group-bar input {
+    min-height: var(--target);
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    color: var(--text);
   }
 
   .badge {

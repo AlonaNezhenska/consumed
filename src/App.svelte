@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { db, getItem, listDeleted, listItems, purgeExpired, purgeItem, restore, softDelete } from './lib/db';
+  import { db, getItem, listDeleted, listGroups, listItems, purgeExpired, purgeItem, restore, softDelete } from './lib/db';
+  import type { Group } from './lib/groups';
   import type { Item } from './lib/model';
   import { emptyFilters, type Filters } from './lib/library';
   import { goBack, navigate, routeHash, router, startRouter } from './lib/router.svelte';
@@ -28,6 +29,7 @@
   import { getSavedSyncHandle, loadSyncPrefs, syncWithHandle } from './lib/fileSync';
 
   let items = $state<Item[] | null>(null);
+  let stacks = $state<Group[]>([]);
   let deleted = $state<Item[]>([]);
   let failed = $state(false);
   let showOpening = $state(false);
@@ -75,7 +77,7 @@
       try {
         const outcome = await syncWithHandle(handle, allItems, { promptPermission: false });
         if (outcome.ok && outcome.result.toSave.length > 0) {
-          [items, deleted] = await Promise.all([listItems(), listDeleted()]);
+          [items, deleted, stacks] = await Promise.all([listItems(), listDeleted(), listGroups()]);
           postWidgetSnapshot(items);
         }
       } finally {
@@ -86,7 +88,7 @@
 
   async function refresh(triggerSync = false) {
     try {
-      [items, deleted] = await Promise.all([listItems(), listDeleted()]);
+      [items, deleted, stacks] = await Promise.all([listItems(), listDeleted(), listGroups()]);
       postWidgetSnapshot(items);
       if (triggerSync) scheduleAutoSync([...items, ...deleted]);
     } catch {
@@ -401,7 +403,7 @@
   {:else if router.route.name === 'year'}
     <YearView {items} onopen={open} />
   {:else if router.route.name === 'shelf'}
-    <Shelf {items} onopen={open} onchanged={() => refresh(true)} />
+    <Shelf {items} {stacks} onopen={open} onchanged={() => refresh(true)} />
   {:else if router.route.name === 'notebooks'}
     <AllNotebook {items} />
   {:else if router.route.name === 'notebook'}

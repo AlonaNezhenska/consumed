@@ -10,7 +10,8 @@
 import { SCHEMA_VERSION, newId, validateItem, type Item } from './model';
 import { fold, isExpired } from './library';
 import { mapImages, validatePages } from './notebook/page';
-import { MAX_IMPORT_BYTES, MAX_IMPORT_ITEMS, dataUrlToBlob } from './portability';
+import { MAX_IMPORT_BYTES, MAX_IMPORT_ITEMS, dataUrlToBlob, groupsFromFile, groupsToFile } from './portability';
+import type { Group } from './groups';
 
 const SYNC_ALLOWED_KEYS = new Set([
   'id', 'type', 'title', 'creator', 'status', 'dateFinished',
@@ -26,11 +27,12 @@ export interface SyncFile {
   exportedAt: string;
   syncedAt: string;
   items: (Omit<Item, 'cover' | 'notebook'> & { cover?: string; notebook?: unknown[] })[];
+  groups?: (Omit<Group, 'cover'> & { cover?: string })[];
 }
 
 export type ParseSyncResult =
   | { ok: false; message: string }
-  | { ok: true; items: Item[]; invalid: number };
+  | { ok: true; items: Item[]; invalid: number; groups: Group[] };
 
 export interface SyncMergeResult {
   added: number;
@@ -58,7 +60,7 @@ async function blobToDataUrl(blob: Blob): Promise<string> {
  * Serialises the library for two-way sync, including non-expired
  * Recently deleted items so deletes propagate to other devices.
  */
-export async function toSyncFile(items: Item[], now = new Date()): Promise<SyncFile> {
+export async function toSyncFile(items: Item[], now = new Date(), groups: readonly Group[] = []): Promise<SyncFile> {
   const nowMs = now.getTime();
   const iso = now.toISOString();
   const kept = items.filter((i) => i.deletedAt === undefined || !isExpired(i.deletedAt, nowMs));
@@ -78,6 +80,7 @@ export async function toSyncFile(items: Item[], now = new Date()): Promise<SyncF
     exportedAt: iso,
     syncedAt: iso,
     items: out,
+    ...(groups.length ? { groups: await groupsToFile(groups, true) } : {}),
   };
 }
 
@@ -91,7 +94,7 @@ export function parseSyncFile(text: string, now = Date.now()): ParseSyncResult {
     return { ok: false, message: 'That sync file is too big (100 MB at most).' };
   }
   if (text.trim() === '') {
-    return { ok: true, items: [], invalid: 0 };
+    return { ok: true, items: [], invalid: 0, groups: [] };
   }
 
   let data: unknown;
@@ -166,7 +169,7 @@ export function parseSyncFile(text: string, now = Date.now()): ParseSyncResult {
     });
   }
 
-  return { ok: true, items, invalid };
+  return { ok: true, items, invalid, groups: groupsFromFile(file.groups, now) };
 }
 
 /**

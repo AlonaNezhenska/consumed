@@ -42,7 +42,7 @@ describe('two-way file sync (M10)', () => {
 
   it('treats an empty file as an empty sync library and rejects hostile files', () => {
     const empty = parseSyncFile('   ');
-    expect(empty).toEqual({ ok: true, items: [], invalid: 0 });
+    expect(empty).toEqual({ ok: true, items: [], invalid: 0, groups: [] });
 
     const bad = parseSyncFile('{"app":"other","items":[]}');
     expect(bad.ok).toBe(false);

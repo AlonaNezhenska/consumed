@@ -44,3 +44,20 @@ Exports (M4) include `schemaVersion`, so imports from older versions can be migr
 ## Indexes
 
 `id` (primary key), `type`, `status`, `dateFinished`, `updatedAt`, `deletedAt`, and `*tags` (multi-entry, so filtering by tag is fast). Free text and blobs are not indexed.
+
+## Groups
+
+Things that stand together on the shelf as one stack, like *Adventure Time*, *Distant Lands* and *Fionna and Cake*. Stored in their own table (`groups`, since schema 3) and carried in backups and sync files. See `src/lib/groups.ts`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string | yes | |
+| `name` | string | yes | 1–120 characters |
+| `itemIds` | string[] | yes | Members in the order shown, at most 500. An item is in at most one group: adding it to one takes it out of another |
+| `cover` | Blob | no | The group's own image (JPEG, PNG or WebP, up to 2 MB) |
+| `coverFrom` | string | no | Or a member whose cover to use; otherwise the first member's |
+| `createdAt`, `updatedAt` | number | yes | Sync keeps the newer version of each group |
+| `deletedAt` | number | no | Ungrouped. A group left with nothing in it is removed |
+
+Grouping never changes the items themselves, and items are never merged.
+

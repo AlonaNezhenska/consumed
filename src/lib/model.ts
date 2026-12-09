@@ -8,7 +8,7 @@
 import type { Page } from './notebook/page';
 import { cleanLinks, cleanMeta, type ItemLink, type ItemMeta } from './meta';
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const ITEM_TYPES = [
   'book',

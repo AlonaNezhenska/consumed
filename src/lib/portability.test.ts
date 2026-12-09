@@ -12,7 +12,7 @@ const file = (items: unknown[], extra: object = {}) => JSON.stringify({ app: 'co
 describe('export', () => {
   it('includes the schema version and skips deleted items and covers', () => {
     const out = toExport([item(), item({ title: 'Gone', deletedAt: 1 }), item({ title: 'Pic', cover: new Blob(['x']) })]);
-    expect(out.schemaVersion).toBe(2);
+    expect(out.schemaVersion).toBe(3);
     expect(out.items.map((i) => i.title)).toEqual(['Dune', 'Pic']);
     expect(out.items.every((i) => !('cover' in i) && !('deletedAt' in i))).toBe(true);
   });

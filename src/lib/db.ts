@@ -4,6 +4,7 @@ import { LIMITS, SCHEMA_VERSION, newId, validateItem, type Item, type ItemInput,
 import { INVERSE, cleanLinks, cleanMeta, type ItemLink } from './meta';
 import type { LinkKind } from './search/types';
 import { validatePages, type Page } from './notebook/page';
+import { MAX_GROUPS, MAX_GROUP_ITEMS, cleanName, settle, type Group } from './groups';
 
 /**
  * Local storage in IndexedDB. Everything stays on this device.
@@ -14,6 +15,7 @@ import { validatePages, type Page } from './notebook/page';
  */
 export class ConsumedDB extends Dexie {
   items!: EntityTable<Item, 'id'>;
+  groups!: EntityTable<Group, 'id'>;
 
   constructor(name = 'consumed') {
     super(name);
@@ -25,6 +27,11 @@ export class ConsumedDB extends Dexie {
     // items need no change; genre is indexed for the shelf.
     this.version(2).stores({
       items: 'id, type, status, dateFinished, updatedAt, deletedAt, *tags, genre',
+    });
+    // v3: groups of items that stand together on the shelf.
+    this.version(3).stores({
+      items: 'id, type, status, dateFinished, updatedAt, deletedAt, *tags, genre',
+      groups: 'id, updatedAt, deletedAt, *itemIds',
     });
   }
 }
@@ -152,8 +159,145 @@ export async function purgeExpired(now = Date.now(), database: ConsumedDB = db):
   const deleted = await listDeleted(database);
   const expired = deleted.filter((i) => i.deletedAt !== undefined && isExpired(i.deletedAt, now)).map((i) => i.id);
   await database.items.bulkDelete(expired);
+  if (expired.length) await tidyGroups(database);
   return expired.length;
 }
+
+// --- Groups -------------------------------------------------------------
+
+/** Live groups, with members that still exist (deleted-but-restorable ones included). */
+export async function listGroups(database: ConsumedDB = db): Promise<Group[]> {
+  const all = await database.groups.toArray();
+  return all.filter((g) => !g.deletedAt);
+}
+
+/** Keeps groups consistent after items go away for good: see settle(). */
+async function tidyGroups(database: ConsumedDB, now = Date.now()): Promise<void> {
+  const ids = new Set((await database.items.toCollection().primaryKeys()) as string[]);
+  const changed = settle(await database.groups.toArray(), ids, now);
+  if (changed.length) await database.groups.bulkPut(changed);
+}
+
+/** Takes items out of whatever groups they're in (groups left empty are removed). */
+async function release(itemIds: readonly string[], keep: string | null, database: ConsumedDB, now: number) {
+  const set = new Set(itemIds);
+  const touched = await database.groups.where('itemIds').anyOf([...set]).toArray();
+  for (const g of touched) {
+    if (g.id === keep || g.deletedAt) continue;
+    const left = g.itemIds.filter((id) => !set.has(id));
+    const next: Group = left.length ? { ...g, itemIds: left, updatedAt: now } : { ...g, itemIds: [], deletedAt: now, updatedAt: now };
+    if (next.coverFrom && !left.includes(next.coverFrom)) delete next.coverFrom;
+    await database.groups.put(next);
+  }
+}
+
+/** Makes a group of these items, moving them out of any other group. */
+export async function createGroup(name: string, itemIds: readonly string[], database: ConsumedDB = db): Promise<Group> {
+  const ids = [...new Set(itemIds)].slice(0, MAX_GROUP_ITEMS);
+  if (ids.length === 0) throw new Error('A group needs something in it.');
+  return database.transaction('rw', database.groups, database.items, async () => {
+    if ((await database.groups.count()) >= MAX_GROUPS) throw new Error('Too many groups.');
+    const real = (await database.items.bulkGet(ids)).filter((i): i is Item => !!i).map((i) => i.id);
+    if (!real.length) throw new Error('A group needs something in it.');
+    const now = Date.now();
+    await release(real, null, database, now);
+    const g: Group = { id: newId(), name: cleanName(name), itemIds: real, createdAt: now, updatedAt: now };
+    await database.groups.add(g);
+    return g;
+  });
+}
+
+async function changeGroup(id: string, fn: (g: Group) => Group | null, database: ConsumedDB): Promise<void> {
+  await database.transaction('rw', database.groups, database.items, async () => {
+    const g = await database.groups.get(id);
+    if (!g || g.deletedAt) return;
+    const now = Date.now();
+    const next = fn({ ...g });
+    if (!next || next.itemIds.length === 0) {
+      await database.groups.put({ ...g, itemIds: [], deletedAt: now, updatedAt: now });
+      return;
+    }
+    if (next.coverFrom && !next.itemIds.includes(next.coverFrom)) delete next.coverFrom;
+    await database.groups.put({ ...next, updatedAt: now });
+  });
+}
+
+export const renameGroup = (id: string, name: string, database: ConsumedDB = db) =>
+  changeGroup(id, (g) => ({ ...g, name: cleanName(name, g.name) }), database);
+
+/** Its own image (null removes it). */
+export async function setGroupCover(id: string, cover: Blob | null, database: ConsumedDB = db): Promise<void> {
+  if (cover && (!isStorableImage(cover) || cover.size > MAX_COVER_BYTES)) throw new Error('That image is too big or not a JPEG, PNG or WebP.');
+  await changeGroup(id, (g) => {
+    if (cover) {
+      g.cover = cover;
+      delete g.coverFrom;
+    } else delete g.cover;
+    return g;
+  }, database);
+}
+
+/** Use a member's cover (null: the first member's, the default). */
+export const setGroupCoverFrom = (id: string, itemId: string | null, database: ConsumedDB = db) =>
+  changeGroup(id, (g) => {
+    delete g.cover;
+    if (itemId && g.itemIds.includes(itemId)) g.coverFrom = itemId;
+    else delete g.coverFrom;
+    return g;
+  }, database);
+
+/** Adds items (moving them out of other groups). */
+export async function addToGroup(id: string, itemIds: readonly string[], database: ConsumedDB = db): Promise<void> {
+  await database.transaction('rw', database.groups, database.items, async () => {
+    await release(itemIds, id, database, Date.now());
+    await changeGroup(id, (g) => ({ ...g, itemIds: [...new Set([...g.itemIds, ...itemIds])].slice(0, MAX_GROUP_ITEMS) }), database);
+  });
+}
+
+/** Takes items out; they stand on their own again. The group goes when empty. */
+export const removeFromGroup = (id: string, itemIds: readonly string[], database: ConsumedDB = db) =>
+  changeGroup(id, (g) => ({ ...g, itemIds: g.itemIds.filter((x) => !itemIds.includes(x)) }), database);
+
+export const reorderGroup = (id: string, itemIds: readonly string[], database: ConsumedDB = db) =>
+  changeGroup(id, (g) => {
+    const order = itemIds.filter((x) => g.itemIds.includes(x));
+    return { ...g, itemIds: [...order, ...g.itemIds.filter((x) => !order.includes(x))] };
+  }, database);
+
+/** Divides a group: these items become a new group of their own. */
+export async function splitGroup(id: string, itemIds: readonly string[], name: string, database: ConsumedDB = db): Promise<Group> {
+  return database.transaction('rw', database.groups, database.items, async () => {
+    const g = await database.groups.get(id);
+    const moving = itemIds.filter((x) => g?.itemIds.includes(x));
+    if (!g || !moving.length) throw new Error('Pick what to move.');
+    return createGroup(name, moving, database);
+  });
+}
+
+/** Combines another group into this one; the other one goes. */
+export async function combineGroups(into: string, from: string, database: ConsumedDB = db): Promise<void> {
+  if (into === from) return;
+  await database.transaction('rw', database.groups, database.items, async () => {
+    const src = await database.groups.get(from);
+    if (!src || src.deletedAt) return;
+    await addToGroup(into, src.itemIds, database);
+  });
+}
+
+/** Ungroups: the group goes, its items stay. */
+export const ungroup = (id: string, database: ConsumedDB = db) => changeGroup(id, () => null, database);
+
+/** Saves groups from a backup or sync file, then makes everything consistent. */
+export async function putGroups(groups: readonly Group[], database: ConsumedDB = db): Promise<void> {
+  if (!groups.length) return;
+  await database.transaction('rw', database.groups, database.items, async () => {
+    await database.groups.bulkPut([...groups]);
+    await tidyGroups(database);
+  });
+}
+
+/** Every group, deleted ones included (for sync). */
+export const allGroups = (database: ConsumedDB = db) => database.groups.toArray();
 
 /**
  * Saves items from an import preview, all or nothing. Each one is

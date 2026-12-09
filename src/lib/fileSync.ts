@@ -6,7 +6,8 @@
  * Falls back gracefully on browsers without File System Access (Safari,
  * Firefox) via manual merge + download in SyncSettings.svelte.
  */
-import { applySync } from './db';
+import { allGroups, applySync, putGroups } from './db';
+import { mergeGroups } from './groups';
 import type { Item } from './model';
 import { mergeLibraries, parseSyncFile, toSyncFile, type SyncMergeResult } from './sync';
 
@@ -189,11 +190,13 @@ export async function syncWithHandle(
   if (result.toSave.length > 0) {
     await applySync(result.toSave);
   }
+  const groups = mergeGroups(await allGroups(), parsed.groups);
+  await putGroups(groups.toSave);
 
-  const shouldWrite = result.remoteChanged || text.trim() === '' || result.toSave.length > 0;
+  const shouldWrite = result.remoteChanged || groups.remoteChanged || text.trim() === '' || result.toSave.length > 0 || groups.toSave.length > 0;
   if (shouldWrite) {
     try {
-      const payload = JSON.stringify(await toSyncFile(result.merged));
+      const payload = JSON.stringify(await toSyncFile(result.merged, new Date(), await allGroups()));
       const writable = await handle.createWritable();
       await writable.write(payload);
       await writable.close();
