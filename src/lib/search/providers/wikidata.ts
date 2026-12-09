@@ -215,7 +215,8 @@ export async function wikidataRelations(me: Entity, ctx: Context): Promise<Relat
       kind = 'same_universe';
     }
     const released = cat === 'series' ? firstDate(e.claims, 'P580', 'P577') : firstDate(e.claims, 'P577', 'P571');
-    hints.push({ kind, title: e.label, category: cat, provider: 'wikidata', providerId: id, ...(released ? { released } : {}) });
+    const episodes = kind === 'has_part' && cat === 'series' ? quantity(e.claims, 'P1113') : undefined;
+    hints.push({ kind, title: e.label, category: cat, provider: 'wikidata', providerId: id, ...(released ? { released } : {}), ...(episodes ? { episodes } : {}) });
   }
   const order: LinkKind[] = ['part_of', 'prequel', 'sequel', 'spinoff', 'has_part', 'adaptation_of', 'adapted_as', 'same_universe', 'related'];
   return hints.sort((a, b) => order.indexOf(a.kind) - order.indexOf(b.kind) || (a.released ?? '').localeCompare(b.released ?? '')).slice(0, 24);

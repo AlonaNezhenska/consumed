@@ -4,6 +4,7 @@ import { LIMITS, SCHEMA_VERSION, newId, validateItem, type Item, type ItemInput,
 import { INVERSE, cleanLinks, cleanMeta, type ItemLink } from './meta';
 import type { LinkKind } from './search/types';
 import { validatePages, type Page } from './notebook/page';
+import { cleanSeasons } from './episodes';
 import { MAX_GROUPS, MAX_GROUP_ITEMS, cleanName, settle, type Group } from './groups';
 
 /**
@@ -71,8 +72,30 @@ export async function updateItem(id: string, input: ItemInput, database: Consume
   // The edit form doesn't carry search details or links: keep them.
   if (input.meta === undefined && existing.meta) item.meta = existing.meta;
   if (input.links === undefined && existing.links) item.links = existing.links;
+  // Episodes are ticked off on the item page, not in the edit form: keep them (when the type still fits).
+  if (input.seasons === undefined && existing.seasons && (item.type === 'series' || item.type === 'podcast')) {
+    item.seasons = existing.seasons;
+    const seen = existing.seasons.reduce((n, s) => n + s.watched.length, 0);
+    if (seen) item.episodes = seen;
+  }
   await database.items.put(item);
   return item;
+}
+
+/** Saves seasons and ticked episodes; episodes seen follow. */
+export async function setSeasons(id: string, seasons: unknown, database: ConsumedDB = db): Promise<Item | undefined> {
+  const clean = cleanSeasons(seasons);
+  await database.items.where('id').equals(id).modify((item) => {
+    if (item.type !== 'series' && item.type !== 'podcast') return;
+    if (clean) {
+      item.seasons = clean;
+      const seen = clean.reduce((n, s) => n + s.watched.length, 0);
+      if (seen) item.episodes = seen;
+      else delete item.episodes;
+    } else delete item.seasons;
+    item.updatedAt = Date.now();
+  });
+  return database.items.get(id);
 }
 
 /** Sets or clears the search details kept with an item. */

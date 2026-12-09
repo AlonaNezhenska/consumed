@@ -22,7 +22,7 @@
   const shown = $derived(applyFilters(items, filters));
   // What's on the go right now, most recently started first.
   const current = $derived(
-    items.filter((i) => i.status === 'in_progress').sort((a, b) => b.dateFinished.localeCompare(a.dateFinished)),
+    items.filter((i) => i.status === 'in_progress' || i.status === 'revisiting').sort((a, b) => b.dateFinished.localeCompare(a.dateFinished)),
   );
   const VERB: Partial<Record<Item['type'], string>> = {
     book: 'Reading', fanfiction: 'Reading', article: 'Reading', movie: 'Watching', series: 'Watching',

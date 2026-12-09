@@ -11,6 +11,8 @@
   import { WORDS_PER_PAGE, minutesWatched } from './model';
   import { hoursText } from './insights';
   import Connections from './Connections.svelte';
+  import Episodes from './Episodes.svelte';
+  import { MOOD_ICONS, EPISODIC } from './model';
 
   interface Props {
     item: Item;
@@ -24,8 +26,10 @@
     library?: Item[];
     /** After links change. */
     onchanged?: () => void;
+    /** After episodes are ticked: quietly, without leaving the page. */
+    onepisodes?: (item: Item) => void;
   }
-  let { item, editing, onedit, ondone, onsaved, ondelete, library = [], onchanged = () => {} }: Props = $props();
+  let { item, editing, onedit, ondone, onsaved, ondelete, library = [], onchanged = () => {}, onepisodes = () => onchanged() }: Props = $props();
 
   const SOURCE_NAMES: Record<string, string> = {
     tmdb: 'TMDB', igdb: 'IGDB', googlebooks: 'Google Books', openlibrary: 'Open Library', listennotes: 'Listen Notes',
@@ -38,6 +42,7 @@
     in_progress: 'Started',
     abandoned: 'Stopped',
     want: 'Added',
+    revisiting: 'Revisiting since',
   };
 
   let root: HTMLElement;
@@ -171,6 +176,12 @@
           <dd>{length}</dd>
         </div>
       {/if}
+      {#if item.moods?.length}
+        <div>
+          <dt>Mood</dt>
+          <dd class="tags">{#each item.moods as m (m)}<span class="tag mood"><span aria-hidden="true">{MOOD_ICONS[m]}</span> {m}</span>{/each}</dd>
+        </div>
+      {/if}
       {#if item.tags.length}
         <div>
           <dt>Tags</dt>
@@ -203,6 +214,10 @@
       <button type="button" class="primary" onclick={onedit}>Edit</button>
       <button type="button" class="danger" onclick={() => ondelete(item)}>Delete</button>
     </div>
+
+    {#if EPISODIC.includes(item.type)}
+      <Episodes {item} onchanged={(saved) => { onepisodes(saved); }} />
+    {/if}
 
     <Connections {item} {library} {onchanged} />
 

@@ -16,6 +16,8 @@
   import Settings from './lib/Settings.svelte';
   import YearView from './lib/YearView.svelte';
   import Shelf from './lib/Shelf.svelte';
+  import Collections from './lib/Collections.svelte';
+  import Universes from './lib/Universes.svelte';
   import BookNotebook from './lib/notebook/BookNotebook.svelte';
   import AllNotebook from './lib/notebook/AllNotebook.svelte';
   import ShortcutsHelp from './lib/ShortcutsHelp.svelte';
@@ -180,7 +182,7 @@
   });
 
   const title = $derived(
-    router.route.name === 'list' ? 'Library' : router.route.name === 'deleted' ? 'Recently deleted' : router.route.name === 'settings' ? 'Settings' : router.route.name === 'year' ? 'Your year' : router.route.name === 'shelf' ? 'Your shelf' : router.route.name === 'notebook' || router.route.name === 'notebooks' ? 'Notebook' : router.route.name === 'item' ? (router.route.edit ? 'Edit' : 'Details') : 'consumed',
+    router.route.name === 'list' ? 'Library' : router.route.name === 'deleted' ? 'Recently deleted' : router.route.name === 'settings' ? 'Settings' : router.route.name === 'year' ? 'Your year' : router.route.name === 'shelf' ? 'Your shelf' : router.route.name === 'collections' ? 'Collections' : router.route.name === 'universes' ? 'Universes' : router.route.name === 'notebook' || router.route.name === 'notebooks' ? 'Notebook' : router.route.name === 'item' ? (router.route.edit ? 'Edit' : 'Details') : 'consumed',
   );
 
   function open(item: Item) {
@@ -404,6 +406,10 @@
     <YearView {items} onopen={open} />
   {:else if router.route.name === 'shelf'}
     <Shelf {items} {stacks} onopen={open} onchanged={() => refresh(true)} />
+  {:else if router.route.name === 'collections'}
+    <Collections {items} groups={stacks} onopen={open} onchanged={() => refresh(true)} />
+  {:else if router.route.name === 'universes'}
+    <Universes {items} groups={stacks} onopen={open} onchanged={() => refresh(true)} />
   {:else if router.route.name === 'notebooks'}
     <AllNotebook {items} />
   {:else if router.route.name === 'notebook'}

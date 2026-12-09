@@ -56,6 +56,20 @@ export async function sources(): Promise<{ id: string; name: string; categories:
   return sourceList;
 }
 
+export interface SourceStatus {
+  /** 'server': this app's search service answers; 'browser': no service here, only the free sources. */
+  mode: 'server' | 'browser';
+  on: { id: string; name: string; categories: ItemType[] }[];
+  waiting: { id: string; name: string; categories: ItemType[]; needs: string[] }[];
+}
+
+/** For Settings: which sources are on and which wait for a key. Asked fresh each time. */
+export async function sourceStatus(): Promise<SourceStatus> {
+  const r = await api<{ sources: SourceStatus['on']; waiting?: SourceStatus['waiting'] }>('/api/sources').catch(() => null);
+  if (!r) return { mode: 'browser', on: [], waiting: [] };
+  return { mode: 'server', on: r.sources ?? [], waiting: (r.waiting ?? []).filter((w) => Array.isArray(w.needs)) };
+}
+
 export const linkImportAvailable = () => mode !== 'browser';
 
 export async function searchAll(text: string, category: ItemType | null, signal?: AbortSignal): Promise<SearchAnswer> {

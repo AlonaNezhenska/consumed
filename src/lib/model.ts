@@ -7,6 +7,7 @@
  */
 import type { Page } from './notebook/page';
 import { cleanLinks, cleanMeta, type ItemLink, type ItemMeta } from './meta';
+import { cleanSeasons, progressOf, type Season } from './episodes';
 
 export const SCHEMA_VERSION = 3;
 
@@ -24,7 +25,7 @@ export const ITEM_TYPES = [
 ] as const;
 export type ItemType = (typeof ITEM_TYPES)[number];
 
-export const ITEM_STATUSES = ['finished', 'in_progress', 'abandoned', 'want'] as const;
+export const ITEM_STATUSES = ['finished', 'in_progress', 'abandoned', 'want', 'revisiting'] as const;
 export type ItemStatus = (typeof ITEM_STATUSES)[number];
 
 /** Human labels, kept next to the values so the UI stays consistent. */
@@ -52,7 +53,28 @@ export const STATUS_LABELS: Record<ItemStatus, string> = {
   in_progress: 'In progress',
   abandoned: 'Stopped',
   want: 'Want to try',
+  revisiting: 'Revisiting',
 };
+
+/** Finished before: on the shelf and in the totals (a re-read, a rewatch). */
+export const DONE_STATUSES: readonly ItemStatus[] = ['finished', 'revisiting'];
+/** Being read, watched or played right now. */
+export const ACTIVE_STATUSES: readonly ItemStatus[] = ['in_progress', 'revisiting'];
+
+/** How something felt. A short fixed list, so filtering by mood works across the library. */
+export const MOODS = [
+  'cozy', 'funny', 'heartwarming', 'romantic', 'hopeful', 'inspiring', 'relaxing', 'nostalgic',
+  'thought-provoking', 'sad', 'bittersweet', 'tense', 'dark', 'scary', 'intense', 'adventurous', 'weird', 'mind-blowing',
+] as const;
+export type Mood = (typeof MOODS)[number];
+export const MOOD_ICONS: Record<Mood, string> = {
+  cozy: '🧸', funny: '😂', heartwarming: '🥹', romantic: '💞', hopeful: '🌱', inspiring: '✨', relaxing: '🌿', nostalgic: '📼',
+  'thought-provoking': '🤔', sad: '😢', bittersweet: '🍋', tense: '😬', dark: '🌑', scary: '👻', intense: '🔥', adventurous: '🧭', weird: '🌀', 'mind-blowing': '🤯',
+};
+export const MAX_MOODS = 5;
+
+/** Types that can be followed episode by episode. */
+export const EPISODIC: readonly ItemType[] = ['series', 'podcast'];
 
 export const LIMITS = {
   title: 200,
@@ -110,6 +132,10 @@ export interface Item {
   meta?: ItemMeta;
   /** Links to other items: series, seasons, sequels, adaptations, spin-offs… */
   links?: ItemLink[];
+  /** How it felt, from MOODS. */
+  moods?: Mood[];
+  /** Series and podcasts: seasons and which episodes you've seen. */
+  seasons?: Season[];
   createdAt: number;
   updatedAt: number;
   /** Set when moved to Recently deleted; absent while active. */
@@ -134,6 +160,8 @@ export interface ItemInput {
   episodes?: unknown;
   meta?: unknown;
   links?: unknown;
+  moods?: unknown;
+  seasons?: unknown;
 }
 
 export type FieldError = { field: keyof ItemInput; message: string };
@@ -333,6 +361,20 @@ export function validateItem(input: ItemInput, now = new Date()): ValidationResu
   if (meta) value.meta = meta;
   const links = cleanLinks(input.links);
   if (links) value.links = links;
+  // Moods: only known ones, at most five, no repeats.
+  if (Array.isArray(input.moods)) {
+    const moods = [...new Set(input.moods.filter((m): m is Mood => (MOODS as readonly unknown[]).includes(m)))].slice(0, MAX_MOODS);
+    if (moods.length) value.moods = moods;
+  }
+  if ((EPISODIC as readonly string[]).includes(type as string)) {
+    const seasons = cleanSeasons(input.seasons);
+    if (seasons) {
+      value.seasons = seasons;
+      // Episodes seen follow the tracker, so watch time adds up.
+      const { watched } = progressOf(seasons);
+      if (watched) value.episodes = watched;
+    }
+  }
   return { ok: true, value, warnings };
 }
 

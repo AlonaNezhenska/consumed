@@ -12,6 +12,8 @@
  *   #/settings         Settings
  *   #/year             Your year
  *   #/shelf            Everything finished, as covers
+ *   #/collections      Your collections (groups)
+ *   #/universes        Everything joined up through links
  *   #/notebook         Every notebook page, to leaf through
  *   #/item/<id>/notebook[/<n>]  One item's notebook, at page n
  */
@@ -26,7 +28,9 @@ export type Route =
   | { name: 'deleted' }
   | { name: 'settings' }
   | { name: 'year' }
-  | { name: 'shelf' };
+  | { name: 'shelf' }
+  | { name: 'collections' }
+  | { name: 'universes' };
 
 // Ids are UUIDs; anything else is treated as an unknown page.
 const ITEM_RE = /^#\/item\/([0-9a-f-]{36})(\/edit)?$/i;
@@ -59,6 +63,8 @@ export function parseHash(hash: string): Route {
   if (hash === '#/settings') return { name: 'settings' };
   if (hash === '#/year') return { name: 'year' };
   if (hash === '#/shelf') return { name: 'shelf' };
+  if (hash === '#/collections') return { name: 'collections' };
+  if (hash === '#/universes') return { name: 'universes' };
   const qIdx = hash.indexOf('?');
   const query = qIdx >= 0 ? hash.slice(qIdx + 1) : '';
   return { name: 'home', ...parseHomeQuery(query) };
@@ -80,6 +86,8 @@ export const routeHash = {
   settings: '#/settings',
   year: '#/year',
   shelf: '#/shelf',
+  collections: '#/collections',
+  universes: '#/universes',
   notebooks: '#/notebook',
   /** n counts from 0; the address shows it from 1. */
   notebook: (id: string, n = 0) => (n > 0 ? `#/item/${id}/notebook/${n + 1}` : `#/item/${id}/notebook`),

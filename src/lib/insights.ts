@@ -4,7 +4,7 @@
  */
 import { ITEM_TYPES, TYPE_LABELS, minutesWatched, wordsOf, type Item, type ItemType } from './model';
 
-export const finished = (items: Item[]) => items.filter((i) => i.status === 'finished' && i.deletedAt === undefined);
+export const finished = (items: Item[]) => items.filter((i) => (i.status === 'finished' || i.status === 'revisiting') && i.deletedAt === undefined);
 
 /** YYYY-MM-DD → finished items that day, for one year. */
 export function dayMap(items: Item[], year: number): Map<string, Item[]> {

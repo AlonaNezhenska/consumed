@@ -20,7 +20,7 @@
   const blank = (): Draft => ({
     type: 'book', title: '', creator: '', status: 'finished',
     dateFinished: today(), rating: null, note: '', tags: '',
-    genre: '', audiobook: false, pages: '', words: '', minutes: '', episodes: '',
+    genre: '', audiobook: false, pages: '', words: '', minutes: '', episodes: '', moods: [],
   });
 
   let dialog: HTMLDialogElement;

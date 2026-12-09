@@ -1,0 +1,90 @@
+/**
+ * Universes: everything joined up through links (sequels, spin-offs,
+ * seasons, adaptations, same universe). Worked out from the links each
+ * time, so they never go out of date; only a name you give one is stored.
+ */
+import { suggestName } from './groups';
+import { minutesWatched, wordsOf, type Item, type ItemType } from './model';
+import type { LinkKind } from './search/types';
+
+export interface Universe {
+  /** Stable while its members stay: the smallest member id. */
+  id: string;
+  name: string;
+  /** In story order where known: by release date, then when you finished it. */
+  items: Item[];
+  types: ItemType[];
+  /** Finished, out of all of it. */
+  done: number;
+  /** About how long it all took you, in minutes. */
+  minutes: number;
+}
+
+/** "Related" is too loose to pull things into one universe. */
+const JOINS: readonly LinkKind[] = ['part_of', 'has_part', 'sequel', 'prequel', 'adaptation_of', 'adapted_as', 'spinoff', 'same_universe'];
+
+const NAMES_KEY = 'consumed:universe-names';
+
+export function readNames(): Record<string, string> {
+  try {
+    const raw = JSON.parse(localStorage.getItem(NAMES_KEY) ?? '{}') as unknown;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    return Object.fromEntries(Object.entries(raw).filter(([k, v]) => /^[0-9a-z-]{1,64}$/i.test(k) && typeof v === 'string' && v.trim() && v.length <= 120));
+  } catch {
+    return {};
+  }
+}
+
+export function saveName(id: string, name: string): Record<string, string> {
+  const names = readNames();
+  if (name.trim()) names[id] = name.trim().slice(0, 120);
+  else delete names[id];
+  try {
+    localStorage.setItem(NAMES_KEY, JSON.stringify(names));
+  } catch {
+    /* not remembered */
+  }
+  return names;
+}
+
+const when = (i: Item) => i.meta?.released ?? i.dateFinished;
+
+export function findUniverses(items: readonly Item[], names: Record<string, string> = {}): Universe[] {
+  const live = items.filter((i) => i.deletedAt === undefined);
+  const byId = new Map(live.map((i) => [i.id, i]));
+  const parent = new Map<string, string>(live.map((i) => [i.id, i.id]));
+  const find = (x: string): string => {
+    let r = x;
+    while (parent.get(r) !== r) r = parent.get(r)!;
+    parent.set(x, r);
+    return r;
+  };
+  for (const i of live) {
+    for (const l of i.links ?? []) {
+      if (!JOINS.includes(l.kind) || !byId.has(l.to)) continue;
+      const a = find(i.id);
+      const b = find(l.to);
+      if (a !== b) parent.set(a < b ? b : a, a < b ? a : b);
+    }
+  }
+  const sets = new Map<string, Item[]>();
+  for (const i of live) {
+    const r = find(i.id);
+    sets.set(r, [...(sets.get(r) ?? []), i]);
+  }
+  const out: Universe[] = [];
+  for (const members of sets.values()) {
+    if (members.length < 2) continue;
+    const sortedItems = [...members].sort((a, b) => when(a).localeCompare(when(b)) || a.title.localeCompare(b.title));
+    const id = members.map((m) => m.id).sort()[0]!;
+    out.push({
+      id,
+      name: names[id] ?? suggestName(sortedItems.map((m) => m.title)),
+      items: sortedItems,
+      types: [...new Set(sortedItems.map((m) => m.type))],
+      done: sortedItems.filter((m) => m.status === 'finished' || m.status === 'revisiting').length,
+      minutes: Math.round(sortedItems.reduce((n, m) => n + (m.status === 'want' ? 0 : wordsOf(m) / 250 + minutesWatched(m)), 0)),
+    });
+  }
+  return out.sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name));
+}

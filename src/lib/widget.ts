@@ -76,7 +76,7 @@ export function buildWidgetSnapshot(items: Item[], now = new Date()): WidgetSnap
   const yearCount = finished.filter((i) => i.dateFinished.startsWith(yearPrefix)).length;
 
   const inProgress = active
-    .filter((i) => i.status === 'in_progress')
+    .filter((i) => i.status === 'in_progress' || i.status === 'revisiting')
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, MAX_WIDGET_IN_PROGRESS)
     .map(toWidgetItem);

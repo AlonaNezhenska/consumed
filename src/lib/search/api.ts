@@ -77,6 +77,8 @@ export async function handleApi(req: Request, opts: ApiOptions): Promise<Respons
       case 'sources':
         return json({
           sources: PROVIDERS.filter((x) => available(x, ctx, 'server')).map((x) => ({ id: x.id, name: x.name, attribution: x.attribution, categories: x.categories })),
+          // Which sources wait for a key: names only, never the keys themselves.
+          waiting: PROVIDERS.filter((x) => x.needs?.length && !available(x, ctx, 'server')).map((x) => ({ id: x.id, name: x.name, categories: x.categories, needs: x.needs })),
           link: true,
         }, 200, 'private, max-age=300');
       case 'search': {

@@ -24,6 +24,8 @@ export interface Draft {
   words: string;
   minutes: string;
   episodes: string;
+  /** Picked moods (see MOODS). */
+  moods: string[];
 }
 
 const NUMBER_FIELDS = ['pages', 'words', 'minutes', 'episodes'] as const;
@@ -52,6 +54,7 @@ export function loadDraft(): Draft | null {
       words: str(d.words),
       minutes: str(d.minutes),
       episodes: str(d.episodes),
+      moods: Array.isArray(d.moods) ? d.moods.filter((m): m is string => typeof m === 'string').slice(0, 5) : [],
     };
   } catch {
     return null;
@@ -76,7 +79,7 @@ export function clearDraft(): void {
 
 /** A draft is worth restoring only if something was actually typed. */
 export function hasContent(d: Draft): boolean {
-  return [d.title, d.creator, d.note, d.tags, d.genre, d.pages, d.words, d.minutes, d.episodes].some((v) => v.trim() !== '') || d.rating !== null;
+  return [d.title, d.creator, d.note, d.tags, d.genre, d.pages, d.words, d.minutes, d.episodes].some((v) => v.trim() !== '') || d.rating !== null || (d.moods?.length ?? 0) > 0;
 }
 
 /** Form state -> what validation and storage expect. Shared by add and edit. */
@@ -92,6 +95,7 @@ export function draftToInput(d: Draft): ItemInput {
     tags: parseTags(d.tags),
     genre: d.genre,
     audiobook: d.audiobook,
+    moods: d.moods ?? [],
     ...Object.fromEntries(NUMBER_FIELDS.map((f) => [f, toNumber(d[f])])),
   };
 }
@@ -120,5 +124,6 @@ export function draftFromItem(item: Item): Draft {
     words: item.words ? String(item.words) : '',
     minutes: item.minutes ? String(item.minutes) : '',
     episodes: item.episodes ? String(item.episodes) : '',
+    moods: [...(item.moods ?? [])],
   };
 }

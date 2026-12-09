@@ -93,7 +93,7 @@ test('reading now: notes and quotes, audiobooks, words read', async ({ page }) =
   for (let i = 1; i <= 10; i++) await page.mouse.move(area!.x + area!.width * (0.15 + i * 0.05), area!.y + area!.height * (0.85 - (i % 2) * 0.03));
   await page.mouse.up();
   await expect(book.locator('svg.ink path')).toHaveCount(1);
-  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
   await noSideScroll(page, 'notebook');
   await page.screenshot({ path: `test-results/notebook-${test.info().project.name}.png`, fullPage: true });
 

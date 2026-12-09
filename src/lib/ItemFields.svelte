@@ -8,6 +8,9 @@
     TYPE_LABELS,
     today,
     yesterday,
+    MOODS,
+    MOOD_ICONS,
+    MAX_MOODS,
     type FieldError,
   } from './model';
   import type { Draft } from './draft';
@@ -261,6 +264,20 @@
     </fieldset>
   {/if}
 
+  <fieldset class="field" data-field="moods" tabindex="-1">
+    <legend>Mood <span class="opt">up to {MAX_MOODS}</span></legend>
+    <div class="moods">
+      {#each MOODS as m (m)}
+        {@const on = form.moods.includes(m)}
+        <label class="mood" class:on>
+          <input type="checkbox" checked={on} disabled={!on && form.moods.length >= MAX_MOODS}
+            onchange={() => (form.moods = on ? form.moods.filter((x) => x !== m) : [...form.moods, m])} />
+          <span aria-hidden="true">{MOOD_ICONS[m]}</span>{m}
+        </label>
+      {/each}
+    </div>
+  </fieldset>
+
   <div class="field">
     <label for={id('tags')}>Tags</label>
     <input id={id('tags')} data-field="tags" bind:value={form.tags} autocomplete="off" placeholder="sci-fi, Rome" aria-describedby={id('h-tags')} />
@@ -370,7 +387,7 @@
 <fieldset class="field" data-field="status" tabindex="-1">
   <legend>Status</legend>
   <div class="when status">
-    {#each ['want', 'in_progress', 'finished', 'abandoned'] as const as st (st)}
+    {#each ['want', 'in_progress', 'finished', 'revisiting', 'abandoned'] as const as st (st)}
       <label class="seg" class:on={form.status === st}>
         <input type="radio" name={id('status')} value={st} bind:group={form.status} />
         {STATUS_LABELS[st]}
@@ -379,7 +396,7 @@
   </div>
 </fieldset>
 
-{#if form.status === 'finished'}
+{#if form.status === 'finished' || form.status === 'revisiting'}
   <fieldset class="field" data-field="rating" tabindex="-1">
     <legend>Rating</legend>
     <div class="stars">
@@ -560,6 +577,55 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+  }
+
+  .moods {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+
+  .mood {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    min-height: 2.4rem;
+    padding: 0 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+
+  .mood input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+  }
+
+  .mood.on {
+    border: 2px solid var(--accent);
+    background: var(--surface);
+    font-weight: 700;
+  }
+
+  .mood:has(input:focus-visible) {
+    outline: 3px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .mood:has(input:disabled) {
+    opacity: 0.5;
+    cursor: default;
+  }
+
+  .opt {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-weight: 400;
   }
 
   .chip {

@@ -58,6 +58,8 @@ export interface RelationHint {
   providerId?: string;
   released?: string;
   coverUrl?: string;
+  /** Seasons: how many episodes it has. */
+  episodes?: number;
 }
 
 export interface MediaResult {

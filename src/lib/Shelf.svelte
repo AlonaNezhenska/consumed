@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ITEM_TYPES, TYPE_ICONS, TYPE_LABELS, type Item, type ItemType } from './model';
+  import { ITEM_TYPES, MOODS, MOOD_ICONS, TYPE_ICONS, TYPE_LABELS, minutesWatched, wordsOf, type Item, type ItemType, type Mood } from './model';
   import { bigNumber, finished, hoursText, totals } from './insights';
   import { GENRES } from './genres';
   import { AIError, isReady, loadAI, suggestGenres } from './ai';
@@ -71,7 +71,83 @@
 
   const done = $derived(finished(items));
   const presentTypes = $derived(ITEM_TYPES.filter((t) => done.some((i) => i.type === t)));
-  const shown = $derived(types.length ? done.filter((i) => types.includes(i.type)) : done);
+  // --- Sorting and filtering ---
+  type SortBy = 'mine' | 'recent' | 'oldest' | 'title' | 'creator' | 'rating' | 'longest' | 'added';
+  const SORT_KEY = 'consumed:shelf-sort';
+  const SORTS: { id: SortBy; label: string }[] = [
+    { id: 'mine', label: 'Your arrangement' },
+    { id: 'recent', label: 'Recently finished' },
+    { id: 'oldest', label: 'Finished longest ago' },
+    { id: 'title', label: 'Title A–Z' },
+    { id: 'creator', label: 'Author or creator' },
+    { id: 'rating', label: 'Highest rated' },
+    { id: 'longest', label: 'Longest' },
+    { id: 'added', label: 'Recently added' },
+  ];
+  let sortBy = $state<SortBy>(readSort());
+  function readSort(): SortBy {
+    try {
+      const v = localStorage.getItem(SORT_KEY);
+      return SORTS.some((s) => s.id === v) ? (v as SortBy) : 'mine';
+    } catch {
+      return 'mine';
+    }
+  }
+  $effect(() => {
+    try {
+      localStorage.setItem(SORT_KEY, sortBy);
+    } catch {
+      /* not remembered */
+    }
+  });
+  /** About how long it takes: reading at 250 words a minute, or watching and listening time. */
+  const timeOf = (i: Item) => (wordsOf(i) ? wordsOf(i) / 250 : minutesWatched(i));
+  const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+  const bareTitle = (t: string) => t.replace(/^(the|a|an)\s+/i, '');
+  function sorted(list: Item[]): Item[] {
+    const by = sortBy;
+    const out = [...list];
+    const recent = (a: Item, b: Item) => b.dateFinished.localeCompare(a.dateFinished) || b.updatedAt - a.updatedAt;
+    if (by === 'mine' || by === 'recent') return out.sort(recent);
+    if (by === 'oldest') return out.sort((a, b) => -recent(a, b));
+    if (by === 'title') return out.sort((a, b) => collator.compare(bareTitle(a.title), bareTitle(b.title)));
+    if (by === 'creator') return out.sort((a, b) => (a.creator ? 0 : 1) - (b.creator ? 0 : 1) || collator.compare(a.creator ?? '', b.creator ?? '') || collator.compare(a.title, b.title));
+    if (by === 'rating') return out.sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || recent(a, b));
+    if (by === 'longest') return out.sort((a, b) => timeOf(b) - timeOf(a) || recent(a, b));
+    return out.sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  let filtersOpen = $state(false);
+  let moods = $state<Mood[]>([]);
+  let minRating = $state(0);
+  let statusOnly = $state<'' | 'finished' | 'revisiting'>('');
+  let audio = $state<'' | 'only' | 'none'>('');
+  let tag = $state('');
+  let year = $state('');
+  const presentMoods = $derived(MOODS.filter((m) => done.some((i) => i.moods?.includes(m))));
+  const presentTags = $derived([...new Set(done.flatMap((i) => i.tags))].sort((a, b) => collator.compare(a, b)));
+  const presentYears = $derived([...new Set(done.map((i) => i.dateFinished.slice(0, 4)))].sort().reverse());
+  const filterCount = $derived(moods.length + (minRating ? 1 : 0) + (statusOnly ? 1 : 0) + (audio ? 1 : 0) + (tag ? 1 : 0) + (year ? 1 : 0));
+  function clearFilters() {
+    moods = [];
+    minRating = 0;
+    statusOnly = '';
+    audio = '';
+    tag = '';
+    year = '';
+  }
+  const shown = $derived(
+    done.filter(
+      (i) =>
+        (!types.length || types.includes(i.type)) &&
+        (!moods.length || moods.some((m) => i.moods?.includes(m))) &&
+        (!minRating || (i.rating ?? 0) >= minRating) &&
+        (!statusOnly || i.status === statusOnly) &&
+        (!audio || (audio === 'only' ? i.audiobook === true : i.audiobook !== true)) &&
+        (!tag || i.tags.includes(tag)) &&
+        (!year || i.dateFinished.startsWith(year)),
+    ),
+  );
   const sum = $derived(totals(shown, includeAudio));
   const hasReading = $derived(shown.some((i) => i.type === 'book' || i.type === 'fanfiction' || i.type === 'article'));
   const hasWatching = $derived(shown.some((i) => i.type === 'movie' || i.type === 'series'));
@@ -132,7 +208,7 @@
   }
 
   const groups = $derived.by(() => {
-    const newestFirst = [...visible].sort((a, b) => b.dateFinished.localeCompare(a.dateFinished));
+    const newestFirst = sorted(visible);
     if (groupBy === 'own') {
       // Your own shelves, in your order, empty ones included so things can be moved onto them.
       const own = layout.own;
@@ -410,6 +486,12 @@
   }
 </script>
 
+<nav class="view-tabs" aria-label="Ways to see your things">
+  <a href={routeHash.shelf} aria-current="page">Shelf</a>
+  <a href={routeHash.collections} onclick={(e) => { e.preventDefault(); navigate(routeHash.collections); }}>Collections</a>
+  <a href={routeHash.universes} onclick={(e) => { e.preventDefault(); navigate(routeHash.universes); }}>Universes</a>
+</nav>
+
 {#if done.length === 0}
   <p class="empty">Nothing finished yet. When you mark something finished, it goes on your shelf.</p>
 {:else}
@@ -463,7 +545,85 @@
       <option value="type">Type</option>
       <option value="own">Your own layout</option>
     </select>
+    <label for="sort-by">Sort</label>
+    <select id="sort-by" bind:value={sortBy}>
+      {#each SORTS as so (so.id)}<option value={so.id}>{so.label}</option>{/each}
+    </select>
+    <button type="button" class="decorate" aria-expanded={filtersOpen} aria-controls="shelf-filters" onclick={() => (filtersOpen = !filtersOpen)}>
+      ⚲ Filter{filterCount ? ` (${filterCount})` : ''}
+    </button>
   </div>
+  {#if sortBy !== 'mine' && decorating}
+    <p class="hint">Dragging things into your own order works with Sort set to “Your arrangement”.</p>
+  {/if}
+
+  {#if filtersOpen}
+    <div class="more-filters" id="shelf-filters">
+      {#if presentMoods.length}
+        <fieldset>
+          <legend>Mood</legend>
+          <div class="f-chips">
+            {#each presentMoods as m (m)}
+              <button type="button" class="chip" aria-pressed={moods.includes(m)} onclick={() => (moods = moods.includes(m) ? moods.filter((x) => x !== m) : [...moods, m])}>
+                <span aria-hidden="true">{MOOD_ICONS[m]}</span>{m}
+              </button>
+            {/each}
+          </div>
+        </fieldset>
+      {/if}
+      <div class="f-row">
+        <label>
+          <span>Rating</span>
+          <select bind:value={minRating}>
+            <option value={0}>Any</option>
+            <option value={3}>★★★ and up</option>
+            <option value={4}>★★★★ and up</option>
+            <option value={5}>★★★★★ only</option>
+          </select>
+        </label>
+        <label>
+          <span>Status</span>
+          <select bind:value={statusOnly}>
+            <option value="">Finished and revisiting</option>
+            <option value="finished">Finished</option>
+            <option value="revisiting">Revisiting</option>
+          </select>
+        </label>
+        {#if done.some((i) => i.audiobook)}
+          <label>
+            <span>Audiobooks</span>
+            <select bind:value={audio}>
+              <option value="">Included</option>
+              <option value="only">Only audiobooks</option>
+              <option value="none">Leave out</option>
+            </select>
+          </label>
+        {/if}
+        {#if presentYears.length > 1}
+          <label>
+            <span>Year</span>
+            <select bind:value={year}>
+              <option value="">Any year</option>
+              {#each presentYears as y (y)}<option value={y}>{y}</option>{/each}
+            </select>
+          </label>
+        {/if}
+        {#if presentTags.length}
+          <label>
+            <span>Tag</span>
+            <select bind:value={tag}>
+              <option value="">Any tag</option>
+              {#each presentTags as t (t)}<option value={t}>{t}</option>{/each}
+            </select>
+          </label>
+        {/if}
+      </div>
+      <p class="f-sum" role="status">
+        {shown.length} of {done.length} shown.
+        {#if filterCount}<button type="button" class="link" onclick={clearFilters}>Clear filters</button>{/if}
+      </p>
+    </div>
+  {/if}
 
   {#if decorating}
     <DecorPanel
@@ -529,7 +689,7 @@
     {@const id = shelfId(g.key)}
     {@const th = themeFor(id)}
     {@const pieces = layout.shelves[id] ?? []}
-    {@const ordered = applyOrder(g.list, layout.order[id])}
+    {@const ordered = sortBy === 'mine' ? applyOrder(g.list, layout.order[id]) : g.list}
     {@const rows = rowsOf(ordered)}
     <section class="shelf" aria-labelledby={`sh-${g.key || 'none'}`}>
       <div class="shelf-head">
@@ -824,6 +984,7 @@
 
   .bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     margin-bottom: var(--space-3);
@@ -1207,6 +1368,81 @@
     line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+  }
+
+  .view-tabs {
+    display: inline-flex;
+    gap: var(--space-1);
+    margin-bottom: var(--space-3);
+    padding: 0.25rem;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+  }
+
+  .view-tabs a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--target);
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-pill);
+    color: var(--text);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .view-tabs a[aria-current='page'] {
+    background: var(--surface);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.15);
+  }
+
+  .more-filters {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin: 0 0 var(--space-4);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+  }
+
+  .more-filters fieldset {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .more-filters legend,
+  .f-row label span {
+    margin-bottom: 0.25rem;
+    font-size: var(--text-sm);
+    font-weight: 700;
+  }
+
+  .f-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+
+  .f-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+
+  .f-row label {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .f-row select {
+    min-height: var(--target);
+  }
+
+  .f-sum {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
   }
 
   /* ---------- Groups: a stack, fanning out on hover ---------- */

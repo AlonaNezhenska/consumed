@@ -101,6 +101,7 @@ export function parseTmdbDetails(kind: 'movie' | 'tv', data: unknown, collection
       relations.push({
         kind: 'has_part', title: `${m.title}: ${name}`, category: 'series', provider: 'tmdb',
         providerId: `${m.providerId}/season/${n}`,
+        ...(typeof s.episode_count === 'number' && s.episode_count > 0 ? { episodes: Math.min(Math.round(s.episode_count), 2000) } : {}),
         ...(date(s.air_date) ? { released: date(s.air_date) } : {}), ...(poster(s.poster_path) ? { coverUrl: poster(s.poster_path) } : {}),
       });
     }
