@@ -656,7 +656,8 @@
     padding: 5%;
     overflow: hidden;
     border-radius: 2px;
-    background: repeating-linear-gradient(180deg, #fbf8ef 0 0.6rem, rgb(80 120 200 / 0.25) 0.6rem calc(0.6rem + 1px));
+    padding-top: calc(5% + 0.3rem);
+    background: linear-gradient(180deg, var(--c) 0 0.3rem, #fbf8ef 0.3rem);
   }
 
   .f-label img {
