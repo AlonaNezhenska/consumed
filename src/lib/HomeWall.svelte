@@ -134,14 +134,15 @@
             {/if}
           </div>
         {:else}
-          <div class="cards-layer" aria-label="Your consumed wall">
+          <div class="cards-layer" role="group" aria-label="Your consumed wall">
             {#each visibleCards as card (card.item.id)}
               <a
                 class="wall-card"
                 href={routeHash.item(card.item.id)}
                 onclick={(e) => { e.preventDefault(); onopen(card.item); }}
-                style:transform={`translate(-50%, -50%) translate3d(${card.x.toFixed(1)}px, ${card.y.toFixed(1)}px, 0) perspective(900px) rotateY(${card.rotateY.toFixed(1)}deg) rotateX(${card.rotateX.toFixed(1)}deg) scale(${card.scale.toFixed(3)})`}
+                style:transform={`translate(-50%, -50%) translate3d(${card.x.toFixed(1)}px, ${card.y.toFixed(1)}px, 0) perspective(900px) rotate(${card.rotate.toFixed(1)}deg) rotateY(${card.rotateY.toFixed(1)}deg) rotateX(${card.rotateX.toFixed(1)}deg) scale(${card.scale.toFixed(3)})`}
                 style:opacity={card.opacity}
+                style:z-index={Math.round(card.scale * 100)}
               >
                 <div class="card-media">
                   <Cover cover={card.item.cover} type={card.item.type} />

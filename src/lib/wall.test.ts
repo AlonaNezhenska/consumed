@@ -39,6 +39,16 @@ describe('curved home wall (M13)', () => {
     }
   });
 
+  it('works like a fish-eye: cards grow and tilt towards the edges', () => {
+    const items = makeItems(200);
+    const visible = computeVisibleWallCards(items, 600, 0, 390, 844, 90);
+    const byDist = [...visible].sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y));
+    const inner = byDist[0]!;
+    const outer = byDist[byDist.length - 1]!;
+    expect(outer.scale).toBeGreaterThan(inner.scale);
+    expect(Math.abs(outer.rotate)).toBeGreaterThan(Math.abs(inner.rotate));
+  });
+
   it('returns an empty list when there are no items', () => {
     expect(computeVisibleWallCards([], 0, 0, 390, 844)).toEqual([]);
   });

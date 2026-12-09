@@ -16,6 +16,8 @@ export interface WallCard {
   /** 3D bend angles (deg) and depth scale. */
   rotateY: number;
   rotateX: number;
+  /** In-plane tilt (deg): the grid lines bend like a fish-eye lens. */
+  rotate: number;
   scale: number;
   opacity: number;
 }
@@ -34,12 +36,13 @@ export interface WallMetrics {
 }
 
 export function getWallMetrics(count: number, viewportW: number, viewportH: number): WallMetrics {
-  const cols = viewportW < 520 ? 3 : viewportW < 800 ? 4 : viewportW < 1100 ? 5 : 6;
-  const cellW = Math.min(210, Math.max(104, Math.floor((viewportW - 8) / cols)));
-  const cardW = Math.round(cellW * 0.84);
-  // Cover (3:4) plus two lines of text plus breathing room.
-  const cellH = Math.round((cardW * 4) / 3 + 62);
-  const topPad = Math.round(Math.max(cellH * 0.55, viewportH / 2 - cellH * 1.25));
+  // A fine grid, wider than the screen, so the lens always has cards to bend at the edges.
+  const cellW = viewportW < 520 ? 92 : viewportW < 1100 ? 122 : 142;
+  const cols = Math.ceil(viewportW / cellW) + 1;
+  const cardW = Math.round(cellW * 0.8);
+  // Cover (3:4) plus a line of title and a little room.
+  const cellH = Math.round((cardW * 4) / 3 + 46);
+  const topPad = Math.round(cellH * 0.4);
   const rows = Math.max(1, Math.ceil(count / cols));
   const totalHeight = Math.max(viewportH, topPad + rows * cellH + Math.round(viewportH * 0.5));
   const maxScrollY = Math.max(0, totalHeight - viewportH);
@@ -47,8 +50,9 @@ export function getWallMetrics(count: number, viewportW: number, viewportH: numb
 }
 
 /**
- * Computes only the visible cards around the central energy orb.
- * Cards passing near the center orb curve outward and bend in 3D.
+ * Fish-eye wall (materials: OpenPurpose reference). The flat grid is seen through a lens
+ * centred on the ball: cards near the middle are small and drawn in close around it,
+ * cards towards the edges swell and spread, and the grid lines bend with them.
  */
 export function computeVisibleWallCards(
   items: Item[],
@@ -64,9 +68,15 @@ export function computeVisibleWallCards(
   const halfW = viewportW / 2;
   const halfH = viewportH / 2;
   const gridWidth = cols * cellW;
+  // Lens radius: the half-diagonal of the screen.
+  const R = Math.hypot(halfW, halfH);
 
-  const firstRow = Math.max(0, Math.floor((scrollY - topPad) / cellH) - 1);
-  const lastRow = Math.min(Math.ceil(items.length / cols) - 1, Math.ceil((scrollY + viewportH - topPad) / cellH) + 1);
+  // The lens squeezes the middle, so rows a little beyond the screen can still show.
+  const firstRow = Math.max(0, Math.floor((scrollY - topPad - viewportH * 0.25) / cellH) - 1);
+  const lastRow = Math.min(
+    Math.ceil(items.length / cols) - 1,
+    Math.ceil((scrollY + viewportH * 1.25 - topPad) / cellH) + 1,
+  );
 
   const cards: WallCard[] = [];
   const startIdx = firstRow * cols;
@@ -76,39 +86,34 @@ export function computeVisibleWallCards(
     const item = items[i]!;
     const row = Math.floor(i / cols);
     const col = i % cols;
-    // A small brick stagger so the wall feels organic; small enough to stay on screen.
-    const staggerX = (row % 2 === 1 ? 1 : -1) * cellW * 0.07;
-    const baseX = (col + 0.5) * cellW - gridWidth / 2 + staggerX + scrollX;
+    const staggerX = (row % 2 === 1 ? 1 : -1) * cellW * 0.12;
+    // A short last row is centred, so a small library still gathers around the ball.
+    const inRow = Math.min(cols, items.length - row * cols);
+    const centring = ((cols - inRow) / 2) * cellW;
+    const baseX = (col + 0.5) * cellW + centring - gridWidth / 2 + staggerX + scrollX;
     const baseY = topPad + (row + 0.5) * cellH - scrollY - halfH;
 
-    // Skip anything far outside the vertical viewport.
-    if (Math.abs(baseY) > halfH + cellH * 1.1) continue;
+    const r = Math.hypot(baseX, baseY);
+    const u = Math.min(1.6, r / R);
+    const angle = r > 0.001 ? Math.atan2(baseY, baseX) : (i % 6) * (Math.PI / 3);
+    // Mapped distance: starts just outside the ball, compressed near it, stretched at the rim.
+    const mapped = orbRadius * 0.74 + r * (0.46 + 0.62 * u);
+    const x = Math.cos(angle) * mapped;
+    const y = Math.sin(angle) * mapped;
 
-    // Near the energy orb, cards ease outward a little and shrink and fade, as if passing behind it.
-    const dist = Math.hypot(baseX, baseY);
-    const safeRadius = orbRadius + Math.min(cellW, cellH) * 0.58;
-    let x = baseX;
-    let y = baseY;
-    let near = 0;
-    if (dist < safeRadius) {
-      near = 1 - dist / safeRadius;
-      const angle = dist > 0.001 ? Math.atan2(baseY, baseX) : (i % 6) * (Math.PI / 3);
-      const push = (safeRadius - dist) * 0.5;
-      x += Math.cos(angle) * push;
-      y += Math.sin(angle) * push;
-    }
+    // Off screen after the lens? Skip it.
+    if (Math.abs(x) > halfW + cellW * 0.9 || Math.abs(y) > halfH + cellH * 0.9) continue;
 
-    // Normalized position for the curved-wall bend: gentle, so covers stay readable.
-    const nx = Math.max(-1.4, Math.min(1.4, x / Math.max(180, halfW)));
-    const ny = Math.max(-1.4, Math.min(1.4, y / Math.max(180, halfH)));
-    const radial = Math.min(1.3, Math.hypot(nx, ny));
+    const scale = Math.min(1.2, 0.52 + 0.72 * u);
+    const rotate = Math.max(-22, Math.min(22, ((x * y) / (R * R)) * 46));
+    // A slight 3D lean away from the centre adds depth without hurting readability.
+    const nx = x / R;
+    const ny = y / R;
+    const rotateY = nx * 10;
+    const rotateX = -ny * 8;
+    const opacity = Math.min(1, 0.55 + u * 0.9);
 
-    const rotateY = -nx * 16;
-    const rotateX = ny * 10;
-    const scale = Math.max(0.82, 1.02 - radial * 0.13) * (1 - near * 0.38);
-    const opacity = Math.max(0.6, 1 - Math.max(0, radial - 0.9) * 0.7) * (1 - near * 0.55);
-
-    cards.push({ item, index: i, x, y, rotateY, rotateX, scale, opacity });
+    cards.push({ item, index: i, x, y, rotateY, rotateX, rotate, scale, opacity });
   }
 
   return cards;
