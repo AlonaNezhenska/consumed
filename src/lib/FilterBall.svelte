@@ -557,7 +557,7 @@
 
   .dock {
     /* Size of the fabric ball; everything else is measured from it. */
-    --d: clamp(230px, min(64vw, 40vh), 330px);
+    --d: clamp(260px, min(82vw, 54vh), 460px);
     --ring-r: min(calc(var(--d) * 0.68), calc(50vw - var(--d) * 0.15));
     --ring-h: calc(var(--d) * 0.42);
     --disc: calc(var(--d) * 0.4);
