@@ -366,15 +366,28 @@
               onclick={(e) => { e.preventDefault(); onopen(item); }}
             >
               {#if item.type === 'movie' || item.type === 'series'}
-                <!-- Films and series sit on the shelf as discs, their picture printed on top. -->
-                <span class="disc" aria-hidden="true" style:--tilt={`${(item.id.charCodeAt(0) % 7) - 3}deg`}>
-                  {#if item.cover}
-                    <span class="disc-print"><Cover cover={item.cover} type={item.type} /></span>
-                  {:else}
-                    <span class="disc-print disc-marker"><span>{item.title}</span></span>
+                <!-- Films stand on the shelf as VHS tapes in their sleeves; series as box sets. -->
+                <span
+                  class="vhs"
+                  class:boxset={item.type === 'series'}
+                  aria-hidden="true"
+                  style:--tilt={`${(item.id.charCodeAt(0) % 5) - 2}deg`}
+                >
+                  {#if item.type === 'series'}
+                    <span class="vhs-tops"><i></i><i></i><i></i></span>
                   {/if}
-                  <span class="disc-sheen"></span>
-                  <span class="disc-hub"></span>
+                  {#if item.cover}
+                    <span class="vhs-sleeve">
+                      <Cover cover={item.cover} type={item.type} />
+                      <span class="vhs-band"><b>VHS</b>{#if item.type === 'series'}<em>box set</em>{/if}</span>
+                      <span class="vhs-gloss"></span>
+                    </span>
+                  {:else}
+                    <span class="vhs-tape">
+                      <span class="vhs-label"><span>{item.title}</span></span>
+                      <span class="vhs-window"><i></i><i></i></span>
+                    </span>
+                  {/if}
                 </span>
               {:else if item.cover}
                 <span class="art"><Cover cover={item.cover} type={item.type} /></span>
@@ -752,7 +765,7 @@
     list-style: none;
   }
 
-  /* Each item fills its slot, so discs can rest on the shelf board like the books. */
+  /* Each item fills its slot, so tapes stand on the shelf board like the books. */
   .row > li {
     display: flex;
   }
@@ -817,105 +830,175 @@
     overflow-wrap: anywhere;
   }
 
-  /* ---------- Discs (films and series) ---------- */
-  .disc {
+  /* ---------- VHS (films) and box sets (series) ---------- */
+  .vhs {
     position: relative;
-    display: block;
-    aspect-ratio: 1;
+    display: flex;
+    flex-direction: column;
     margin-top: auto;
-    border-radius: 50%;
-    /* Bare silver: what shows where nothing is printed. */
-    background:
-      conic-gradient(from 30deg, #e9eaee, #b9bcc6, #f6f6f8, #a9adb8, #eceef2, #c3c6cf, #e9eaee);
-    box-shadow:
-      0 3px 8px rgb(0 0 0 / 0.25),
-      inset 0 0 0 1px rgb(0 0 0 / 0.08);
+    aspect-ratio: 0.72;
     transform: rotate(var(--tilt, 0deg));
-    /* A real hole in the middle: the shelf shows through. */
-    -webkit-mask: radial-gradient(circle, transparent 0 7.5%, #000 8%);
-    mask: radial-gradient(circle, transparent 0 7.5%, #000 8%);
+    transform-origin: 50% 100%;
   }
 
-  .book:hover .disc {
-    transform: rotate(calc(var(--tilt, 0deg) + 25deg)) translateY(-2px);
+  .vhs.boxset {
+    aspect-ratio: 0.8;
+  }
+
+  .book:hover .vhs {
+    transform: rotate(var(--tilt, 0deg)) translateY(-4px);
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .disc {
-      transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.3, 1);
+    .vhs {
+      transition: transform 0.2s ease;
     }
   }
 
-  /* The label print covers the disc, leaving the clear centre ring. */
-  .disc-print {
-    position: absolute;
-    inset: 0;
+  /* The cardboard sleeve, its picture printed on the front. */
+  .vhs-sleeve {
+    position: relative;
+    flex: 1;
     overflow: hidden;
-    border-radius: 50%;
-    -webkit-mask: radial-gradient(circle, transparent 0 22%, #000 22.5%);
-    mask: radial-gradient(circle, transparent 0 22%, #000 22.5%);
+    border-radius: 2px 3px 3px 2px;
+    background: #1b1a1f;
+    box-shadow:
+      inset 5px 0 0 rgb(0 0 0 / 0.35),
+      0 3px 8px rgb(0 0 0 / 0.3);
   }
 
-  .disc-print :global(img) {
+  .vhs-sleeve :global(img) {
     width: 100%;
     height: 100%;
     object-fit: cover;
   }
 
-  /* No cover: the title written on a silver disc in marker. */
-  .disc-marker {
-    display: grid;
-    place-items: start center;
-    padding: 9% 12% 0;
-    -webkit-mask: none;
-    mask: none;
-  }
-
-  .disc-marker span {
-    max-width: 82%;
-    color: #17161c;
-    font-family: 'Segoe Print', 'Bradley Hand', 'Marker Felt', 'Comic Sans MS', cursive;
-    font-size: clamp(0.62rem, 2.6vw, 0.8rem);
-    font-weight: 700;
-    line-height: 1.05;
-    text-align: center;
-    transform: rotate(-6deg);
-    display: -webkit-box;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-
-  /* The rainbow sheen of a disc catching the light. */
-  .disc-sheen {
+  /* The black band across the top with the VHS logo. */
+  .vhs-band {
     position: absolute;
-    inset: 0;
-    border-radius: 50%;
-    background: conic-gradient(
-      from 200deg,
-      transparent 0deg,
-      rgb(255 120 200 / 0.28) 30deg,
-      rgb(120 220 255 / 0.3) 60deg,
-      rgb(255 255 160 / 0.25) 90deg,
-      transparent 120deg,
-      transparent 200deg,
-      rgb(170 140 255 / 0.25) 240deg,
-      rgb(140 255 200 / 0.22) 270deg,
-      transparent 300deg
-    );
-    mix-blend-mode: screen;
+    left: 0;
+    right: 0;
+    top: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.2rem;
+    height: 13%;
+    padding: 0 7%;
+    background: linear-gradient(180deg, #232228, #0e0d11);
+    border-radius: 2px 3px 0 0;
+    color: #f2f0ea;
     pointer-events: none;
   }
 
-  /* The clear plastic hub around the hole. */
-  .disc-hub {
+  .vhs-band b {
+    padding: 0 0.18rem;
+    border: 1px solid currentColor;
+    border-radius: 2px;
+    font-family: 'Arial Black', Impact, sans-serif;
+    font-size: clamp(0.45rem, 1.6vw, 0.58rem);
+    font-style: italic;
+    letter-spacing: 0.04em;
+    line-height: 1.2;
+  }
+
+  .vhs-band em {
+    font-size: clamp(0.42rem, 1.4vw, 0.55rem);
+    font-style: normal;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    opacity: 0.85;
+  }
+
+  /* The clear plastic cover catching the light. */
+  .vhs-gloss {
     position: absolute;
-    inset: 30%;
-    border-radius: 50%;
+    inset: 0;
+    border-radius: 2px 3px 3px 2px;
+    background: linear-gradient(115deg, rgb(255 255 255 / 0.32) 0 14%, transparent 30% 62%, rgb(255 255 255 / 0.12) 70%, transparent 82%);
+    pointer-events: none;
+  }
+
+  /* Box set: the tapes stand up out of the open box. */
+  .vhs-tops {
+    display: flex;
+    gap: 6%;
+    height: 9%;
+    padding: 0 9%;
+  }
+
+  .vhs-tops i {
+    flex: 1;
+    border-radius: 2px 2px 0 0;
+    background: linear-gradient(180deg, #2b2a30, #121116);
+    box-shadow: inset 0 3px 0 rgb(255 255 255 / 0.85);
+  }
+
+  .boxset .vhs-sleeve {
+    box-shadow:
+      inset 5px 0 0 rgb(0 0 0 / 0.35),
+      inset 0 3px 0 rgb(0 0 0 / 0.4),
+      0 3px 8px rgb(0 0 0 / 0.3);
+  }
+
+  /* No cover: a home-recorded black tape with a paper label. */
+  .vhs-tape {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 8%;
+    padding: 12% 9%;
+    border-radius: 4px;
+    background: linear-gradient(160deg, #2e2d33, #141318 70%);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.06),
+      0 3px 8px rgb(0 0 0 / 0.3);
+  }
+
+  .vhs-label {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    padding: 6% 8%;
+    border-radius: 2px;
     background:
-      radial-gradient(circle, transparent 0 34%, rgb(255 255 255 / 0.7) 36%, rgb(205 208 216 / 0.6) 60%, rgb(255 255 255 / 0.85) 62%, rgb(220 222 228 / 0.5) 100%);
-    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.1);
+      repeating-linear-gradient(180deg, transparent 0 0.7rem, rgb(80 120 200 / 0.25) 0.7rem calc(0.7rem + 1px)),
+      #fbf8ef;
+    box-shadow: 0 1px 1px rgb(0 0 0 / 0.3);
+  }
+
+  .vhs-label span {
+    color: #17161c;
+    font-family: 'Segoe Print', 'Bradley Hand', 'Marker Felt', 'Comic Sans MS', cursive;
+    font-size: clamp(0.6rem, 2.4vw, 0.78rem);
+    font-weight: 700;
+    line-height: 1.1;
+    text-align: center;
+    transform: rotate(-4deg);
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+
+  /* The window with its two reels. */
+  .vhs-window {
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    height: 22%;
+    border-radius: 3px;
+    background: rgb(60 55 70 / 0.8);
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.6);
+  }
+
+  .vhs-window i {
+    height: 70%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: radial-gradient(circle, #ddd 0 22%, #3a2a20 24% 100%);
   }
 
   .caption {
