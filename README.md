@@ -19,7 +19,7 @@ Calm and warm, like a personal bookshelf or a diary. Never like a productivity t
 
 ## Privacy
 
-Everything you log stays on your device, in your browser's local storage (IndexedDB). There is no account and no server. Optional features that would send anything off the device (like cover lookup, M5) are off by default and say exactly what they send.
+Everything you log stays on your device, in your browser's local storage (IndexedDB). An account is optional: signing in with an emailed link keeps a private online copy so your devices stay in step (see [docs/ACCOUNTS.md](docs/ACCOUNTS.md)). Without one, there is no server involved. Optional features that would send anything off the device (like cover lookup, M5) are off by default and say exactly what they send.
 
 ## Run it
 

@@ -30,6 +30,8 @@
   import { loadBackupPrefs, saveBackupPrefs, shouldRemind, snoozeMonth } from './lib/backup';
   import { postWidgetSnapshot } from './lib/widget';
   import { getSavedSyncHandle, loadSyncPrefs, syncWithHandle } from './lib/fileSync';
+  import { account, startAccounts } from './lib/cloud/account.svelte';
+  import { cloudSync } from './lib/cloud/cloudSync';
 
   let items = $state<Item[] | null>(null);
   let stacks = $state<Group[]>([]);
@@ -89,11 +91,42 @@
     }, 1500);
   }
 
+  // --- Online copy (optional account) ---
+  let cloudTimer: ReturnType<typeof setTimeout> | null = null;
+  function scheduleCloudSync(delay = 2000) {
+    if (!account.userId) return;
+    if (cloudTimer) clearTimeout(cloudTimer);
+    cloudTimer = setTimeout(async () => {
+      const r = await cloudSync();
+      if (r.ok && r.result.toSave.length > 0) {
+        [items, deleted, stacks] = await Promise.all([listItems(), listDeleted(), listGroups()]);
+        postWidgetSnapshot(items);
+      }
+    }, delay);
+  }
+  startAccounts();
+  // Sync as soon as we know who's signed in, and again when coming back online or to the app.
+  $effect(() => {
+    if (account.userId) scheduleCloudSync(300);
+  });
+  $effect(() => {
+    const again = () => document.visibilityState === 'visible' && scheduleCloudSync(500);
+    window.addEventListener('online', again);
+    document.addEventListener('visibilitychange', again);
+    return () => {
+      window.removeEventListener('online', again);
+      document.removeEventListener('visibilitychange', again);
+    };
+  });
+
   async function refresh(triggerSync = false) {
     try {
       [items, deleted, stacks] = await Promise.all([listItems(), listDeleted(), listGroups()]);
       postWidgetSnapshot(items);
-      if (triggerSync) scheduleAutoSync([...items, ...deleted]);
+      if (triggerSync) {
+        scheduleAutoSync([...items, ...deleted]);
+        scheduleCloudSync();
+      }
     } catch {
       failed = true;
     }

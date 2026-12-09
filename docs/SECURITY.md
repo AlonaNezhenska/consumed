@@ -1,6 +1,6 @@
 # Security
 
-consumed has no accounts, and your library never leaves your device unless you sync or export it. The only server-side code is an optional search service (`/api`) that holds API keys for media databases; the app works without it. What's left, and how it's handled:
+Accounts are optional, and your library never leaves your device unless you sign in, sync or export it. With an account, the online copy lives in Supabase behind row level security (each row and cover belongs to one user; see `supabase/schema.sql` and [ACCOUNTS.md](ACCOUNTS.md)); the app only ever holds the public anon key, sign-in is by emailed one-time link (PKCE, no passwords), and everything downloaded is validated like an imported file. The only server-side code is an optional search service (`/api`) that holds API keys for media databases; the app works without it. What's left, and how it's handled:
 
 ## What we protect against
 

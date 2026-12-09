@@ -3,6 +3,7 @@
   import type { Item } from './model';
   import DataSettings from './DataSettings.svelte';
   import SyncSettings from './SyncSettings.svelte';
+  import AccountSettings from './AccountSettings.svelte';
   import LookupSettings from './LookupSettings.svelte';
   import AISettings from './AISettings.svelte';
   import WidgetSettings from './WidgetSettings.svelte';
@@ -44,6 +45,7 @@
 
 <DataSettings {all} {onimported} />
 
+<AccountSettings onsynced={onimported} />
 <SyncSettings {all} onsynced={onimported} />
 
 <LookupSettings onchanged={onimported} />

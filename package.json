@@ -13,6 +13,7 @@
     "keys": "node scripts/check-keys.mjs"
   },
   "dependencies": {
+    "@supabase/supabase-js": "2.120.0",
     "dexie": "4.4.7"
   },
   "devDependencies": {
