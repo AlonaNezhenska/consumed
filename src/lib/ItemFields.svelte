@@ -34,10 +34,12 @@
     detailsOpen?: boolean;
     /** Cover image: a Blob, or null for none. */
     cover?: Blob | null;
+    /** Title suggestions while typing. Off where a fuller search came first. */
+    suggest?: boolean;
   }
   let {
     form = $bindable(), errors, idPrefix, collapsible = true,
-    detailsOpen = $bindable(false), cover = $bindable(null),
+    detailsOpen = $bindable(false), cover = $bindable(null), suggest = true,
   }: Props = $props();
 
   // --- Suggestions while typing (optional: only the title is ever sent) ---
@@ -58,7 +60,7 @@
   $effect(() => {
     const q = form.title.trim();
     const on = lookupSetting.on;
-    if (!on || q.length < 2 || q === pickedTitle || !searchable) {
+    if (!suggest || !on || q.length < 2 || q === pickedTitle || !searchable) {
       results = null;
       return;
     }
@@ -338,7 +340,7 @@
   </ul>
 {/if}
 
-{#if !lookupSetting.on && searchable && form.title.trim().length >= 2}
+{#if suggest && !lookupSetting.on && searchable && form.title.trim().length >= 2}
   <div class="suggest-offer">
     <span aria-hidden="true">✨</span>
     <p>Fill in author, cover and details automatically? Only the title is sent to Open Library and Wikidata.</p>

@@ -42,7 +42,7 @@ export function parseItunes(kind: Kind, data: unknown): MediaResult[] {
       shows.add(String(id));
       // The store dates a show by the season on sale, not when it began, so no date.
       out.push(result('itunes', `show/${id}`, {
-        ...common, released: undefined, category: 'series', title: show, description: longText(r.longDescription), identifiers: { itunes: `show/${id}` },
+        ...common, released: undefined, category: 'series', title: show, identifiers: { itunes: `show/${id}` },
       }));
       continue;
     }

@@ -58,6 +58,7 @@ describe('every source becomes the same shape', () => {
     expect(shows).toHaveLength(1);
     expect(shows[0]).toMatchObject({ title: 'Adventure Time', coverUrl: 'https://is1-ssl.mzstatic.com/a/400x400bb.jpg' });
     expect(shows[0]!.released).toBeUndefined();
+    expect(shows[0]!.description).toBeUndefined();
     const [book] = parseItunes('audiobook', { results: [{ collectionId: 5, collectionName: 'Dune', artistName: 'Frank Herbert' }] });
     expect(book).toMatchObject({ category: 'book', audiobook: true, subcategory: 'Audiobook' });
   });
