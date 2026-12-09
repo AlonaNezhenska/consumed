@@ -890,6 +890,16 @@
     display: none;
   }
 
+  /* With a mouse there is no sideways swipe, so every type shows, wrapped onto more lines. */
+  @media (hover: hover) and (pointer: fine) {
+    .chips {
+      flex-wrap: wrap;
+      overflow-x: visible;
+      margin: 0;
+      padding: 0.2rem 0 0.4rem;
+    }
+  }
+
   .chip {
     position: relative;
     flex: none;
