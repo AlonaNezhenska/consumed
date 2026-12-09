@@ -24,7 +24,7 @@
     }
   `;
 
-  // High-contrast organic melting thermal-aura shader inspired by materials/16.55.52.mp4:
+  // Energy ball shader inspired by materials/16.55.52.mp4:
   // deep velvet-dark pockets ringed by blazing luminous bands of your 30-day colors.
   const FRAG = `
     precision mediump float;
@@ -47,15 +47,10 @@
       float dist = length(p);
       float t = u_time * 0.42;
 
-      // A free-form outline: the edge breathes in and out with layered waves,
-      // so the energy is a living blob rather than a circle.
+      // A ball: a crisp round edge, the colours flowing inside it.
       float ang = atan(p.y, p.x);
-      float edge = 0.74
-        + 0.10 * sin(3.0 * ang + t * 1.35)
-        + 0.06 * sin(5.0 * ang - t * 1.9 + 1.3)
-        + 0.045 * sin(2.0 * ang + t * 0.8 + 2.1)
-        + 0.03 * sin(7.0 * ang + t * 2.6);
-      if (dist > edge + 0.04) discard;
+      float edge = 0.86;
+      if (dist > edge + 0.01) discard;
 
       // Fluid organic warp so blobs stretch, pinch and merge like liquid light
       vec2 q = p;
@@ -86,21 +81,27 @@
       col = mix(col, vec3(0.98, 0.95, 0.88), ridge * 0.62);
       col = mix(col, vec3(0.05, 0.03, 0.07) + baseCol * 0.18, coreDark * 0.82);
 
-      // Subtle atmospheric glow towards the wobbling edge
-      float edgeGlow = smoothstep(edge * 0.6, edge, dist);
-      col = mix(col, u_c0 * 0.85 + u_c3 * 0.25, edgeGlow * 0.25);
+      // Sphere shading: lit from the upper left, darker towards the lower right.
+      float r = dist / edge;
+      vec3 n = vec3(p / edge, sqrt(max(0.0, 1.0 - r * r)));
+      float lit = clamp(dot(n, normalize(vec3(-0.45, 0.5, 0.75))), 0.0, 1.0);
+      col *= 0.55 + 0.6 * lit;
+      // A thin bright rim, like light catching the edge of a sphere.
+      float rimBand = smoothstep(edge - 0.06, edge - 0.008, dist);
+      vec3 rimCol = mix(u_c0, u_c3, 0.5 + 0.5 * sin(ang * 2.0 + t * 0.7));
+      rimCol = mix(rimCol, u_c1, 0.5 + 0.5 * sin(ang * 3.0 - t * 0.5 + 1.7));
+      col += rimCol * rimBand * 0.55;
 
-      // Soft feathered blob silhouette
-      float alpha = 1.0 - smoothstep(edge - 0.07, edge + 0.03, dist);
+      float alpha = 1.0 - smoothstep(edge - 0.008, edge + 0.006, dist);
+
       // Nothing logged yet: the same living shape, but nearly black, with only a
       // dim light catching the rim, like an eclipse.
       if (u_dark > 0.5) {
         vec3 dark = vec3(0.026, 0.022, 0.038) + baseCol * 0.03 * smoothstep(0.0, 4.0, field);
-        dark += baseCol * ridge * 0.045;
-        float rim = smoothstep(edge - 0.24, edge - 0.04, dist);
-        vec3 rimCol = mix(u_c0, u_c3, 0.5 + 0.5 * sin(ang * 2.0 + t * 0.7));
-        rimCol = mix(rimCol, u_c1, 0.5 + 0.5 * sin(ang * 3.0 - t * 0.5 + 1.7));
-        dark += rimCol * rim * rim * 0.3;
+        dark += baseCol * ridge * 0.04;
+        dark *= 0.7 + 0.5 * lit;
+        float glow = smoothstep(edge - 0.2, edge - 0.01, dist);
+        dark += rimCol * (glow * glow * 0.2 + rimBand * 0.22);
         col = dark;
       }
 
@@ -293,11 +294,11 @@
   }
 
   @keyframes float {
-    0% { transform: translate(0, 0) rotate(0deg); }
-    25% { transform: translate(5%, -6%) rotate(6deg); }
-    50% { transform: translate(-3%, -2%) rotate(-4deg); }
-    75% { transform: translate(-6%, 5%) rotate(3deg); }
-    100% { transform: translate(0, 0) rotate(0deg); }
+    0% { transform: translate(0, 0); }
+    25% { transform: translate(3%, -4%); }
+    50% { transform: translate(-2%, -1%); }
+    75% { transform: translate(-3%, 3%); }
+    100% { transform: translate(0, 0); }
   }
 
   .orb {
@@ -305,7 +306,7 @@
     z-index: 1;
     width: 100%;
     height: 100%;
-    filter: blur(1px) saturate(1.25) contrast(1.08);
+    filter: saturate(1.2);
   }
 
   canvas.orb {
@@ -317,28 +318,20 @@
 
   .orb-halo {
     position: absolute;
-    inset: -18%;
-    border-radius: 46% 54% 58% 42% / 52% 40% 60% 48%;
-    opacity: 0.4;
+    inset: -6%;
+    border-radius: 50%;
+    opacity: 0.35;
     filter: blur(36px) saturate(1.3);
     pointer-events: none;
-    animation: morph 9s ease-in-out infinite alternate;
   }
 
-  @keyframes morph {
-    0% { border-radius: 46% 54% 58% 42% / 52% 40% 60% 48%; }
-    50% { border-radius: 60% 40% 44% 56% / 42% 58% 44% 56%; }
-    100% { border-radius: 40% 60% 52% 48% / 58% 46% 54% 42%; }
-  }
 
   .fallback {
-    border-radius: 46% 54% 58% 42% / 52% 40% 60% 48%;
+    border-radius: 50%;
     box-shadow:
       inset 0 0 42px rgb(10 6 18 / 0.55),
       0 0 54px rgb(124 58 237 / 0.3);
-    animation:
-      breathe 9s ease-in-out infinite alternate,
-      morph 6s ease-in-out infinite alternate;
+    animation: breathe 9s ease-in-out infinite alternate;
   }
 
   .fallback.still {
@@ -346,8 +339,8 @@
   }
 
   @keyframes breathe {
-    from { transform: scale(0.96) rotate(0deg); }
-    to { transform: scale(1.04) rotate(22deg); }
+    from { transform: scale(0.98); }
+    to { transform: scale(1.02); }
   }
 
   /* The button sits over the dark energy. */
