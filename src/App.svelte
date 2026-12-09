@@ -308,7 +308,7 @@
   {/if}
 </header>
 
-<main class="content" class:wide={router.route.name === 'notebooks' || router.route.name === 'home'} class:home={router.route.name === 'home'} style:--header-h={`${headerHeight}px`}>
+<main class="content" class:wide={router.route.name === 'notebooks' || router.route.name === 'home'} class:home={router.route.name === 'home'} class:shelf-page={router.route.name === 'shelf'} style:--header-h={`${headerHeight}px`}>
   {#if failed}
     <p class="message" role="alert">
       Your library couldn't be opened. Private browsing can block storage; try a normal window.
@@ -581,6 +581,10 @@
   }
   .content.wide {
     max-width: 72rem;
+  }
+  /* The shelves run edge to edge, like a cupboard along the wall. */
+  .content.shelf-page {
+    max-width: none;
   }
   /* The home wall runs edge to edge. */
   .content.home {

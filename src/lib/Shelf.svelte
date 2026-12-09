@@ -8,8 +8,10 @@
   import Cover from './Cover.svelte';
   import { DECOR, decorById, themeById, unlockState, type ThemeId } from './decor/catalog';
   import {
-    addPiece, current, deleteLayout, loadDecor, makePiece, removePiece, saveDecor, saveLayoutAs, updatePiece, type Placed,
+    addOwnShelf, addPiece, applyOrder, current, deleteLayout, loadDecor, makePiece, moveInOrder, moveOwnShelf, ownShelfOf,
+    removeOwnShelf, removePiece, renameOwnShelf, saveDecor, saveLayoutAs, updatePiece, type Placed,
   } from './decor/store';
+  import { tick } from 'svelte';
   import DecorLayer from './decor/DecorLayer.svelte';
   import DecorPanel from './decor/DecorPanel.svelte';
 
@@ -21,11 +23,28 @@
   }
   let { items, onopen, onchanged }: Props = $props();
 
-  type GroupBy = 'genre' | 'year' | 'type';
+  type GroupBy = 'genre' | 'year' | 'type' | 'own';
+  const GROUP_KEY = 'consumed:shelf-group';
   const AUDIO_KEY = 'consumed:count-audio';
 
   let types = $state<ItemType[]>([]);
-  let groupBy = $state<GroupBy>('genre');
+  let groupBy = $state<GroupBy>(readGroup());
+
+  function readGroup(): GroupBy {
+    try {
+      const g = localStorage.getItem(GROUP_KEY);
+      return g === 'year' || g === 'type' || g === 'own' ? g : 'genre';
+    } catch {
+      return 'genre';
+    }
+  }
+  $effect(() => {
+    try {
+      localStorage.setItem(GROUP_KEY, groupBy);
+    } catch {
+      /* not remembered */
+    }
+  });
   let includeAudio = $state(readAudio());
 
   function readAudio(): boolean {
@@ -52,6 +71,16 @@
   const hasWatching = $derived(shown.some((i) => i.type === 'movie' || i.type === 'series'));
 
   const groups = $derived.by(() => {
+    const newestFirst = [...shown].sort((a, b) => b.dateFinished.localeCompare(a.dateFinished));
+    if (groupBy === 'own') {
+      // Your own shelves, in your order, empty ones included so things can be moved onto them.
+      const own = layout.own;
+      return own.shelves.map((sh) => ({
+        key: sh.id,
+        label: sh.name,
+        list: newestFirst.filter((i) => ownShelfOf(own, i.id) === sh.id),
+      }));
+    }
     const map = new Map<string, Item[]>();
     const keyOf = (i: Item) =>
       groupBy === 'genre' ? (i.genre ?? '') : groupBy === 'year' ? i.dateFinished.slice(0, 4) : i.type;
@@ -101,14 +130,102 @@
     return layout.shelves[selected.shelf]?.find((p) => p.uid === selected!.uid) ?? null;
   });
 
+  // --- Rows: as many as fit across the screen, each standing on its own board ---
+  let wallWidth = $state(0);
+  const slot = $derived(wallWidth < 600 ? 92 : 116);
+  const GAP = 14;
+  const cols = $derived(Math.max(2, Math.floor((wallWidth - 24 + GAP) / (slot + GAP)) || 2));
+
+  function rowsOf<T>(list: T[]): T[][] {
+    const out: T[][] = [];
+    for (let i = 0; i < list.length; i += cols) out.push(list.slice(i, i + cols));
+    return out.length ? out : [[]];
+  }
+
+  // --- Moving books, films and everything else along the shelves ---
+  let bookDrag = $state<{ id: string; shelf: string; pointer: number; sx: number; sy: number; dx: number; dy: number; moved: boolean } | null>(null);
+  let moveMessage = $state('');
+
+  function bookDown(e: PointerEvent, item: Item, shelf: string) {
+    if (!decorating || e.button !== 0) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    bookDrag = { id: item.id, shelf, pointer: e.pointerId, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, moved: false };
+    selected = null;
+  }
+
+  function bookMove(e: PointerEvent) {
+    if (!bookDrag || bookDrag.pointer !== e.pointerId) return;
+    bookDrag.dx = e.clientX - bookDrag.sx;
+    bookDrag.dy = e.clientY - bookDrag.sy;
+    if (Math.hypot(bookDrag.dx, bookDrag.dy) > 5) bookDrag.moved = true;
+  }
+
+  /** Where a dropped thing lands: the nearest spot on the board under the pointer. */
+  function bookUp(e: PointerEvent) {
+    if (!bookDrag || bookDrag.pointer !== e.pointerId) return;
+    const d = bookDrag;
+    bookDrag = null;
+    if (!d.moved) return;
+    const rowEl = document
+      .elementsFromPoint(e.clientX, e.clientY)
+      .map((el) => (el as HTMLElement).closest<HTMLElement>('.shelf-row'))
+      .find(Boolean);
+    const toShelf = rowEl?.dataset.shelf;
+    if (!toShelf) return;
+    // Between category or year shelves nothing moves: the grouping decides those.
+    if (toShelf !== d.shelf && groupBy !== 'own') {
+      moveMessage = 'To move things between shelves, group by "Your own layout".';
+      return;
+    }
+    const slots = [...document.querySelectorAll<HTMLElement>(`.shelf-row[data-shelf="${CSS.escape(toShelf)}"] [data-item]`)]
+      .filter((el) => el.dataset.item !== d.id);
+    let to = slots.length;
+    let best = Infinity;
+    slots.forEach((el, i) => {
+      const r = el.getBoundingClientRect();
+      const dist = Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
+      if (dist < best) {
+        best = dist;
+        to = e.clientX > r.left + r.width / 2 ? i + 1 : i;
+      }
+    });
+    const ids = slots.map((el) => el.dataset.item!);
+    if (toShelf !== d.shelf) current(decor).own.place[d.id] = toShelf.slice(4);
+    moveInOrder(decor, toShelf, ids, d.id, to);
+  }
+
+  async function bookKey(e: KeyboardEvent, item: Item, shelf: string, ordered: Item[]) {
+    if (!decorating) return;
+    const i = ordered.findIndex((x) => x.id === item.id);
+    const by = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' ? -cols : e.key === 'ArrowDown' ? cols : 0;
+    if (!by) return;
+    e.preventDefault();
+    const to = Math.max(0, Math.min(ordered.length - 1, i + by));
+    moveInOrder(decor, shelf, ordered.map((x) => x.id), item.id, to);
+    moveMessage = `Moved ${item.title} to place ${to + 1} of ${ordered.length}.`;
+    await tick();
+    document.querySelector<HTMLElement>(`[data-item="${CSS.escape(item.id)}"] .book`)?.focus();
+  }
+
+  // --- Your own shelves ---
+  let newShelfName = $state('');
+  let renaming = $state<string | null>(null);
+
+  function makeShelf() {
+    const sh = addOwnShelf(decor, newShelfName || `Shelf ${layout.own.shelves.length + 1}`);
+    newShelfName = '';
+    if (sh) target = `own:${sh.id}`;
+  }
+
   function startDecorating() {
     decorating = true;
     decorMessage = '';
   }
 
-  function place(kind: string, shelf: string, at?: { x: number; y: number }) {
+  function place(kind: string, shelf: string, at?: { x: number; y: number; row?: number }) {
     const def = decorById(kind);
-    const piece = makePiece(kind, at ?? { x: 15 + Math.random() * 70, y: def?.hangs ? 2 : 97 });
+    const piece = makePiece(kind, at ?? { x: 15 + Math.random() * 70, y: def?.hangs ? 2 : 97, row: 0 });
     if (!piece) return;
     if (!addPiece(decor, shelf, piece)) {
       decorMessage = 'This shelf is full of decorations. Remove one to add another.';
@@ -127,6 +244,11 @@
     if (!selected) return;
     removePiece(decor, selected.shelf, selected.uid);
     selected = null;
+  }
+
+  function duplicate(shelf: string, uid: string) {
+    selected = { shelf, uid };
+    duplicateSelected();
   }
 
   function duplicateSelected() {
@@ -275,8 +397,34 @@
       <option value="genre">Category</option>
       <option value="year">Year</option>
       <option value="type">Type</option>
+      <option value="own">Your own layout</option>
     </select>
   </div>
+
+  {#if decorating}
+    <DecorPanel
+      {decor}
+      progress={decorProgress}
+      {targetLabel}
+      targetTheme={targetId ? layout.shelfThemes[targetId] : undefined}
+      selected={selectedPiece}
+      message={decorMessage}
+      onadd={(kind) => targetId && place(kind, targetId)}
+      ondrop={(kind, shelf, x, y, row) => {
+        const def = decorById(kind);
+        place(kind, shelf, { x, y: def?.hangs ? y : Math.min(98, y + 4), row });
+      }}
+      onpatch={patchSelected}
+      onphoto={setPhoto}
+      ontheme={setTheme}
+      onthemeset={addThemeSet}
+      onlayout={(name) => { decor.active = name; selected = null; }}
+      onsaveas={(name) => { if (!saveLayoutAs(decor, name)) decorMessage = 'You can keep up to 12 layouts.'; }}
+      ondeletelayout={(name) => { deleteLayout(decor, name); selected = null; }}
+      onmotion={(on) => (decor.motion = on)}
+      ondone={() => { decorating = false; selected = null; }}
+    />
+  {/if}
 
   <section class="sorter" aria-labelledby="sort-title">
     <h2 id="sort-title" class="visually-hidden">Sort into categories</h2>
@@ -312,32 +460,53 @@
     {/if}
   </section>
 
+  <div class="wall" bind:clientWidth={wallWidth}>
   {#each groups as g (g.key)}
     {@const id = shelfId(g.key)}
     {@const th = themeFor(id)}
     {@const pieces = layout.shelves[id] ?? []}
+    {@const ordered = applyOrder(g.list, layout.order[id])}
+    {@const rows = rowsOf(ordered)}
     <section class="shelf" aria-labelledby={`sh-${g.key || 'none'}`}>
       <div class="shelf-head">
-        <h2 id={`sh-${g.key || 'none'}`}>{g.label} <span class="count">{g.list.length}</span></h2>
-        {#if decorating}
-          <button type="button" class="here" aria-pressed={targetId === id} onclick={() => (target = id)}>
-            {targetId === id ? 'Adding here' : 'Add here'}
-          </button>
+        {#if groupBy === 'own' && renaming === g.key}
+          <form class="rename" onsubmit={(e) => { e.preventDefault(); renameOwnShelf(decor, g.key, String(new FormData(e.currentTarget).get('name') ?? '')); renaming = null; }}>
+            <label class="visually-hidden" for={`rn-${g.key}`}>Shelf name</label>
+            <input id={`rn-${g.key}`} name="name" value={g.label} maxlength="60" />
+            <button type="submit" class="here">Save</button>
+          </form>
+        {:else}
+          <h2 id={`sh-${g.key || 'none'}`}>{g.label} <span class="count">{g.list.length}</span></h2>
         {/if}
+        <span class="head-tools">
+          {#if groupBy === 'own' && decorating}
+            <button type="button" class="here" onclick={() => (renaming = g.key)}>Rename</button>
+            <button type="button" class="here icon" aria-label={`Move ${g.label} up`} onclick={() => moveOwnShelf(decor, g.key, -1)}>↑</button>
+            <button type="button" class="here icon" aria-label={`Move ${g.label} down`} onclick={() => moveOwnShelf(decor, g.key, 1)}>↓</button>
+            {#if layout.own.shelves.length > 1}
+              <button type="button" class="here icon danger" aria-label={`Remove shelf ${g.label}; what's on it moves to the first shelf`} onclick={() => removeOwnShelf(decor, g.key)}>✕</button>
+            {/if}
+          {/if}
+          {#if decorating}
+            <button type="button" class="here" aria-pressed={targetId === id} onclick={() => (target = id)}>
+              {targetId === id ? 'Adding here' : 'Add here'}
+            </button>
+          {/if}
+        </span>
       </div>
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div
         class="shelf-box"
         class:decorating
         class:target={decorating && targetId === id}
-        data-shelf={id}
         style:--wall={th.wall}
         style:--wood={th.wood}
         style:--wood-dark={th.woodDark}
         style:--shelf-ink={th.ink}
         style:--light={th.light}
+        style:--cols={cols}
         onclick={(e) => {
-          if (decorating && !(e.target as HTMLElement).closest('.placed')) {
+          if (decorating && !(e.target as HTMLElement).closest('.placed, .mini, .book')) {
             target = id;
             selected = null;
           }
@@ -346,101 +515,110 @@
         {#if decor.motion && th.light !== 'rgb(255 255 255 / 0)'}
           <span class="dust" aria-hidden="true">{#each [0, 1, 2, 3, 4, 5, 6, 7] as d (d)}<i style:--d={d}></i>{/each}</span>
         {/if}
-        <DecorLayer
-          {pieces}
-          layer="back"
-          editing={decorating}
-          motion={decor.motion}
-          selected={selected?.shelf === id ? selected.uid : null}
-          onselect={(uid) => { selected = { shelf: id, uid }; target = id; }}
-          onmove={(uid, patch) => updatePiece(decor, id, uid, patch)}
-          onremove={(uid) => { removePiece(decor, id, uid); selected = null; }}
-        />
-      <ul class="row">
-        {#each g.list as item (item.id)}
-          <li>
-            <a
-              class="book"
-              href={routeHash.item(item.id)}
-              style:--c={`var(--type-${item.type})`}
-              onclick={(e) => { e.preventDefault(); onopen(item); }}
-            >
-              {#if item.type === 'movie' || item.type === 'series'}
-                <!-- Films stand on the shelf as VHS tapes in their sleeves; series as box sets. -->
-                <span
-                  class="vhs"
-                  class:boxset={item.type === 'series'}
-                  aria-hidden="true"
-                  style:--tilt={`${(item.id.charCodeAt(0) % 5) - 2}deg`}
+        {#each rows as rowItems, r (r)}
+          {@const here = pieces.filter((p) => Math.min(p.row, rows.length - 1) === r)}
+          <div class="shelf-row" data-shelf={id} data-row={r}>
+            <DecorLayer
+              pieces={here}
+              layer="back"
+              shelf={id}
+              row={r}
+              editing={decorating}
+              motion={decor.motion}
+              selected={selected?.shelf === id ? selected.uid : null}
+              onselect={(uid) => { selected = { shelf: id, uid }; target = id; }}
+              onmove={(uid, patch) => updatePiece(decor, id, uid, patch)}
+              onremove={(uid) => { removePiece(decor, id, uid); selected = null; }}
+              onduplicate={(uid) => duplicate(id, uid)}
+            />
+            <ul class="row">
+              {#each rowItems as item (item.id)}
+                <li
+                  data-item={item.id}
+                  class:dragging={bookDrag?.id === item.id && bookDrag.moved}
+                  style:--dx={bookDrag?.id === item.id ? `${bookDrag.dx}px` : undefined}
+                  style:--dy={bookDrag?.id === item.id ? `${bookDrag.dy}px` : undefined}
                 >
-                  {#if item.type === 'series'}
-                    <span class="vhs-tops"><i></i><i></i><i></i></span>
-                  {/if}
-                  {#if item.cover}
-                    <span class="vhs-sleeve">
-                      <Cover cover={item.cover} type={item.type} />
-                      <span class="vhs-band"><b>VHS</b>{#if item.type === 'series'}<em>box set</em>{/if}</span>
-                      <span class="vhs-gloss"></span>
-                    </span>
-                  {:else}
-                    <span class="vhs-tape">
-                      <span class="vhs-label"><span>{item.title}</span></span>
-                      <span class="vhs-window"><i></i><i></i></span>
-                    </span>
-                  {/if}
-                </span>
-              {:else if item.cover}
-                <span class="art"><Cover cover={item.cover} type={item.type} /></span>
-              {:else}
-                <span class="spine" aria-hidden="true"><span class="s-icon">{TYPE_ICONS[item.type]}</span><span class="s-title">{item.title}</span></span>
+                  <a
+                    class="book"
+                    href={routeHash.item(item.id)}
+                    style:--c={`var(--type-${item.type})`}
+                    draggable="false"
+                          onclick={(e) => { e.preventDefault(); if (!decorating) onopen(item); }}
+                    onpointerdown={(e) => bookDown(e, item, id)}
+                    onpointermove={bookMove}
+                    onpointerup={bookUp}
+                    onpointercancel={() => (bookDrag = null)}
+                    onkeydown={(e) => bookKey(e, item, id, ordered)}
+                  >
+                    {#if item.type === 'movie' || item.type === 'series'}
+                      <!-- Films stand on the shelf as VHS tapes in their sleeves; series as box sets. -->
+                      <span
+                        class="vhs"
+                        class:boxset={item.type === 'series'}
+                        aria-hidden="true"
+                        style:--tilt={`${(item.id.charCodeAt(0) % 5) - 2}deg`}
+                      >
+                        {#if item.type === 'series'}
+                          <span class="vhs-tops"><i></i><i></i><i></i></span>
+                        {/if}
+                        {#if item.cover}
+                          <span class="vhs-sleeve">
+                            <Cover cover={item.cover} type={item.type} />
+                            <span class="vhs-band"><b>VHS</b>{#if item.type === 'series'}<em>box set</em>{/if}</span>
+                            <span class="vhs-gloss"></span>
+                          </span>
+                        {:else}
+                          <span class="vhs-tape">
+                            <span class="vhs-label"><span>{item.title}</span></span>
+                            <span class="vhs-window"><i></i><i></i></span>
+                          </span>
+                        {/if}
+                      </span>
+                    {:else if item.cover}
+                      <span class="art"><Cover cover={item.cover} type={item.type} /></span>
+                    {:else}
+                      <span class="spine" aria-hidden="true"><span class="s-icon">{TYPE_ICONS[item.type]}</span><span class="s-title">{item.title}</span></span>
+                    {/if}
+                    <span class="caption">{item.title}</span>
+                    {#if decorating}<span class="visually-hidden">. Drag, or use the arrow keys, to move it.</span>{/if}
+                    {#if item.audiobook}<span class="badge">🎧<span class="visually-hidden"> audiobook</span></span>{/if}
+                  </a>
+                </li>
+              {/each}
+              {#if rowItems.length === 0}
+                <li class="empty-board">{decorating ? 'Drag things here' : 'Nothing on this shelf yet'}</li>
               {/if}
-              <span class="caption">{item.title}</span>
-              {#if item.audiobook}<span class="badge">🎧<span class="visually-hidden"> audiobook</span></span>{/if}
-            </a>
-          </li>
+            </ul>
+            <DecorLayer
+              pieces={here}
+              layer="front"
+              shelf={id}
+              row={r}
+              editing={decorating}
+              motion={decor.motion}
+              selected={selected?.shelf === id ? selected.uid : null}
+              onselect={(uid) => { selected = { shelf: id, uid }; target = id; }}
+              onmove={(uid, patch) => updatePiece(decor, id, uid, patch)}
+              onremove={(uid) => { removePiece(decor, id, uid); selected = null; }}
+              onduplicate={(uid) => duplicate(id, uid)}
+            />
+          </div>
         {/each}
-      </ul>
-        <DecorLayer
-          {pieces}
-          layer="front"
-          editing={decorating}
-          motion={decor.motion}
-          selected={selected?.shelf === id ? selected.uid : null}
-          onselect={(uid) => { selected = { shelf: id, uid }; target = id; }}
-          onmove={(uid, patch) => updatePiece(decor, id, uid, patch)}
-          onremove={(uid) => { removePiece(decor, id, uid); selected = null; }}
-        />
       </div>
     </section>
   {/each}
+  </div>
 
-  {#if decorating}
-    <div class="panel-room" aria-hidden="true"></div>
-    <DecorPanel
-      {decor}
-      progress={decorProgress}
-      {targetLabel}
-      targetTheme={targetId ? layout.shelfThemes[targetId] : undefined}
-      selected={selectedPiece}
-      message={decorMessage}
-      onadd={(kind) => targetId && place(kind, targetId)}
-      ondrop={(kind, shelf, x, y) => {
-        const def = decorById(kind);
-        place(kind, shelf, { x, y: def?.hangs ? y : y + 4 });
-      }}
-      onpatch={patchSelected}
-      onremove={removeSelected}
-      onduplicate={duplicateSelected}
-      onphoto={setPhoto}
-      ontheme={setTheme}
-      onthemeset={addThemeSet}
-      onlayout={(name) => { decor.active = name; selected = null; }}
-      onsaveas={(name) => { if (!saveLayoutAs(decor, name)) decorMessage = 'You can keep up to 12 layouts.'; }}
-      ondeletelayout={(name) => { deleteLayout(decor, name); selected = null; }}
-      onmotion={(on) => (decor.motion = on)}
-      ondone={() => { decorating = false; selected = null; }}
-    />
+  {#if groupBy === 'own' && decorating}
+    <form class="new-shelf" onsubmit={(e) => { e.preventDefault(); makeShelf(); }}>
+      <label for="new-shelf">New shelf</label>
+      <input id="new-shelf" bind:value={newShelfName} maxlength="60" placeholder="Comfort reads" />
+      <button type="submit" class="here">Add shelf</button>
+    </form>
   {/if}
+  <p class="visually-hidden" role="status">{moveMessage}</p>
+  {#if moveMessage && !moveMessage.startsWith('Moved')}<p class="hint">{moveMessage}</p>{/if}
 {/if}
 
 <style>
@@ -668,7 +846,7 @@
   .shelf-box {
     position: relative;
     isolation: isolate;
-    padding-top: var(--space-6, 2.5rem);
+    padding-bottom: 0.2rem;
     border-radius: 0.6rem 0.6rem 0.3rem 0.3rem;
     background:
       radial-gradient(120% 90% at 12% 0%, var(--light), transparent 60%),
@@ -676,23 +854,6 @@
       var(--wall);
     color: var(--shelf-ink);
     box-shadow: inset 0 10px 18px -12px rgb(0 0 0 / 0.35);
-  }
-
-  /* The board the things stand on. */
-  .shelf-box::after {
-    content: '';
-    position: absolute;
-    left: -0.4rem;
-    right: -0.4rem;
-    bottom: -0.2rem;
-    z-index: 1;
-    height: 0.95rem;
-    border-radius: 0.2rem;
-    background:
-      repeating-linear-gradient(90deg, rgb(255 255 255 / 0.06) 0 1px, transparent 1px 13px),
-      linear-gradient(180deg, var(--wood) 0 55%, var(--wood-dark) 100%);
-    box-shadow: 0 6px 10px -4px rgb(0 0 0 / 0.45);
-    pointer-events: none;
   }
 
   .shelf-box.decorating {
@@ -706,11 +867,6 @@
 
   .shelf-box .book {
     color: var(--shelf-ink);
-  }
-
-  /* While decorating, taps go to the decorations, not to the media. */
-  .shelf-box.decorating .row {
-    pointer-events: none;
   }
 
   /* Dust drifting slowly in the light. */
@@ -748,21 +904,103 @@
     100% { transform: translate(40px, 60px); opacity: 0; }
   }
 
-  /* Room under the shelves, so the last one can scroll above the decorating panel. */
-  .panel-room {
-    height: 50dvh;
+  /* One board of the cupboard: a row of things standing on a wooden plank. */
+  .shelf-row {
+    position: relative;
+    padding: 2.2rem 0.75rem 0;
+    margin-bottom: 1.1rem;
   }
 
-  /* Covers stand on the board: a wrapping row. */
+  .shelf-row:first-child {
+    padding-top: 2.8rem;
+  }
+
+  .shelf-row::after {
+    content: '';
+    position: absolute;
+    left: -0.4rem;
+    right: -0.4rem;
+    bottom: -0.95rem;
+    z-index: 1;
+    height: 0.95rem;
+    border-radius: 0.2rem;
+    background:
+      repeating-linear-gradient(90deg, rgb(255 255 255 / 0.06) 0 1px, transparent 1px 13px),
+      linear-gradient(180deg, var(--wood) 0 55%, var(--wood-dark) 100%);
+    box-shadow: 0 6px 10px -4px rgb(0 0 0 / 0.45);
+    pointer-events: none;
+  }
+
   .row {
     position: relative;
     z-index: 1;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr));
-    gap: var(--space-4) var(--space-3);
+    grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
+    align-items: end;
+    gap: 0 14px;
+    min-height: 6rem;
     margin: 0;
-    padding: var(--space-3) var(--space-3) var(--space-4);
+    padding: 0 0 0.35rem;
     list-style: none;
+  }
+
+  .row > li.dragging {
+    z-index: 10;
+    transform: translate(var(--dx, 0), var(--dy, 0)) scale(1.06);
+    filter: drop-shadow(0 12px 14px rgb(0 0 0 / 0.35));
+    pointer-events: none;
+  }
+
+  .shelf-box.decorating .book {
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .empty-board {
+    grid-column: 1 / -1;
+    align-self: center;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-style: italic;
+    text-align: center;
+  }
+
+  .head-tools {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+  }
+
+  .here.icon {
+    min-width: var(--target);
+    padding: 0;
+  }
+
+  .here.danger {
+    color: var(--danger, #b3261e);
+  }
+
+  .rename,
+  .new-shelf {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .new-shelf {
+    margin: var(--space-4) 0;
+  }
+
+  .rename input,
+  .new-shelf input {
+    min-height: var(--target);
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
   }
 
   /* Each item fills its slot, so tapes stand on the shelf board like the books. */

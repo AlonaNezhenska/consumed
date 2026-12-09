@@ -5,6 +5,12 @@
   import DecorPiece from './DecorPiece.svelte';
   import type { DecorState, Placed } from './store';
 
+  /**
+   * The decorating ribbon: a slim toolbar across the top of the shelves, like
+   * the ribbon in a word processor. Tabs on the first line, the pieces in one
+   * strip below. Selecting a piece adds a "Piece" tab for its colour, words and photo;
+   * moving, resizing and turning happen on the piece itself.
+   */
   interface Props {
     decor: DecorState;
     progress: Progress;
@@ -14,10 +20,8 @@
     selected: Placed | null;
     message: string;
     onadd: (kind: string) => void;
-    ondrop: (kind: string, shelf: string, x: number, y: number) => void;
+    ondrop: (kind: string, shelf: string, x: number, y: number, row: number) => void;
     onpatch: (patch: Partial<Placed>) => void;
-    onremove: () => void;
-    onduplicate: () => void;
     onphoto: (file: File) => void;
     ontheme: (id: ThemeId, scope: 'all' | 'shelf') => void;
     onthemeset: (id: ThemeId) => void;
@@ -29,11 +33,11 @@
   }
   let {
     decor, progress, targetLabel, targetTheme, selected, message,
-    onadd, ondrop, onpatch, onremove, onduplicate, onphoto, ontheme, onthemeset,
+    onadd, ondrop, onpatch, onphoto, ontheme, onthemeset,
     onlayout, onsaveas, ondeletelayout, onmotion, ondone,
   }: Props = $props();
 
-  type Tab = DecorGroup | 'themes' | 'layouts';
+  type Tab = DecorGroup | 'themes' | 'layouts' | 'piece';
   const TABS: { id: Tab; label: string }[] = [
     { id: 'cozy', label: GROUP_LABELS.cozy },
     { id: 'collectibles', label: GROUP_LABELS.collectibles },
@@ -46,11 +50,18 @@
   let newName = $state('');
 
   const selDef = $derived(selected ? decorById(selected.kind) : undefined);
+  /** Only pieces with a colour, words or a photo have anything to set. */
+  const pieceTab = $derived(!!selDef && (!!selDef.colors || selDef.text !== undefined || !!selDef.photo));
   const activeTheme = $derived(decor.layouts[decor.active]?.theme);
 
-  // Drag a tile onto any shelf; a plain tap adds it to the chosen shelf.
+  $effect(() => {
+    if (tab === 'piece' && !pieceTab) tab = 'cozy';
+  });
+
+  // Drag a tile onto any board; a plain tap adds it to the chosen shelf.
   let ghost = $state<{ kind: string; x: number; y: number } | null>(null);
   let start: { kind: string; id: number; x: number; y: number } | null = null;
+  let suppressClick = false;
 
   function tileDown(e: PointerEvent, kind: string) {
     if (e.button !== 0) return;
@@ -68,14 +79,16 @@
     start = null;
     if (!ghost) return; // a tap: handled by click
     ghost = null;
-    const under = document.elementsFromPoint(e.clientX, e.clientY).find((el) => el instanceof HTMLElement && el.dataset.shelf);
-    if (under instanceof HTMLElement) {
-      const r = under.getBoundingClientRect();
-      ondrop(kind, under.dataset.shelf!, ((e.clientX - r.left) / r.width) * 100, ((e.clientY - r.top) / r.height) * 100);
-    }
     suppressClick = true;
+    const row = document
+      .elementsFromPoint(e.clientX, e.clientY)
+      .map((el) => (el as HTMLElement).closest<HTMLElement>('.shelf-row'))
+      .find(Boolean);
+    if (row?.dataset.shelf) {
+      const r = row.getBoundingClientRect();
+      ondrop(kind, row.dataset.shelf, ((e.clientX - r.left) / r.width) * 100, ((e.clientY - r.top) / r.height) * 100, Number(row.dataset.row) || 0);
+    }
   }
-  let suppressClick = false;
   function tileClick(kind: string) {
     if (suppressClick) {
       suppressClick = false;
@@ -87,90 +100,68 @@
   let fileInput = $state<HTMLInputElement>();
 </script>
 
-<section class="panel" aria-label="Decorate your shelves">
-  <header class="head">
-    <div>
-      <h2>Decorating</h2>
-      <p class="target">Adding to <strong>{targetLabel}</strong>. Tap a shelf to choose another, or drag a piece onto it.</p>
+<section class="ribbon" aria-label="Decorate your shelves">
+  <div class="top">
+    <div class="tabs" role="tablist" aria-label="Decorating">
+      {#each TABS as t (t.id)}
+        <button type="button" role="tab" class="tab" aria-selected={tab === t.id} onclick={() => (tab = t.id)}>{t.label}</button>
+      {/each}
+      {#if pieceTab && selDef}
+        <button type="button" role="tab" class="tab contextual" aria-selected={tab === 'piece'} onclick={() => (tab = 'piece')}>
+          {selDef.name}
+        </button>
+      {/if}
     </div>
     <button type="button" class="done" onclick={ondone}>Done</button>
-  </header>
-
-  {#if message}<p class="msg" role="status">{message}</p>{/if}
-
-  {#if selected && selDef}
-    <div class="tools" role="group" aria-label={`Selected: ${selDef.name}`}>
-      <span class="tool-name">{selDef.name}</span>
-      <button type="button" class="tool" aria-label="Smaller" onclick={() => onpatch({ scale: selected.scale / 1.15 })}>−</button>
-      <button type="button" class="tool" aria-label="Bigger" onclick={() => onpatch({ scale: selected.scale * 1.15 })}>+</button>
-      <button type="button" class="tool" aria-label="Turn left" onclick={() => onpatch({ rot: selected.rot - 10 })}>↺</button>
-      <button type="button" class="tool" aria-label="Turn right" onclick={() => onpatch({ rot: selected.rot + 10 })}>↻</button>
-      <button
-        type="button"
-        class="tool wide-tool"
-        onclick={() => onpatch({ layer: selected.layer === 'front' ? 'back' : 'front' })}
-      >{selected.layer === 'front' ? 'Send behind' : 'Bring in front'}</button>
-      {#if selDef.colors}
-        <span class="swatches" role="radiogroup" aria-label="Colour">
-          {#each selDef.colors as c (c)}
-            <button
-              type="button"
-              class="sw"
-              role="radio"
-              aria-checked={selected.color === c}
-              aria-label={`Colour ${c}`}
-              style:background={c}
-              onclick={() => onpatch({ color: c })}
-            ></button>
-          {/each}
-          <label class="sw sw-any" style:background={selected.color ?? '#fff'}>
-            <span class="visually-hidden">Any colour</span>
-            <input type="color" value={selected.color ?? '#ffffff'} oninput={(e) => onpatch({ color: e.currentTarget.value })} />
-          </label>
-        </span>
-      {/if}
-      {#if selDef.text !== undefined}
-        <label class="words">
-          <span class="visually-hidden">Words</span>
-          <input type="text" maxlength="60" value={selected.text ?? ''} oninput={(e) => onpatch({ text: e.currentTarget.value })} />
-        </label>
-      {/if}
-      {#if selDef.photo}
-        <button type="button" class="tool wide-tool" onclick={() => fileInput?.click()}>Photo…</button>
-        <input
-          bind:this={fileInput}
-          class="visually-hidden"
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          tabindex="-1"
-          onchange={(e) => {
-            const f = e.currentTarget.files?.[0];
-            if (f) onphoto(f);
-            e.currentTarget.value = '';
-          }}
-        />
-      {/if}
-      <button type="button" class="tool wide-tool" onclick={onduplicate}>Copy</button>
-      <button type="button" class="tool wide-tool danger" onclick={onremove}>Remove</button>
-    </div>
-  {/if}
-
-  <div class="tabs" role="tablist" aria-label="Decoration kinds">
-    {#each TABS as t (t.id)}
-      <button
-        type="button"
-        role="tab"
-        class="tab"
-        aria-selected={tab === t.id}
-        onclick={() => (tab = t.id)}
-      >{t.label}</button>
-    {/each}
   </div>
 
-  <div class="body" role="tabpanel">
-    {#if tab === 'themes'}
-      <p class="fine">Themes set the wood, the wall and the light. Mix pieces from any theme.</p>
-      <ul class="themes">
+  <div class="strip" role="tabpanel">
+    {#if tab === 'piece' && selected && selDef}
+      <div class="group">
+        {#if selDef.colors}
+          <span class="label">Colour</span>
+          <span class="swatches" role="radiogroup" aria-label="Colour">
+            {#each selDef.colors as c (c)}
+              <button
+                type="button"
+                class="sw"
+                role="radio"
+                aria-checked={selected.color === c}
+                aria-label={`Colour ${c}`}
+                style:background={c}
+                onclick={() => onpatch({ color: c })}
+              ></button>
+            {/each}
+            <label class="sw sw-any">
+              <span class="visually-hidden">Any colour</span>
+              <input type="color" value={selected.color ?? '#ffffff'} oninput={(e) => onpatch({ color: e.currentTarget.value })} />
+            </label>
+          </span>
+        {/if}
+        {#if selDef.text !== undefined}
+          <label class="words">
+            <span class="label">Words</span>
+            <input type="text" maxlength="60" value={selected.text ?? ''} oninput={(e) => onpatch({ text: e.currentTarget.value })} />
+          </label>
+        {/if}
+        {#if selDef.photo}
+          <button type="button" class="mini" onclick={() => fileInput?.click()}>{selected.photo ? 'Change photo…' : 'Add photo…'}</button>
+          <input
+            bind:this={fileInput}
+            class="visually-hidden"
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            tabindex="-1"
+            onchange={(e) => {
+              const f = e.currentTarget.files?.[0];
+              if (f) onphoto(f);
+              e.currentTarget.value = '';
+            }}
+          />
+        {/if}
+      </div>
+    {:else if tab === 'themes'}
+      <ul class="row-list">
         {#each THEMES as th (th.id)}
           <li class="theme" class:on={activeTheme === th.id || targetTheme === th.id}>
             <span class="swatch-room" style:--wall={th.wall} style:--wood={th.wood} aria-hidden="true"></span>
@@ -184,35 +175,34 @@
         {/each}
       </ul>
     {:else if tab === 'layouts'}
-      <label class="row-check">
-        <input type="checkbox" checked={decor.motion} onchange={(e) => onmotion(e.currentTarget.checked)} />
-        Moving details (twinkling lights, candles, swaying plants, dust in the light)
-      </label>
-      <p class="fine">Keep different looks, like a Christmas one, and switch between them.</p>
-      <ul class="layouts">
+      <div class="group">
         {#each Object.keys(decor.layouts) as name (name)}
-          <li>
+          <span class="layout">
             <button type="button" class="mini" aria-pressed={decor.active === name} onclick={() => onlayout(name)}>{name}</button>
             {#if Object.keys(decor.layouts).length > 1}
               <button type="button" class="mini danger" aria-label={`Delete layout ${name}`} onclick={() => ondeletelayout(name)}>✕</button>
             {/if}
-          </li>
+          </span>
         {/each}
-      </ul>
-      <form
-        class="save-as"
-        onsubmit={(e) => {
-          e.preventDefault();
-          if (newName.trim()) onsaveas(newName);
-          newName = '';
-        }}
-      >
-        <label for="layout-name">Save these shelves as</label>
-        <input id="layout-name" type="text" maxlength="40" bind:value={newName} placeholder="Christmas shelves" />
-        <button type="submit" class="mini">Save</button>
-      </form>
+        <form
+          class="save-as"
+          onsubmit={(e) => {
+            e.preventDefault();
+            if (newName.trim()) onsaveas(newName);
+            newName = '';
+          }}
+        >
+          <label class="visually-hidden" for="layout-name">Save these shelves as</label>
+          <input id="layout-name" type="text" maxlength="40" bind:value={newName} placeholder="Save as… (Christmas)" />
+          <button type="submit" class="mini">Save</button>
+        </form>
+        <label class="check">
+          <input type="checkbox" checked={decor.motion} onchange={(e) => onmotion(e.currentTarget.checked)} />
+          Moving details
+        </label>
+      </div>
     {:else}
-      <ul class="grid">
+      <ul class="tiles">
         {#each DECOR.filter((d) => d.group === tab) as d (d.id)}
           {@const u = unlockState(d, progress)}
           <li>
@@ -237,6 +227,10 @@
       </ul>
     {/if}
   </div>
+
+  <p class="status" role="status">
+    {#if message}{message}{:else}Adding to <strong>{targetLabel}</strong> · tap a piece to add it, or drag it onto any shelf.{/if}
+  </p>
 </section>
 
 {#if ghost}
@@ -246,82 +240,168 @@
 {/if}
 
 <style>
-  .panel {
-    position: fixed;
-    left: 50%;
-    bottom: 0;
-    z-index: 40;
-    width: min(100%, 44rem);
-    max-height: 52dvh;
-    display: flex;
-    flex-direction: column;
-    transform: translateX(-50%);
-    padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom));
+  .ribbon {
+    position: sticky;
+    top: calc(var(--header-h, 3.5rem) + 0.25rem);
+    z-index: 30;
+    margin: 0 0 var(--space-4);
     border: 1px solid var(--border);
-    border-bottom: 0;
-    border-radius: 1.2rem 1.2rem 0 0;
-    background: var(--surface);
-    color: var(--text);
-    box-shadow: 0 -10px 30px rgb(0 0 0 / 0.18);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    backdrop-filter: blur(8px);
+    box-shadow: 0 6px 18px rgb(0 0 0 / 0.12);
   }
 
-  .head {
+  .top {
     display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--space-3);
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0 var(--space-2) 0 var(--space-1);
+    border-bottom: 1px solid var(--border);
   }
 
-  h2 {
-    margin: 0;
-    font-size: var(--text-lg);
+  .tabs {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
   }
 
-  .target,
-  .fine,
-  .msg {
-    margin: 0.15rem 0 0;
+  .tab {
+    flex: none;
+    min-height: 2.6rem;
+    padding: 0 var(--space-3);
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
     color: var(--text-muted);
+    font: inherit;
     font-size: var(--text-sm);
+    font-weight: 600;
+    cursor: pointer;
   }
 
-  .msg {
+  .tab[aria-selected='true'] {
+    border-bottom-color: var(--accent);
     color: var(--text);
+  }
+
+  /* Like a word processor's picture tab: only there while something is selected. */
+  .tab.contextual {
+    color: #2563eb;
+  }
+
+  .tab.contextual[aria-selected='true'] {
+    border-bottom-color: #2563eb;
   }
 
   .done {
-    min-height: var(--target);
+    flex: none;
+    min-height: 2.1rem;
     padding: 0 var(--space-4);
     border: 0;
     border-radius: var(--radius-pill);
     background: var(--accent);
     color: var(--on-accent, #fff);
+    font: inherit;
+    font-size: var(--text-sm);
     font-weight: 700;
     cursor: pointer;
   }
 
-  .tools {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-1) var(--space-2);
-    margin-top: var(--space-2);
+  .strip {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
     padding: var(--space-2);
-    border-radius: var(--radius-md);
+    scrollbar-width: thin;
+  }
+
+  .tiles,
+  .row-list {
+    display: flex;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .tile {
+    position: relative;
+    width: 4.6rem;
+    height: 4.6rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.2rem;
+    padding: 0.25rem;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--text);
+    font: inherit;
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .tile:hover,
+  .tile:focus-visible {
+    border-color: var(--border);
     background: var(--surface-2);
   }
 
-  .tool-name {
-    font-weight: 700;
-    font-size: var(--text-sm);
-    margin-right: var(--space-1);
+  .tile:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 
-  .tool,
+  .tile-art {
+    display: grid;
+    place-items: center;
+    height: 2rem;
+    font-size: 1.6rem;
+  }
+
+  .tile-art.wide-art {
+    width: 100%;
+  }
+
+  .tile-name {
+    max-width: 100%;
+    overflow: hidden;
+    font-size: 0.66rem;
+    line-height: 1.1;
+    text-align: center;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .lock {
+    position: absolute;
+    top: 0.1rem;
+    right: 0.2rem;
+    font-size: 0.7rem;
+  }
+
+  .group {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 4.6rem;
+    white-space: nowrap;
+  }
+
+  .label {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    margin-right: 0.25rem;
+  }
+
   .mini {
-    min-width: var(--target);
     min-height: var(--target);
-    padding: 0 var(--space-2);
+    padding: 0 var(--space-3);
     border: 1px solid var(--border);
     border-radius: var(--radius-pill);
     background: var(--surface);
@@ -338,6 +418,11 @@
 
   .danger {
     color: var(--danger, #b3261e);
+  }
+
+  .layout {
+    display: inline-flex;
+    gap: 0.2rem;
   }
 
   .swatches {
@@ -361,7 +446,7 @@
   }
 
   .sw-any {
-    background-image: conic-gradient(red, yellow, lime, aqua, blue, magenta, red) !important;
+    background: conic-gradient(red, yellow, lime, aqua, blue, magenta, red);
   }
 
   .sw-any input {
@@ -373,8 +458,14 @@
     cursor: pointer;
   }
 
-  .words input {
-    width: 10rem;
+  .words {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .words input,
+  .save-as input {
+    width: 11rem;
     min-height: var(--target);
     padding: 0 var(--space-2);
     border: 1px solid var(--border);
@@ -384,130 +475,28 @@
     font: inherit;
   }
 
-  .head,
-  .tools,
-  .tabs,
-  .msg {
-    flex: none;
-  }
-
-  .tabs {
-    display: flex;
+  .save-as {
+    display: inline-flex;
     gap: var(--space-1);
-    margin-top: var(--space-2);
-    overflow-x: auto;
-    scrollbar-width: none;
   }
 
-  .tab {
-    flex: none;
-    min-height: var(--target);
-    padding: 0 var(--space-3);
-    border: 0;
-    border-bottom: 2px solid transparent;
-    background: none;
-    color: var(--text-muted);
-    font: inherit;
-    font-weight: 600;
+  .check {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    font-size: var(--text-sm);
     cursor: pointer;
   }
 
-  .tab[aria-selected='true'] {
-    border-bottom-color: var(--accent);
-    color: var(--text);
-  }
-
-  .body {
-    flex: 1 1 auto;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding-top: var(--space-2);
-  }
-
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(5.2rem, 1fr));
-    gap: var(--space-2);
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .tile {
-    position: relative;
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.3rem;
-    padding: var(--space-2) var(--space-1);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface-2);
-    color: var(--text);
-    font: inherit;
-    cursor: grab;
-    touch-action: none;
-  }
-
-  .tile:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-
-  .tile-art {
-    display: grid;
-    place-items: center;
-    height: 2.4rem;
-    font-size: 1.9rem;
-  }
-
-  .tile-art.wide-art {
-    width: 100%;
-  }
-
-  .tile-name {
-    font-size: 0.72rem;
-    line-height: 1.15;
-    text-align: center;
-  }
-
-  .lock {
-    position: absolute;
-    top: 0.2rem;
-    right: 0.3rem;
-    font-size: 0.8rem;
-  }
-
-  .themes,
-  .layouts {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    margin: var(--space-2) 0 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .layouts {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-
-  .layouts li {
-    display: flex;
-    gap: 0.2rem;
-  }
-
   .theme {
+    flex: none;
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
+    flex-direction: column;
+    gap: 0.3rem;
+    width: 12.5rem;
     padding: var(--space-2);
     border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-sm);
   }
 
   .theme.on {
@@ -515,56 +504,41 @@
   }
 
   .swatch-room {
-    width: 2.6rem;
-    height: 2rem;
-    border-radius: 0.3rem;
-    background: linear-gradient(to bottom, var(--wall) 70%, var(--wood) 70%);
+    height: 1.4rem;
+    border-radius: 0.25rem;
+    background: linear-gradient(to bottom, var(--wall) 65%, var(--wood) 65%);
     box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
   }
 
   .theme-name {
-    flex: 1 1 8rem;
+    font-size: var(--text-sm);
     font-weight: 600;
   }
 
   .theme-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-1);
+    gap: 0.25rem;
   }
 
-  .row-check {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: var(--target);
-    cursor: pointer;
+  .theme-actions .mini {
+    min-height: 2rem;
+    padding: 0 0.5rem;
+    font-size: 0.72rem;
   }
 
-  .save-as {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-    margin-top: var(--space-3);
-  }
-
-  .save-as input {
-    flex: 1 1 10rem;
-    min-height: var(--target);
-    padding: 0 var(--space-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-    color: var(--text);
-    font: inherit;
+  .status {
+    margin: 0;
+    padding: 0 var(--space-3) var(--space-2);
+    color: var(--text-muted);
+    font-size: 0.78rem;
   }
 
   .ghost {
     position: fixed;
     z-index: 60;
-    font-size: 2.4rem;
     width: 8rem;
+    font-size: 2.4rem;
     transform: translate(-50%, -60%);
     pointer-events: none;
     opacity: 0.85;

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DECOR, THEMES, decorById, unlockState } from './catalog';
 import {
-  MAX_PER_SHELF, addPiece, current, defaultState, deleteLayout, makePiece, parseState, removePiece, saveLayoutAs, updatePiece,
+  MAX_PER_SHELF, addOwnShelf, addPiece, applyOrder, current, moveInOrder, ownShelfOf, removeOwnShelf, defaultState, deleteLayout, makePiece, parseState, removePiece, saveLayoutAs, updatePiece,
 } from './store';
 
 describe('decoration catalogue', () => {
@@ -93,5 +93,34 @@ describe('saved data is not trusted', () => {
     expect(cat.color).toBeUndefined();
     expect(cat.photo).toBeUndefined();
     expect(parseState('{not json')).toEqual(defaultState());
+  });
+});
+
+
+describe('arranging the shelves', () => {
+  const items = ['a', 'b', 'c', 'd'].map((id) => ({ id }));
+
+  it('keeps your order, with new things first', () => {
+    const s = defaultState();
+    moveInOrder(s, 'genre:X', ['a', 'b', 'c'], 'a', 2);
+    expect(current(s).order['genre:X']).toEqual(['b', 'c', 'a']);
+    expect(applyOrder(items, current(s).order['genre:X']).map((i) => i.id)).toEqual(['d', 'b', 'c', 'a']);
+  });
+
+  it('puts things on your own shelves, and back on the first when a shelf goes', () => {
+    const s = defaultState();
+    const own = current(s).own;
+    const shelf = addOwnShelf(s, 'Comfort reads')!;
+    expect(ownShelfOf(own, 'a')).toBe('main');
+    own.place['a'] = shelf.id;
+    expect(ownShelfOf(own, 'a')).toBe(shelf.id);
+    removeOwnShelf(s, shelf.id);
+    expect(ownShelfOf(current(s).own, 'a')).toBe('main');
+  });
+
+  it('remembers which board a decoration is on, and old saves default to the top one', () => {
+    const s = parseState(JSON.stringify({ active: 'x', layouts: { x: { shelves: { a: [{ kind: 'cat', row: 3 }, { kind: 'owl' }] } } } }));
+    expect(s.layouts['x']!.shelves['a']!.map((p) => p.row)).toEqual([3, 0]);
+    expect(s.layouts['x']!.own.shelves[0]!.name).toBe('My shelf');
   });
 });
