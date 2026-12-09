@@ -1,11 +1,12 @@
 /**
  * M11: The energy — type colors and 30-day consumption mix.
  *
- * Each item type has a distinct, vibrant color. The energy mixes those
- * colors by how much of each type you finished in the last 30 days.
+ * The energy mixes the colours of your genres by how much of each you finished
+ * in the last 30 days. Items with no genre count by their type's colour.
  * When nothing is logged yet, it enters the dark eclipse empty state.
  */
 import { TYPE_LABELS, today, type Item, type ItemType } from './model';
+import { genreColor, loadCustomGenreList } from './genres';
 
 export type RGB = [number, number, number];
 
@@ -30,7 +31,11 @@ export const TYPE_ENERGY_COLORS: Record<ItemType, EnergyColor> = {
 const CREAM: EnergyColor = { hex: '#f7efd9', rgb: [0.969, 0.937, 0.851] };
 
 export interface EnergySlice {
-  type: ItemType;
+  /** Genre (lower case), or "type:<type>" for items with no genre. */
+  key: string;
+  label: string;
+  /** Set when the slice is a type (no genre). */
+  type?: ItemType;
   count: number;
   weight: number;
   hex: string;
@@ -64,7 +69,19 @@ function cutoffDate(now: Date, days: number): string {
  * Computes the 30-day color mix for the home screen energy.
  * Falls back to all active items if nothing was finished in the last 30 days.
  */
-export function computeEnergyMix(items: Item[], now = new Date()): EnergyMix {
+export function hexToRgb(hex: string): RGB {
+  const n = parseInt(hex.slice(1, 7), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
+export function computeEnergyMix(
+  items: Item[],
+  now = new Date(),
+  colorOf: (genre: string) => string = (() => {
+    const custom = loadCustomGenreList();
+    return (g: string) => genreColor(g, custom);
+  })(),
+): EnergyMix {
   const active = items.filter((i) => i.deletedAt === undefined);
   if (active.length === 0) {
     return {
@@ -96,28 +113,37 @@ export function computeEnergyMix(items: Item[], now = new Date()): EnergyMix {
   );
   const source = recentFinished.length > 0 ? recentFinished : active;
 
-  const counts = new Map<ItemType, number>();
+  const groups = new Map<string, { label: string; type?: ItemType; count: number }>();
   for (const item of source) {
-    counts.set(item.type, (counts.get(item.type) ?? 0) + 1);
+    const g = item.genre?.trim();
+    const key = g ? g.toLowerCase() : `type:${item.type}`;
+    const hit = groups.get(key);
+    if (hit) hit.count++;
+    else groups.set(key, g ? { label: g, count: 1 } : { label: TYPE_LABELS[item.type], type: item.type, count: 1 });
   }
 
   const total = source.length;
-  const slices: EnergySlice[] = [...counts.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([type, count]) => ({
-      type,
-      count,
-      weight: count / total,
-      hex: TYPE_ENERGY_COLORS[type].hex,
-      rgb: TYPE_ENERGY_COLORS[type].rgb,
-    }));
+  const slices: EnergySlice[] = [...groups.entries()]
+    .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
+    .map(([key, g]) => {
+      const hex = g.type ? TYPE_ENERGY_COLORS[g.type].hex : colorOf(g.label);
+      return {
+        key,
+        label: g.label,
+        ...(g.type ? { type: g.type } : {}),
+        count: g.count,
+        weight: g.count / total,
+        hex,
+        rgb: g.type ? TYPE_ENERGY_COLORS[g.type].rgb : hexToRgb(hex),
+      };
+    });
 
   // Build 4 shader stops: repeat dominant colors softly and include a warm cream accent
   // so even a single-type month feels dimensional and alive.
   const s0 = slices[0]!;
   const s1 = slices[1] ?? s0;
   const s2 = slices[2] ?? (slices.length === 1 ? { ...s0, rgb: lighten(s0.rgb, 0.22), hex: s0.hex } : s0);
-  const s3 = slices[3] ?? { type: 'other' as ItemType, count: 0, weight: 0.12, hex: CREAM.hex, rgb: CREAM.rgb };
+  const s3: EnergySlice = slices[3] ?? { key: 'cream', label: '', count: 0, weight: 0.12, hex: CREAM.hex, rgb: CREAM.rgb };
 
   const rawW: [number, number, number, number] = [
     s0.weight,
@@ -133,7 +159,7 @@ export function computeEnergyMix(items: Item[], now = new Date()): EnergyMix {
     rawW[3] / sumW,
   ];
 
-  const topNames = slices.slice(0, 2).map((s) => TYPE_LABELS[s.type].toLowerCase());
+  const topNames = slices.slice(0, 2).map((s) => s.label.toLowerCase());
   const description =
     recentFinished.length > 0
       ? `Your last 30 days: ${recentFinished.length} finished, mostly ${topNames.join(' and ')}.`

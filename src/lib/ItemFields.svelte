@@ -14,7 +14,7 @@
   import { LOOKUP_TYPES, LookupError, fetchCover, lookup, lookupService, lookupWikidata, type LookupResult } from './lookup';
   import { lookupSetting, setLookup } from './lookupSetting.svelte';
   import Cover from './Cover.svelte';
-  import { GENRES, addCustomGenre, genrePillsFor, loadCustomGenres } from './genres';
+  import { GENRES, OWN_GENRE_SWATCHES, addCustomGenre, genreColor, genrePillsFor, loadCustomGenreList, loadCustomGenres } from './genres';
   import { tick } from 'svelte';
   import { LENGTH_FIELDS, WORDS_PER_PAGE, type ItemType } from './model';
   import { ImageError, prepareCover } from './image';
@@ -165,6 +165,13 @@
   let addingGenre = $state(false);
   let ownGenre = $state('');
   let ownInput = $state<HTMLInputElement>();
+  let ownColor = $state(OWN_GENRE_SWATCHES[0]!);
+  /** Each genre's colour (yours included), for the dot on its pill. */
+  const colorFor = $derived.by(() => {
+    void customGenres;
+    const list = loadCustomGenreList();
+    return (g: string) => genreColor(g, list);
+  });
 
   async function startOwnGenre() {
     addingGenre = true;
@@ -177,7 +184,7 @@
     const g = ownGenre.trim().slice(0, 40);
     if (g) {
       form.genre = g;
-      customGenres = addCustomGenre(g);
+      customGenres = addCustomGenre(g, ownColor);
     }
     addingGenre = false;
   }
@@ -394,7 +401,7 @@
   <legend>Genre</legend>
   <div class="pills">
     {#each genrePills as g (g)}
-      <button type="button" class="pill" aria-pressed={form.genre.trim().toLowerCase() === g.toLowerCase()} onclick={() => (form.genre = form.genre.trim().toLowerCase() === g.toLowerCase() ? '' : g)}>{g}</button>
+      <button type="button" class="pill" aria-pressed={form.genre.trim().toLowerCase() === g.toLowerCase()} onclick={() => (form.genre = form.genre.trim().toLowerCase() === g.toLowerCase() ? '' : g)}><span class="genre-dot" style:background={colorFor(g)} aria-hidden="true"></span>{g}</button>
     {/each}
     {#if addingGenre}
       <span class="own-genre">
@@ -410,6 +417,24 @@
           }}
         />
         <button type="button" class="pill" onclick={saveOwnGenre}>Add</button>
+      </span>
+      <!-- Its colour in your energy ball. -->
+      <span class="own-colors" role="radiogroup" aria-label="Colour for your genre">
+        {#each OWN_GENRE_SWATCHES as c (c)}
+          <button
+            type="button"
+            class="own-swatch"
+            role="radio"
+            aria-checked={ownColor === c}
+            aria-label={`Colour ${c}`}
+            style:background={c}
+            onclick={() => (ownColor = c)}
+          ></button>
+        {/each}
+        <label class="own-swatch own-custom" style:background={ownColor}>
+          <span class="visually-hidden">Any colour</span>
+          <input type="color" bind:value={ownColor} />
+        </label>
       </span>
     {:else}
       <button type="button" class="pill more-pill" onclick={startOwnGenre}>+ Your own</button>
@@ -1027,6 +1052,54 @@
     display: inline-flex;
     gap: 0.35rem;
     align-items: center;
+  }
+
+  .genre-dot {
+    display: inline-block;
+    width: 0.6rem;
+    height: 0.6rem;
+    margin-right: 0.4rem;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12);
+    vertical-align: 0.05em;
+  }
+
+  .own-colors {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    width: 100%;
+    padding: 0.2rem 0;
+  }
+
+  .own-swatch {
+    position: relative;
+    width: 2rem;
+    height: 2rem;
+    padding: 0;
+    border: 2px solid var(--surface);
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px var(--border);
+    cursor: pointer;
+  }
+
+  .own-swatch[aria-checked='true'] {
+    box-shadow: 0 0 0 2px var(--text);
+  }
+
+  .own-custom {
+    display: grid;
+    place-items: center;
+    background-image: conic-gradient(red, yellow, lime, aqua, blue, magenta, red) !important;
+  }
+
+  .own-custom input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
   }
 
   .own-genre input {

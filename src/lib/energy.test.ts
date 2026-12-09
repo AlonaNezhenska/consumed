@@ -74,4 +74,20 @@ describe('energy color mix (M11)', () => {
     expect(mix.totalCount).toBe(1);
     expect(mix.slices[0]?.type).toBe('series');
   });
+
+  it('mixes by genre, with your own colours, and falls back to type without a genre', () => {
+    const mix = computeEnergyMix(
+      [
+        makeItem({ genre: 'Fantasy', dateFinished: '2026-12-01' }),
+        makeItem({ genre: 'fantasy', dateFinished: '2026-12-02' }),
+        makeItem({ genre: 'Cozy', dateFinished: '2026-12-03' }),
+        makeItem({ type: 'movie', dateFinished: '2026-12-04' }),
+      ],
+      now,
+      (g) => (g === 'Cozy' ? '#112233' : '#7c3aed'),
+    );
+    expect(mix.slices.map((s) => s.label)).toEqual(['Fantasy', 'Cozy', 'Movie']);
+    expect(mix.slices[1]!.hex).toBe('#112233');
+    expect(mix.slices[2]!.type).toBe('movie');
+  });
 });
