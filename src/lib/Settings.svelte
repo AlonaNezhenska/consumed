@@ -46,7 +46,7 @@
 
 <SyncSettings {all} onsynced={onimported} />
 
-<LookupSettings />
+<LookupSettings onchanged={onimported} />
 
 <AISettings />
 

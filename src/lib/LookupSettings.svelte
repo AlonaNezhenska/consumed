@@ -1,9 +1,35 @@
 <script lang="ts">
   import { lookupSetting, setLookup } from './lookupSetting.svelte';
-  import { TYPE_LABELS } from './model';
+  import { TYPE_LABELS, type Item } from './model';
+  import { listItems } from './db';
+  import { fillCovers, missingCovers } from './findCover';
   import { sourceStatus, type SourceStatus } from './search/client';
 
+  let { onchanged = () => {} }: { onchanged?: () => void } = $props();
   let on = $state(lookupSetting.on);
+
+  // --- Covers for things added without one ---
+  let missing = $state<Item[] | null>(null);
+  let filling = $state(false);
+  let progress = $state('');
+  let stop: AbortController | null = null;
+  async function countMissing() {
+    missing = missingCovers(await listItems());
+  }
+  $effect(() => {
+    if (on && !missing) void countMissing();
+  });
+  async function fill() {
+    if (!missing?.length) return;
+    filling = true;
+    stop = new AbortController();
+    const total = missing.length;
+    const found = await fillCovers(missing, (done, got) => (progress = `Looked at ${done} of ${total}. Found ${got}.`), stop.signal);
+    filling = false;
+    progress = `Found ${found} ${found === 1 ? 'cover' : 'covers'}.${found < total ? ' The rest can be added by hand on their pages.' : ''}`;
+    await countMissing();
+    if (found) onchanged();
+  }
   let status = $state<SourceStatus | null>(null);
   let checking = $state(false);
 
@@ -43,6 +69,21 @@
       <p>Those services can see your device's internet address, like any website you visit.</p>
     </div>
   </div>
+
+  {#if on && missing?.length}
+    <div class="card sources">
+      <h3>Missing covers</h3>
+      <p class="note">{missing.length} {missing.length === 1 ? 'thing has' : 'things have'} no cover, such as related titles added before covers were fetched. Look them up by title?</p>
+      <p class="note" role="status">{progress}</p>
+      {#if filling}
+        <button type="button" class="mini" onclick={() => stop?.abort()}>Stop</button>
+      {:else}
+        <button type="button" class="mini" onclick={fill}>Find covers</button>
+      {/if}
+    </div>
+  {:else if on && progress}
+    <p class="note" role="status">{progress}</p>
+  {/if}
 
   {#if on}
     <section class="card sources" aria-labelledby="s-sources">

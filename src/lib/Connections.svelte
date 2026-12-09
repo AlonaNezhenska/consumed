@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { addItem, createGroup, linkItems, setMeta, unlinkItems } from './db';
+  import { addItem, createGroup, linkItems, setCover, setMeta, unlinkItems } from './db';
   import { suggestName } from './groups';
   import { ITEM_TYPES, TYPE_LABELS, today, type Item } from './model';
   import { findByHint, hintKey, normTitle } from './meta';
+  import { findCover } from './findCover';
   import { navigate, routeHash } from './router.svelte';
   import { lookupSetting } from './lookupSetting.svelte';
   import { getDetails } from './search/client';
@@ -103,13 +104,15 @@
       let other = findByHint(library, h);
       if (!other) {
         const type = h.category && (ITEM_TYPES as readonly string[]).includes(h.category) ? h.category : item.type;
+        const found = await findCover({ title: h.title, category: type, provider: h.provider, providerId: h.providerId, coverUrl: h.coverUrl, released: h.released });
         other = await addItem({
-          type, title: h.title, status: 'want', dateFinished: today(),
+          type, title: h.title, status: 'want', dateFinished: today(), ...(found.creator ? { creator: found.creator } : {}),
           meta: {
             ...(h.provider && h.providerId ? { source: { provider: h.provider, id: h.providerId } } : {}),
             ...(h.released ? { released: h.released } : {}),
           },
         });
+        if (found.cover) await setCover(other.id, found.cover).catch(() => {});
       }
       await linkItems(item.id, other.id, h.kind);
       suggestions = suggestions?.filter((x) => x !== h) ?? null;

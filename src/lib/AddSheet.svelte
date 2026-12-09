@@ -7,6 +7,7 @@
   import MediaObject from './MediaObject.svelte';
   import FindPanel from './search/FindPanel.svelte';
   import { coverFor, getDetails } from './search/client';
+  import { findCover } from './findCover';
   import { LINK_LABELS, type MediaResult, type RelationHint } from './search/types';
   import { findByHint, findDuplicate, hintKey, metaFromResult } from './meta';
   import { lookupSetting, setLookup } from './lookupSetting.svelte';
@@ -198,10 +199,12 @@
         let other = findByHint(library, h);
         if (!other) {
           const type = h.category && (ITEM_TYPES as readonly string[]).includes(h.category) ? h.category : item.type;
+          const found = await findCover({ title: h.title, category: type, provider: h.provider, providerId: h.providerId, coverUrl: h.coverUrl, released: h.released });
           other = await addItem({
-            type, title: h.title, status: 'want', dateFinished: today(),
+            type, title: h.title, status: 'want', dateFinished: today(), ...(found.creator ? { creator: found.creator } : {}),
             meta: h.provider && h.providerId ? { source: { provider: h.provider, id: h.providerId }, ...(h.released ? { released: h.released } : {}) } : h.released ? { released: h.released } : undefined,
           });
+          if (found.cover) await setCover(other.id, found.cover).catch(() => {});
           library = [...library, other as Item];
         }
         await linkItems(item.id, other.id, h.kind);
