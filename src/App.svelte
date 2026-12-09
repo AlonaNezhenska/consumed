@@ -585,6 +585,8 @@
   /* The home wall runs edge to edge. */
   .content.home {
     max-width: none;
+    /* The wall's own track sets the scroll length; extra room below would let it slide away. */
+    padding-bottom: 0;
   }
 
 
