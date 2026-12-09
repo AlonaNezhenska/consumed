@@ -1,6 +1,8 @@
 import { Dexie, type EntityTable } from 'dexie';
 import { isExpired } from './library';
 import { LIMITS, SCHEMA_VERSION, newId, validateItem, type Item, type ItemInput, type FieldError } from './model';
+import { INVERSE, cleanLinks, cleanMeta, type ItemLink } from './meta';
+import type { LinkKind } from './search/types';
 import { validatePages, type Page } from './notebook/page';
 
 /**
@@ -59,8 +61,50 @@ export async function updateItem(id: string, input: ItemInput, database: Consume
     ...(existing.notebook?.length ? { notebook: existing.notebook } : {}),
     ...(existing.deletedAt ? { deletedAt: existing.deletedAt } : {}),
   };
+  // The edit form doesn't carry search details or links: keep them.
+  if (input.meta === undefined && existing.meta) item.meta = existing.meta;
+  if (input.links === undefined && existing.links) item.links = existing.links;
   await database.items.put(item);
   return item;
+}
+
+/** Sets or clears the search details kept with an item. */
+export async function setMeta(id: string, meta: unknown, database: ConsumedDB = db): Promise<void> {
+  const clean = cleanMeta(meta);
+  await database.items.where('id').equals(id).modify((item) => {
+    if (clean) item.meta = clean;
+    else delete item.meta;
+    item.updatedAt = Date.now();
+  });
+}
+
+/**
+ * Links two items, written on both so it reads right from either side
+ * ("Part of" on the season, "Includes" on the show). Neither is merged into the other.
+ */
+export async function linkItems(from: string, to: string, kind: LinkKind, database: ConsumedDB = db): Promise<void> {
+  if (from === to) return;
+  await database.transaction('rw', database.items, async () => {
+    const a = await database.items.get(from);
+    const b = await database.items.get(to);
+    if (!a || !b) return;
+    const now = Date.now();
+    const add = (list: ItemLink[] | undefined, l: ItemLink) => cleanLinks([...(list ?? []).filter((x) => x.to !== l.to), l]);
+    await database.items.update(from, { links: add(a.links, { to, kind }), updatedAt: now });
+    await database.items.update(to, { links: add(b.links, { to: from, kind: INVERSE[kind] }), updatedAt: now });
+  });
+}
+
+export async function unlinkItems(a: string, b: string, database: ConsumedDB = db): Promise<void> {
+  await database.transaction('rw', database.items, async () => {
+    const now = Date.now();
+    for (const [x, y] of [[a, b], [b, a]] as const) {
+      const it = await database.items.get(x);
+      if (!it?.links) continue;
+      const links = cleanLinks(it.links.filter((l) => l.to !== y));
+      await database.items.update(x, { links, updatedAt: now });
+    }
+  });
 }
 
 /** Moves an item to Recently deleted. It can be restored. */

@@ -15,7 +15,7 @@ import { MAX_IMPORT_BYTES, MAX_IMPORT_ITEMS, dataUrlToBlob } from './portability
 const SYNC_ALLOWED_KEYS = new Set([
   'id', 'type', 'title', 'creator', 'status', 'dateFinished',
   'rating', 'note', 'tags', 'createdAt', 'updatedAt', 'deletedAt',
-  'genre', 'audiobook', 'pages', 'words', 'minutes', 'episodes', 'notebook', 'cover',
+  'genre', 'audiobook', 'pages', 'words', 'minutes', 'episodes', 'notebook', 'cover', 'meta', 'links',
 ]);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -135,7 +135,7 @@ export function parseSyncFile(text: string, now = Date.now()): ParseSyncResult {
       type: r.type, title: r.title, creator: r.creator, status: r.status,
       dateFinished: r.dateFinished, rating: r.rating, note: r.note, tags: r.tags,
       genre: r.genre, audiobook: r.audiobook, pages: r.pages, words: r.words,
-      minutes: r.minutes, episodes: r.episodes,
+      minutes: r.minutes, episodes: r.episodes, meta: r.meta, links: r.links,
     });
     const notebook = validatePages(r.notebook, dataUrlToBlob);
     const cover = r.cover === undefined ? null : dataUrlToBlob(r.cover);

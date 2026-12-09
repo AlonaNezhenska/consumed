@@ -101,7 +101,7 @@ export function parseOpenLibrary(data: unknown): LookupResult[] {
 const QID = /^Q\d{1,12}$/;
 /** Wikidata "instance of" values we accept, by type. */
 export type WikidataType = 'movie' | 'series' | 'game' | 'album' | 'podcast';
-const KINDS: Record<WikidataType, string[]> = {
+export const KINDS: Record<WikidataType, string[]> = {
   // film, TV film, feature film, animated film, documentary film, anime film, animated feature film
   movie: ['Q11424', 'Q506240', 'Q24869', 'Q202866', 'Q93204', 'Q20650540', 'Q29168811'],
   // TV series, miniseries, anime TV series, animated series, animated TV series (cartoons), web series
@@ -112,7 +112,7 @@ const KINDS: Record<WikidataType, string[]> = {
 };
 export const WIKIDATA_TYPES = Object.keys(KINDS) as WikidataType[];
 /** Who made it: director, creator, developer, performer, host. */
-const CREATOR_PROPS: Record<WikidataType, string[]> = {
+export const CREATOR_PROPS: Record<WikidataType, string[]> = {
   movie: ['P57'],
   series: ['P170'],
   game: ['P178', 'P123'],

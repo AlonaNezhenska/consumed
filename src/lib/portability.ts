@@ -18,7 +18,7 @@ export const MAX_IMPORT_ITEMS = 20_000;
 const ALLOWED_KEYS = new Set([
   'id', 'type', 'title', 'creator', 'status', 'dateFinished',
   'rating', 'note', 'tags', 'createdAt', 'updatedAt',
-  'genre', 'audiobook', 'pages', 'words', 'minutes', 'episodes', 'notebook', 'cover',
+  'genre', 'audiobook', 'pages', 'words', 'minutes', 'episodes', 'notebook', 'cover', 'meta', 'links',
 ]);
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -166,7 +166,7 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
     const check = validateItem({
       type: r.type, title: r.title, creator: r.creator, status: r.status,
       dateFinished: r.dateFinished, rating: r.rating, note: r.note, tags: r.tags,
-      genre: r.genre, audiobook: r.audiobook, pages: r.pages, words: r.words, minutes: r.minutes, episodes: r.episodes,
+      genre: r.genre, audiobook: r.audiobook, pages: r.pages, words: r.words, minutes: r.minutes, episodes: r.episodes, meta: r.meta, links: r.links,
     });
     const notebook = validatePages(r.notebook, dataUrlToBlob);
     const cover = r.cover === undefined ? null : dataUrlToBlob(r.cover);

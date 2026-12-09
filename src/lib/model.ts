@@ -6,6 +6,7 @@
  * echo the input back.
  */
 import type { Page } from './notebook/page';
+import { cleanLinks, cleanMeta, type ItemLink, type ItemMeta } from './meta';
 
 export const SCHEMA_VERSION = 2;
 
@@ -105,6 +106,10 @@ export interface Item {
   notebook?: Page[];
   /** Cover image stored locally. Never a remote URL. */
   cover?: Blob;
+  /** Where it was found, its ids and the details as found (see meta.ts). */
+  meta?: ItemMeta;
+  /** Links to other items: series, seasons, sequels, adaptations, spin-offs… */
+  links?: ItemLink[];
   createdAt: number;
   updatedAt: number;
   /** Set when moved to Recently deleted; absent while active. */
@@ -127,6 +132,8 @@ export interface ItemInput {
   words?: unknown;
   minutes?: unknown;
   episodes?: unknown;
+  meta?: unknown;
+  links?: unknown;
 }
 
 export type FieldError = { field: keyof ItemInput; message: string };
@@ -321,6 +328,11 @@ export function validateItem(input: ItemInput, now = new Date()): ValidationResu
   if (genre !== undefined) value.genre = genre;
   if (audiobook) value.audiobook = true;
   Object.assign(value, numbers);
+  // Search details and links are kept only in their checked form; anything odd is dropped.
+  const meta = cleanMeta(input.meta);
+  if (meta) value.meta = meta;
+  const links = cleanLinks(input.links);
+  if (links) value.links = links;
   return { ok: true, value, warnings };
 }
 

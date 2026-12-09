@@ -7,3 +7,8 @@ dist/
 test-results/
 playwright-report/
 .lighthouseci/
+
+# Search API keys
+.env
+.env.*
+!.env.example
