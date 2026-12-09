@@ -108,3 +108,19 @@ test('back button keeps filters', async ({ page }) => {
   await page.goBack();
   await expect(page.getByRole('group', { name: 'Filters' }).getByRole('button', { name: 'Movie' })).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('link two items by hand, and the link reads right from both', async ({ page }) => {
+  await addItem(page, 'Dune');
+  await addItem(page, 'Dune Messiah');
+  await page.getByRole('link', { name: /Dune Messiah/ }).click();
+  const conn = page.getByRole('region', { name: 'Connections' });
+  await conn.getByRole('button', { name: 'Link to something' }).click();
+  await conn.getByLabel('This one').selectOption('prequel');
+  await conn.getByLabel('Item in your library').fill('dune');
+  await conn.getByRole('button', { name: /^Dune Book/ }).click();
+  await expect(conn.getByRole('link', { name: 'Dune', exact: true })).toBeVisible();
+  await expect(conn).toContainText('Follows');
+  await conn.getByRole('link', { name: 'Dune', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Connections' })).toContainText('Followed by');
+  await expect(page.getByRole('region', { name: 'Connections' }).getByRole('link', { name: 'Dune Messiah' })).toBeVisible();
+});

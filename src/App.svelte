@@ -391,6 +391,8 @@
           ondone={() => goBack(routeHash.item(route.id))}
           onsaved={onedited}
           ondelete={remove}
+          library={items ?? []}
+          onchanged={() => void refresh(true)}
         />
       {/key}
     {/if}

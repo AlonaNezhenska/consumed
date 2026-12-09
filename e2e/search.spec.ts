@@ -47,6 +47,15 @@ test('search, preview, link a related title, and catch a duplicate', async ({ pa
   await expect(sheet).toBeHidden();
   await expect(page.getByRole('link', { name: /^Adventure Time: Season 1/ })).toBeVisible();
 
+  // The link shows on the show's page, and can be removed.
+  await page.getByRole('link', { name: /^Adventure Time(?!:)/ }).first().click();
+  const conn = page.getByRole('region', { name: 'Connections' });
+  await expect(conn.getByRole('link', { name: 'Adventure Time: Season 1' })).toBeVisible();
+  await expect(conn).toContainText('Includes');
+  await conn.getByRole('button', { name: 'Remove link to Adventure Time: Season 1' }).click();
+  await expect(conn.getByRole('link', { name: 'Adventure Time: Season 1' })).toBeHidden();
+  await page.goto('/#/library');
+
   // The same show again is caught, and only added when you say so.
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   await sheet.getByRole('searchbox').fill('adventure time');

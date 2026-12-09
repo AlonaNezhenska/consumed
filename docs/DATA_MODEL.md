@@ -16,6 +16,8 @@ Code: [src/lib/model.ts](../src/lib/model.ts) (types and validation) and [src/li
 | `note` | string | no | Up to 5000 characters |
 | `tags` | string[] | yes (may be empty) | Trimmed, each up to 40 characters, at most 20, duplicates removed ignoring case |
 | `cover` | Blob | no | Stored locally. Never a remote URL |
+| `meta` | object | no | From search: `source` (database and id), `also` (other databases' ids), `identifiers` (ISBN, DOI, IMDb, Wikidata…), `description`, `released`, `subcategory`, `altTitles`, `publisher`, `genres`, `original` (title and creator as found, kept through edits) and `dismissed` (related titles you turned down). Used to spot duplicates. See `src/lib/meta.ts` |
+| `links` | `{to, kind}[]` | no | Links to other items: `part_of`, `has_part`, `sequel`, `prequel`, `adaptation_of`, `adapted_as`, `spinoff`, `same_universe`, `related`. Written on both items, the other side inverted (a season is `part_of` its show; the show `has_part` the season). Items are never merged |
 | `createdAt` | number (ms) | yes | Set once |
 | `updatedAt` | number (ms) | yes | Set on every change |
 | `deletedAt` | number (ms) | no | Present while the item is in Recently deleted |

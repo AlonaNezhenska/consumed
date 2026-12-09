@@ -1,6 +1,6 @@
 # Security
 
-consumed has no server and no accounts, so most web-app risks don't apply. What's left, and how it's handled:
+consumed has no accounts, and your library never leaves your device unless you sync or export it. The only server-side code is an optional search service (`/api`) that holds API keys for media databases; the app works without it. What's left, and how it's handled:
 
 ## What we protect against
 
@@ -10,7 +10,10 @@ consumed has no server and no accounts, so most web-app risks don't apply. What'
 | A malicious import file | Treated as untrusted ([src/lib/portability.ts](../src/lib/portability.ts)): 5 MB limit, strict JSON shape, unknown fields reject the item, every item re-validated, nothing saved until you confirm the preview. Error messages never echo the file. Tested with a hostile file in `portability.test.ts` |
 | Spreadsheet formula injection from CSV export | Cells starting with `= + - @`, tab or carriage return get a leading `'` |
 | Third-party scripts and tracking | None. No CDN, no analytics, no web fonts. Scripts, styles and images only from our own origin |
-| Lookup responses (M5, off by default) | Only the typed title is sent, without cookies or referrer. Responses are parsed field by field with length limits; covers only from allowlisted HTTPS hosts (including after redirects), only JPEG/PNG/WebP up to 2 MB, stored locally |
+| Search (off by default) | Only the typed text is sent, without cookies or referrer. Every source's response is parsed field by field with length limits into one shape ([src/lib/search](../src/lib/search)); dates, ids and links are checked against strict patterns. Covers only from allowlisted HTTPS hosts (including after redirects), only JPEG/PNG/WebP up to 2 MB, stored locally |
+| The search service itself | Every input is checked and never echoed back. Only allowlisted sources are called, each with its own per-minute limit, plus 90 requests a minute per client. Answers are cached briefly and capped at 3 MB. The image route only fetches from known cover hosts. Tested in `search.test.ts` |
+| Adding from a link (fan fiction, courses, pages) | Server side only. Only `https`, no user names or passwords in the link, no private or local addresses (checked again after DNS and after every redirect), at most 3 redirects, 2 MB, 8 seconds. Only the title, author, summary and a few counts are read from the page, as text |
+| Search details kept with items | `meta` and `links` are validated like every other field (known sources, id and date patterns, `https` links only, length limits); anything unexpected is dropped, in the app, imports and sync |
 | Data loss | Soft delete with 30 days to restore, export/import, a monthly backup reminder, and a request for persistent storage |
 | Vulnerable dependencies | One runtime dependency (Dexie). Versions are pinned; Dependabot checks weekly |
 
@@ -20,11 +23,13 @@ The production build adds a CSP `<meta>` tag (see `vite.config.ts`):
 
 ```
 default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self';
-connect-src 'self' https://openlibrary.org https://covers.openlibrary.org https://archive.org https://*.archive.org https://www.wikidata.org;
+connect-src 'self' https://openlibrary.org https://covers.openlibrary.org https://archive.org https://*.archive.org https://www.wikidata.org
+  https://itunes.apple.com https://*.mzstatic.com https://api.crossref.org https://api.openalex.org
+  https://generativelanguage.googleapis.com http://localhost:11434;
 object-src 'none'; base-uri 'none'; form-action 'none'
 ```
 
-The `connect-src` hosts are only used by the optional lookup (M5), which is off until you turn it on. Covers are downloaded with `fetch`, checked, and stored on the device, then shown from `blob:` URLs, so `img-src` never needs an outside host.
+The outside `connect-src` hosts are only used when search is on, and only when the app is hosted without its search service: then the browser searches the sources that need no key directly. With the service, the browser only talks to its own origin. (The last two are for the optional AI features.) Covers are downloaded with `fetch`, checked, and stored on the device, then shown from `blob:` URLs, so `img-src` never needs an outside host.
 
 No inline scripts, no `eval`, no outside connections. The dev server doesn't get it, because Vite injects inline code during development.
 
@@ -43,7 +48,9 @@ GitHub Pages can't set headers, but it does enforce HTTPS ("Enforce HTTPS" in th
 
 ## Secrets
 
-There are none, and there must never be any: everything in this repo ships to the browser. If a future feature (like lookup in M5) needs an API key, it can't live in this code.
+The app itself has none, and must never have any: everything under `src/` ships to the browser.
+
+The search service reads its API keys (TMDB, IGDB, Google Books, Listen Notes, OpenAlex) from environment variables on the server: `.env` locally (git-ignored; see `.env.example`), or the host's settings (Cloudflare Pages → Settings → Environment variables). They're never sent to the browser, never logged, and never part of a response. Sources without a key are simply skipped, and search falls back to the free ones.
 
 ## Reporting a problem
 

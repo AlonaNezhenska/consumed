@@ -10,6 +10,7 @@
   import { quotesOf } from './notebook/page';
   import { WORDS_PER_PAGE, minutesWatched } from './model';
   import { hoursText } from './insights';
+  import Connections from './Connections.svelte';
 
   interface Props {
     item: Item;
@@ -19,8 +20,18 @@
     ondone: () => void;
     onsaved: (item: Item) => void;
     ondelete: (item: Item) => void;
+    /** Everything in the library, for links between items. */
+    library?: Item[];
+    /** After links change. */
+    onchanged?: () => void;
   }
-  let { item, editing, onedit, ondone, onsaved, ondelete }: Props = $props();
+  let { item, editing, onedit, ondone, onsaved, ondelete, library = [], onchanged = () => {} }: Props = $props();
+
+  const SOURCE_NAMES: Record<string, string> = {
+    tmdb: 'TMDB', igdb: 'IGDB', googlebooks: 'Google Books', openlibrary: 'Open Library', listennotes: 'Listen Notes',
+    crossref: 'Crossref', openalex: 'OpenAlex', itunes: 'iTunes', wikidata: 'Wikidata', url: 'its page',
+  };
+  const renamed = $derived(!!item.meta?.original && (item.meta.original.title !== item.title || (!!item.meta.original.creator && item.meta.original.creator !== item.creator)));
 
   const DATE_LABELS: Record<Item['status'], string> = {
     finished: 'Finished',
@@ -168,6 +179,20 @@
       {/if}
     </dl>
 
+    {#if item.meta?.description || item.meta?.source}
+      <section class="about" aria-label="About">
+        {#if item.meta.description}<p class="desc">{item.meta.description}</p>{/if}
+        <p class="source">
+          {#if item.meta.released}Released {item.meta.released.slice(0, 4)}.{/if}
+          {#if item.meta.source}
+            Details from
+            {#if item.meta.source.url}<a href={item.meta.source.url} target="_blank" rel="noopener noreferrer">{SOURCE_NAMES[item.meta.source.provider] ?? item.meta.source.provider}</a>{:else}{SOURCE_NAMES[item.meta.source.provider] ?? item.meta.source.provider}{/if}.
+          {/if}
+          {#if renamed}Originally “{item.meta.original?.title}”{item.meta.original?.creator ? ` by ${item.meta.original.creator}` : ''}.{/if}
+        </p>
+      </section>
+    {/if}
+
     {#if item.note}
       <section class="note" aria-label="Note">
         <p>{item.note}</p>
@@ -178,6 +203,8 @@
       <button type="button" class="primary" onclick={onedit}>Edit</button>
       <button type="button" class="danger" onclick={() => ondelete(item)}>Delete</button>
     </div>
+
+    <Connections {item} {library} {onchanged} />
 
     <section class="notebook" aria-labelledby="nb-title">
       <h2 id="nb-title">Notebook</h2>
@@ -202,6 +229,26 @@
 </article>
 
 <style>
+  .about {
+    margin-top: var(--space-4);
+  }
+
+  .about .desc {
+    margin: 0 0 var(--space-2);
+    line-height: 1.5;
+    white-space: pre-line;
+  }
+
+  .about .source {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .about a {
+    color: var(--accent);
+  }
+
   .notebook {
     margin: var(--space-6) 0;
   }

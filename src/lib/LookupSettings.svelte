@@ -9,15 +9,14 @@
   <div class="card">
     <label class="switch">
       <input type="checkbox" bind:checked={on} onchange={() => setLookup(on)} aria-describedby="lookup-what" />
-      <span><strong>Look up covers and details</strong></span>
+      <span><strong>Search for things to add</strong></span>
     </label>
     <div id="lookup-what" class="note">
-      <p>Off by default. When on, the add and edit forms suggest matching books, films, series, games, albums and podcasts as you type a title:</p>
+      <p>Off by default. When on, Add opens with one search across books, films, series, games, podcasts, audiobooks, albums and papers, and can read fan fiction or course pages from a link:</p>
       <ul>
-        <li><strong>What's sent:</strong> only the title you typed. No other fields, nothing from your library, no cookies.</li>
-        <li><strong>Books:</strong> to Open Library (openlibrary.org), run by the non-profit Internet Archive. A cover you pick is downloaded from covers.openlibrary.org.</li>
-        <li><strong>Films, series, games, albums and podcasts:</strong> to Wikidata (wikidata.org), run by the Wikimedia Foundation.</li>
-        <li><strong>What's kept:</strong> only what you pick, saved on this device. You can edit or remove it.</li>
+        <li><strong>What's sent:</strong> only what you type in the search (or the link you paste). Nothing from your library, no cookies.</li>
+        <li><strong>Where:</strong> to this app's search service, which asks TMDB, IGDB, Google Books, Open Library, iTunes, Listen Notes, Crossref, OpenAlex and Wikidata (whichever are set up). Without the service, your browser asks the free ones directly: Open Library, iTunes, Crossref, OpenAlex and Wikidata.</li>
+        <li><strong>What's kept:</strong> only what you pick, saved on this device, with a note of where it came from so it isn't added twice. You can edit everything; the original is kept.</li>
       </ul>
       <p>Those services can see your device's internet address, like any website you visit.</p>
     </div>
