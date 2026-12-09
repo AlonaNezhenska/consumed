@@ -59,6 +59,12 @@ describe('curved home wall (M13)', () => {
     expect(Math.hypot(first.x, first.y)).toBeLessThan(160);
   });
 
+  it('leaves gaps instead of repeating when asked (filtered wall)', () => {
+    const visible = computeVisibleWallCards(makeItems(3), 0, 0, 390, 844, 60, false);
+    expect(visible.map((c) => c.index).sort()).toEqual([0, 1, 2]);
+    expect(visible.every((c) => !c.copy)).toBe(true);
+  });
+
   it('returns an empty list when there are no items', () => {
     expect(computeVisibleWallCards([], 0, 0, 390, 844)).toEqual([]);
   });

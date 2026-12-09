@@ -37,7 +37,7 @@
   const orbSize = $derived(Math.round(Math.max(96, Math.min(160, Math.min(stageW, stageH) * 0.19))));
   const metrics = $derived(getWallMetrics(items.length, stageW, stageH));
   const visibleCards = $derived(
-    listMode ? [] : computeVisibleWallCards(items, scrollY, 0, stageW, stageH, orbSize / 2 + 8),
+    listMode ? [] : computeVisibleWallCards(items, scrollY, 0, stageW, stageH, orbSize / 2 + 8, !filtered),
   );
 
   /** The stage is sticky inside the tall track: the gap between their tops is how far we've scrolled. */

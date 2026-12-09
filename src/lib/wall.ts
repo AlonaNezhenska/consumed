@@ -100,6 +100,8 @@ export function computeVisibleWallCards(
   viewportW: number,
   viewportH: number,
   orbRadius = 112,
+  /** Repeat the items to keep the wall full. Off when filtering: leave the gaps. */
+  repeat = true,
 ): WallCard[] {
   if (items.length === 0 || viewportW <= 0 || viewportH <= 0) return [];
 
@@ -121,7 +123,7 @@ export function computeVisibleWallCards(
     for (let col = 0; col < cols; col++) {
       const slot = row * cols + col;
       const rank = ranks[slot]!;
-      if (rank < 0) continue;
+      if (rank < 0 || (!repeat && rank >= items.length)) continue;
       const index = rank % items.length;
       const item = items[index]!;
 
