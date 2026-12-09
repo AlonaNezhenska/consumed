@@ -1,3 +1,4 @@
+import { pickGenre } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -20,6 +21,7 @@ async function addWithGenre(page: Page, title: string, type: string, genre: stri
   await expect(radio).toBeChecked();
   await sheet.getByText('More details').click();
   await sheet.getByLabel('Category').fill(genre);
+  await pickGenre(sheet);
   await sheet.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(sheet).toBeHidden();
 }
@@ -36,6 +38,7 @@ test('opening animation skips on tap, eclipse shows when empty, then energy & wa
   // Add first item and watch the eclipse become the living energy + wall.
   await page.getByRole('button', { name: 'Add your first item' }).click();
   await page.getByRole('combobox', { name: 'Title' }).fill('Dune');
+  await pickGenre(page);
   await page.getByRole('button', { name: 'Add to shelf' }).click();
 
   await expect(page.getByRole('button', { name: 'Add your first item' })).toBeHidden();

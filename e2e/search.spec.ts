@@ -1,3 +1,4 @@
+import { pickGenre } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
@@ -43,6 +44,7 @@ test('search, preview, link a related title, and catch a duplicate', async ({ pa
   await expect(sheet.getByText('Finn and Jake go on adventures.')).toBeVisible();
   await sheet.getByRole('checkbox', { name: /Adventure Time: Season 1/ }).check();
   await sheet.getByRole('button', { name: 'Not related: Adventure Time: Fionna and Cake' }).click();
+  await pickGenre(sheet);
   await sheet.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(sheet).toBeHidden();
   await expect(page.getByRole('link', { name: /^Adventure Time: Season 1/ })).toBeVisible();
@@ -61,6 +63,7 @@ test('search, preview, link a related title, and catch a duplicate', async ({ pa
   await sheet.getByRole('searchbox').fill('adventure time');
   await sheet.getByRole('list', { name: 'Results' }).getByRole('button', { name: /Adventure Time Pendleton Ward/ }).click();
   await expect(sheet.getByText('You already have')).toBeVisible();
+  await pickGenre(sheet);
   await sheet.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(sheet).toBeVisible();
   await sheet.getByRole('button', { name: 'Cancel' }).click();

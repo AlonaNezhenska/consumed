@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { addItem } from './helpers';
+import { addItem, pickGenre } from './helpers';
 
 test('revisiting and moods: picked in the form, shown on the item, filtered on the shelf', async ({ page }) => {
   await page.goto('/#/library');
@@ -11,6 +11,7 @@ test('revisiting and moods: picked in the form, shown on the item, filtered on t
   await sheet.getByRole('radio', { name: 'Revisiting' }).check({ force: true });
   await sheet.getByRole('checkbox', { name: 'cozy' }).check({ force: true });
   await sheet.getByRole('checkbox', { name: 'heartwarming' }).check({ force: true });
+  await pickGenre(sheet);
   await sheet.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(sheet).toBeHidden();
   await addItem(page, 'Alien', 'Movie');
@@ -39,6 +40,7 @@ test('a series can be followed episode by episode', async ({ page }) => {
   await sheet.getByRole('radio', { name: 'Series', exact: true }).check({ force: true });
   await sheet.getByText('More details').click();
   await sheet.getByRole('radio', { name: 'Want to try' }).check({ force: true });
+  await pickGenre(sheet);
   await sheet.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(sheet).toBeHidden();
   await page.getByRole('link', { name: /Avatar/ }).first().click();

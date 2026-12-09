@@ -225,7 +225,6 @@
       {#each [...GENRES, ...customGenres] as g (g)}<option value={g}></option>{/each}
     </datalist>
     <p class="hint" id={id('h-genre')}>Used to group your shelf. Pick one or type your own.</p>
-    {#if errorFor('genre')}<p class="error">{errorFor('genre')}</p>{/if}
   </div>
 
   {#if lengths.some((f) => f !== 'audiobook')}
@@ -416,8 +415,8 @@
   </fieldset>
 {/if}
 
-<fieldset class="field">
-  <legend>Genre</legend>
+<fieldset class="field" data-field="genre" tabindex="-1" aria-describedby={errorFor('genre') ? id('e-genre') : undefined}>
+  <legend>Genre <span class="req">required</span></legend>
   <div class="pills">
     {#each genrePills as g (g)}
       <button type="button" class="pill" aria-pressed={form.genre.trim().toLowerCase() === g.toLowerCase()} onclick={() => (form.genre = form.genre.trim().toLowerCase() === g.toLowerCase() ? '' : g)}><span class="genre-dot" style:background={colorFor(g)} aria-hidden="true"></span>{g}</button>
@@ -459,6 +458,7 @@
       <button type="button" class="pill more-pill" onclick={startOwnGenre}>+ Your own</button>
     {/if}
   </div>
+  {#if errorFor('genre')}<p class="error" id={id('e-genre')}>{errorFor('genre')}</p>{/if}
 </fieldset>
 
 {#if has('audiobook')}
@@ -620,6 +620,12 @@
   .mood:has(input:disabled) {
     opacity: 0.5;
     cursor: default;
+  }
+
+  .req {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-weight: 400;
   }
 
   .opt {

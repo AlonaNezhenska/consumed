@@ -21,6 +21,17 @@ test('a title is required', async ({ page }) => {
   await expect(page.getByLabel('Title')).toBeFocused();
 });
 
+test('a genre is required', async ({ page }) => {
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByLabel('Title').fill('Dune');
+  await page.getByRole('button', { name: 'Add to shelf' }).click();
+  await expect(page.getByText('Pick a genre, or add your own.')).toBeVisible();
+  await expect(page.getByRole('group', { name: /^Genre/ })).toBeFocused();
+  await page.getByRole('group', { name: /^Genre/ }).getByRole('button', { name: 'Science fiction' }).click();
+  await page.getByRole('button', { name: 'Add to shelf' }).click();
+  await expect(page.getByRole('dialog', { name: 'Add' })).toBeHidden();
+});
+
 test('edit an item', async ({ page }) => {
   await addItem(page, 'Dune');
   await page.getByRole('link', { name: /Dune/ }).click();

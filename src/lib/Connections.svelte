@@ -106,7 +106,7 @@
         const type = h.category && (ITEM_TYPES as readonly string[]).includes(h.category) ? h.category : item.type;
         const found = await findCover({ title: h.title, category: type, provider: h.provider, providerId: h.providerId, coverUrl: h.coverUrl, released: h.released });
         other = await addItem({
-          type, title: h.title, status: 'want', dateFinished: today(), ...(found.creator ? { creator: found.creator } : {}),
+          type, title: h.title, status: 'want', dateFinished: today(), ...(found.creator ? { creator: found.creator } : {}), ...(found.genre ? { genre: found.genre } : {}),
           meta: {
             ...(h.provider && h.providerId ? { source: { provider: h.provider, id: h.providerId } } : {}),
             ...(h.released ? { released: h.released } : {}),

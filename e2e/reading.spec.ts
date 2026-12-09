@@ -1,3 +1,4 @@
+import { pickGenre } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -31,6 +32,7 @@ test('reading now: notes and quotes, audiobooks, words read', async ({ page }) =
   await expect(sheet.getByText('About 103,000 words')).toBeVisible();
   await sheet.getByLabel('Category').fill('Science fiction');
   await noSideScroll(page, 'add sheet');
+  await pickGenre(sheet);
   await sheet.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(sheet).toBeHidden();
 
@@ -143,6 +145,7 @@ test('shelf filters by type and AI setup is explained', async ({ page }) => {
     const sheet = page.getByRole('dialog', { name: 'Add' });
     await sheet.getByLabel('Title').fill(title);
     await sheet.getByRole('radio', { name: type, exact: true }).check({ force: true });
+    await pickGenre(sheet);
     await sheet.getByRole('button', { name: 'Add to shelf' }).click();
     await expect(sheet).toBeHidden();
   }

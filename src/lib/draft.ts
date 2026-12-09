@@ -4,7 +4,7 @@
  * windows, blocked site data), so every access is wrapped and failure is silent.
  */
 
-import { parseTags, type Item, type ItemInput } from './model';
+import { parseTags, type FieldError, type Item, type ItemInput } from './model';
 
 const KEY = 'consumed:add-draft';
 
@@ -126,4 +126,9 @@ export function draftFromItem(item: Item): Draft {
     episodes: item.episodes ? String(item.episodes) : '',
     moods: [...(item.moods ?? [])],
   };
+}
+
+/** What the Add and Edit forms ask for on top of the item's own checks. Imports and sync don't. */
+export function formErrors(d: Pick<Draft, 'genre'>): FieldError[] {
+  return d.genre.trim() ? [] : [{ field: 'genre', message: 'Pick a genre, or add your own.' }];
 }

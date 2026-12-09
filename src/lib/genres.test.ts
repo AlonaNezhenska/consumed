@@ -38,3 +38,23 @@ describe('romance genres and your own', () => {
     vi.unstubAllGlobals();
   });
 });
+
+import { guessGenre } from './genres';
+import { vagueGenre } from './findCover';
+import type { Item } from './model';
+
+describe('guessing a category', () => {
+  it("doesn't call every novel literary fiction", () => {
+    expect(guessGenre(['Fiction'])).toBeUndefined();
+    expect(guessGenre(['Fantasy', 'Fiction'])).toBe('Fantasy');
+    expect(guessGenre(['Suspense & Thriller'])).toBe('Thriller');
+    expect(guessGenre(['Literary Fiction'])).toBe('Literary fiction');
+  });
+
+  it('spots an old guess made only from "Fiction"', () => {
+    const base = { id: 'x', type: 'book', title: 'Dune', status: 'finished', dateFinished: '2026-01-01', tags: [], createdAt: 1, updatedAt: 1 } as Item;
+    expect(vagueGenre({ ...base, genre: 'Literary fiction', meta: { genres: ['Fiction'] } } as Item)).toBe(true);
+    expect(vagueGenre({ ...base, genre: 'Literary fiction' })).toBe(false);
+    expect(vagueGenre({ ...base, genre: 'Literary fiction', meta: { genres: ['Literary Fiction'] } } as Item)).toBe(false);
+  });
+});

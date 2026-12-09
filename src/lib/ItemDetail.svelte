@@ -2,7 +2,7 @@
   import { tick, untrack } from 'svelte';
   import { updateItem, ValidationError } from './db';
   import { STATUS_LABELS, TYPE_LABELS, validateItem, type FieldError, type Item } from './model';
-  import { draftFromItem, draftToInput, type Draft } from './draft';
+  import { draftFromItem, draftToInput, formErrors, type Draft } from './draft';
   import ItemFields from './ItemFields.svelte';
   import Cover from './Cover.svelte';
   import { setCover } from './db';
@@ -88,8 +88,9 @@
     e?.preventDefault();
     if (saving) return;
     const check = validateItem(draftToInput(form));
-    if (!check.ok) {
-      errors = check.errors;
+    const required = formErrors(form);
+    if (!check.ok || required.length) {
+      errors = [...(check.ok ? [] : check.errors), ...required];
       await tick();
       root.querySelector<HTMLElement>(`[data-field="${errors[0]?.field}"]`)?.focus();
       return;

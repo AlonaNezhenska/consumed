@@ -159,7 +159,8 @@ const RULES: [RegExp, string][] = [
   [/action|adventure|martial arts|superhero/, 'Action'],
   [/drama/, 'Drama'],
   [/classic/, 'Classics'],
-  [/fiction|novel/, 'Literary fiction'],
+  // Only when a source says literary. A bare "Fiction" (Google Books says that for most novels) tells us nothing.
+  [/literary/, 'Literary fiction'],
 ];
 
 /** Picks a category from subject or genre names, e.g. Open Library subjects. */

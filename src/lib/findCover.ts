@@ -3,7 +3,8 @@
  * search: a related title, or anything saved before a source was set up.
  * Uses the same lookup as Add, so it's only asked when lookup is on.
  */
-import { setCover } from './db';
+import { fillBlanks, setCover } from './db';
+import { GENRES, guessGenre } from './genres';
 import { normTitle } from './meta';
 import type { Item, ItemType } from './model';
 import { coverFor, getDetails, searchAll } from './search/client';
@@ -22,46 +23,61 @@ export interface CoverQuery {
 export interface Found {
   cover: Blob | null;
   creator?: string;
+  /** One of the app's categories (GENRES), when the source's genres say which. */
+  genre?: string;
 }
 
 const year = (d?: string) => d?.slice(0, 4);
+const categoryOf = (r: Pick<MediaResult, 'genre' | 'genres'>) => {
+  const g = r.genre ?? guessGenre(r.genres ?? []);
+  return g && (GENRES as readonly string[]).includes(g) ? g : undefined;
+};
 
-/** Tries the source it came from first, then a search by title. Never throws. */
-export async function findCover(q: CoverQuery): Promise<Found> {
-  let creator: string | undefined;
-  try {
-    if (q.coverUrl) {
-      const b = await coverFor({ coverUrl: q.coverUrl });
-      if (b) return { cover: b };
+/**
+ * Cover, creator and category: from the source it came from first, then a
+ * search by title. Stops as soon as it has what it was asked for. Never throws.
+ */
+export async function findCover(q: CoverQuery, need: { cover?: boolean; genre?: boolean } = { cover: true, genre: true }): Promise<Found> {
+  const out: Found = { cover: null };
+  const done = () => (!need.cover || !!out.cover) && (!need.genre || !!out.genre);
+  const take = async (r: MediaResult | null | undefined) => {
+    if (!r) return;
+    if (!out.creator && r.creator) out.creator = r.creator;
+    if (need.genre && !out.genre) {
+      const g = categoryOf(r);
+      if (g) out.genre = g;
     }
+    if (need.cover && !out.cover && (r.coverUrl || r.coverData)) out.cover = await coverFor(r).catch(() => null);
+  };
+  try {
+    if (need.cover && q.coverUrl) out.cover = await coverFor({ coverUrl: q.coverUrl }).catch(() => null);
+    if (done()) return out;
     if (q.provider && q.providerId && q.provider !== 'url') {
-      const full = await getDetails({
-        key: `${q.provider}:${q.providerId}`, provider: q.provider, providerId: q.providerId, category: q.category, title: q.title,
-        ...(q.released ? { released: q.released } : {}),
-      } as MediaResult).catch(() => null);
-      creator = full?.creator;
-      if (full && (full.coverUrl || full.coverData)) {
-        const b = await coverFor(full).catch(() => null);
-        if (b) return { cover: b, ...(creator ? { creator } : {}) };
-      }
+      await take(
+        await getDetails({
+          key: `${q.provider}:${q.providerId}`, provider: q.provider, providerId: q.providerId, category: q.category, title: q.title,
+          ...(q.released ? { released: q.released } : {}),
+        } as MediaResult).catch(() => null),
+      );
+      if (done()) return out;
     }
     const answer = await searchAll(q.title, q.category);
     const want = normTitle(q.title);
-    const same = answer.results.filter((r) => r.category === q.category && normTitle(r.title) === want && (r.coverUrl || r.coverData));
+    const same = answer.results.filter((r) => r.category === q.category && normTitle(r.title) === want);
     // Prefer the one from the same year, or by the same author, when there are several.
-    const best =
-      same.find((r) => q.released && year(r.released) === year(q.released)) ??
-      same.find((r) => q.creator && r.creator && normTitle(r.creator) === normTitle(q.creator)) ??
-      same[0];
-    if (best) {
-      const b = await coverFor(best).catch(() => null);
-      const by = creator ?? best.creator;
-      return { cover: b, ...(by ? { creator: by } : {}) };
+    const ranked = [
+      ...same.filter((r) => q.released && year(r.released) === year(q.released)),
+      ...same.filter((r) => q.creator && r.creator && normTitle(r.creator) === normTitle(q.creator)),
+      ...same,
+    ];
+    for (const r of [...new Set(ranked)].slice(0, 8)) {
+      await take(r);
+      if (done()) break;
     }
   } catch {
-    /* no cover this time */
+    /* nothing more this time */
   }
-  return { cover: null, ...(creator ? { creator } : {}) };
+  return out;
 }
 
 export const queryFor = (i: Item): CoverQuery => ({
@@ -73,26 +89,45 @@ export const queryFor = (i: Item): CoverQuery => ({
   creator: i.creator,
 });
 
-/** Things without a cover, newest first. */
-export const missingCovers = (items: readonly Item[]) =>
-  items.filter((i) => !i.cover && i.deletedAt === undefined).sort((a, b) => b.createdAt - a.createdAt);
+/**
+ * "Literary fiction" guessed only from a source saying "Fiction": an old
+ * guess, worth looking at again. One you picked yourself has no such trail.
+ */
+export const vagueGenre = (i: Item) =>
+  i.genre === 'Literary fiction' && !!i.meta?.genres?.length && i.meta.genres.every((g) => /^\s*(fiction|novel|general)\s*$/i.test(g));
 
-/** Looks for covers one at a time (gently on the sources); returns how many were found. */
-export async function fillCovers(items: readonly Item[], onProgress: (done: number, found: number) => void, signal?: AbortSignal): Promise<number> {
-  let found = 0;
+const needsGenre = (i: Item) => !i.genre || vagueGenre(i);
+
+/** Things without a cover or a category, newest first. */
+export const missingDetails = (items: readonly Item[]) =>
+  items.filter((i) => (!i.cover || needsGenre(i)) && i.deletedAt === undefined).sort((a, b) => b.createdAt - a.createdAt);
+
+/** Looks things up one at a time (gently on the sources) and fills only what's empty. */
+export async function fillDetails(
+  items: readonly Item[],
+  onProgress: (done: number, covers: number, genres: number) => void,
+  signal?: AbortSignal,
+): Promise<{ covers: number; genres: number }> {
+  let covers = 0;
+  let genres = 0;
   let done = 0;
   for (const i of items) {
     if (signal?.aborted) break;
-    const r = await findCover(queryFor(i));
-    if (r.cover) {
+    const r = await findCover(queryFor(i), { cover: !i.cover, genre: needsGenre(i) });
+    if (r.cover && !i.cover) {
       try {
         await setCover(i.id, r.cover);
-        found++;
+        covers++;
       } catch {
         /* not an image we can keep */
       }
     }
-    onProgress(++done, found);
+    const newGenre = r.genre && needsGenre(i) && r.genre !== i.genre;
+    if (newGenre || (r.creator && !i.creator)) {
+      await fillBlanks(i.id, { ...(newGenre ? { genre: r.genre } : {}), ...(r.creator ? { creator: r.creator } : {}) }, vagueGenre(i));
+      if (newGenre) genres++;
+    }
+    onProgress(++done, covers, genres);
   }
-  return found;
+  return { covers, genres };
 }

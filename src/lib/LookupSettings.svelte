@@ -2,7 +2,7 @@
   import { lookupSetting, setLookup } from './lookupSetting.svelte';
   import { TYPE_LABELS, type Item } from './model';
   import { listItems } from './db';
-  import { fillCovers, missingCovers } from './findCover';
+  import { fillDetails, missingDetails, vagueGenre } from './findCover';
   import { sourceStatus, type SourceStatus } from './search/client';
 
   let { onchanged = () => {} }: { onchanged?: () => void } = $props();
@@ -14,7 +14,7 @@
   let progress = $state('');
   let stop: AbortController | null = null;
   async function countMissing() {
-    missing = missingCovers(await listItems());
+    missing = missingDetails(await listItems());
   }
   $effect(() => {
     if (on && !missing) void countMissing();
@@ -24,11 +24,11 @@
     filling = true;
     stop = new AbortController();
     const total = missing.length;
-    const found = await fillCovers(missing, (done, got) => (progress = `Looked at ${done} of ${total}. Found ${got}.`), stop.signal);
+    const got = await fillDetails(missing, (done, c, g) => (progress = `Looked at ${done} of ${total}. Found ${c} ${c === 1 ? 'cover' : 'covers'} and ${g} ${g === 1 ? 'category' : 'categories'}.`), stop.signal);
     filling = false;
-    progress = `Found ${found} ${found === 1 ? 'cover' : 'covers'}.${found < total ? ' The rest can be added by hand on their pages.' : ''}`;
+    progress = `Found ${got.covers} ${got.covers === 1 ? 'cover' : 'covers'} and ${got.genres} ${got.genres === 1 ? 'category' : 'categories'}. Anything still missing can be set by hand on its page${''}.`;
     await countMissing();
-    if (found) onchanged();
+    if (got.covers || got.genres) onchanged();
   }
   let status = $state<SourceStatus | null>(null);
   let checking = $state(false);
@@ -72,13 +72,16 @@
 
   {#if on && missing?.length}
     <div class="card sources">
-      <h3>Missing covers</h3>
-      <p class="note">{missing.length} {missing.length === 1 ? 'thing has' : 'things have'} no cover, such as related titles added before covers were fetched. Look them up by title?</p>
+      <h3>Missing covers and categories</h3>
+      <p class="note">
+        {missing.filter((i) => !i.cover).length} without a cover, {missing.filter((i) => !i.genre || vagueGenre(i)).length} without a clear category, such as related titles added before these were looked up.
+        Look them up by title? Only empty fields are filled; nothing you've set changes.
+      </p>
       <p class="note" role="status">{progress}</p>
       {#if filling}
         <button type="button" class="mini" onclick={() => stop?.abort()}>Stop</button>
       {:else}
-        <button type="button" class="mini" onclick={fill}>Find covers</button>
+        <button type="button" class="mini" onclick={fill}>Fill them in</button>
       {/if}
     </div>
   {:else if on && progress}

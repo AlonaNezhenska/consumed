@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import { addItem, linkItems, listItems, setCover, ValidationError } from './db';
   import { ITEM_TYPES, TYPE_LABELS, today, validateItem, type FieldError, type Item, type ItemType } from './model';
-  import { clearDraft, draftToInput, hasContent, loadDraft, saveDraft, type Draft } from './draft';
+  import { clearDraft, draftToInput, formErrors, hasContent, loadDraft, saveDraft, type Draft } from './draft';
   import ItemFields from './ItemFields.svelte';
   import MediaObject from './MediaObject.svelte';
   import FindPanel from './search/FindPanel.svelte';
@@ -201,7 +201,7 @@
           const type = h.category && (ITEM_TYPES as readonly string[]).includes(h.category) ? h.category : item.type;
           const found = await findCover({ title: h.title, category: type, provider: h.provider, providerId: h.providerId, coverUrl: h.coverUrl, released: h.released });
           other = await addItem({
-            type, title: h.title, status: 'want', dateFinished: today(), ...(found.creator ? { creator: found.creator } : {}),
+            type, title: h.title, status: 'want', dateFinished: today(), ...(found.creator ? { creator: found.creator } : {}), ...(found.genre ? { genre: found.genre } : {}),
             meta: h.provider && h.providerId ? { source: { provider: h.provider, id: h.providerId }, ...(h.released ? { released: h.released } : {}) } : h.released ? { released: h.released } : undefined,
           });
           if (found.cover) await setCover(other.id, found.cover).catch(() => {});
@@ -255,8 +255,9 @@
       return;
     }
     const check = validateItem(input());
-    if (!check.ok) {
-      errors = check.errors;
+    const required = formErrors(form);
+    if (!check.ok || required.length) {
+      errors = [...(check.ok ? [] : check.errors), ...required];
       await focusFirstError();
       return;
     }
