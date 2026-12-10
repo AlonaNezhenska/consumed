@@ -10,11 +10,13 @@
   import { fillDetails, missingDetails } from './findCover';
   import { lookupSetting } from './lookupSetting.svelte';
   import { GOTO_KEY, missingSummary } from './missing';
+  import { missingIgnore, setIgnored } from './missingIgnore.svelte';
   import type { Item } from './model';
 
   let { all, onchanged = () => {} }: { all: Item[]; onchanged?: () => void } = $props();
 
-  const summary = $derived(missingSummary(all));
+  const summary = $derived(missingSummary(all, missingIgnore.keys));
+  const ignoredLines = $derived(summary.lines.filter((l) => l.ignored));
   const ai = loadAI();
   const aiReady = isReady(ai);
   const aiName = ai.model || (ai.provider === 'ollama' ? DEFAULT_MODELS.ollama : DEFAULT_MODELS.google);
@@ -52,11 +54,11 @@
 <section id="missing" class="missing" class:clear={summary.total === 0} aria-labelledby="s-missing" bind:this={card}>
   <h2 id="s-missing">{summary.total ? '⚠ Missing details' : '✓ Nothing missing'}</h2>
   {#if summary.total === 0}
-    <p class="note">Every book, film and series has its cover, category and length.</p>
+    <p class="note">{ignoredLines.length ? 'Nothing missing that you care about.' : 'Every book, film and series has its cover, category and length.'}</p>
   {:else}
     <ul class="lines">
-      {#each summary.lines as l (l.key)}
-        <li><span class="dot" aria-hidden="true">⚠</span> {l.text}</li>
+      {#each summary.lines.filter((l) => !l.ignored) as l (l.key)}
+        <li><span class="dot" aria-hidden="true">⚠</span> {l.text} <button type="button" class="tiny" onclick={() => setIgnored(l.key, true)} aria-label={`Ignore: ${l.text}`}>Ignore</button></li>
       {/each}
     </ul>
     <p class="note">Only empty fields are ever filled; anything you've set stays as it is.</p>
@@ -86,9 +88,32 @@
       </div>
     </div>
   {/if}
+  {#if ignoredLines.length}
+    <p class="ignored">
+      Ignored:
+      {#each ignoredLines as l, k (l.key)}{k ? ' · ' : ''}{l.text} <button type="button" class="tiny" onclick={() => setIgnored(l.key, false)} aria-label={`Don't ignore: ${l.text}`}>Don't ignore</button>{/each}
+    </p>
+  {/if}
 </section>
 
 <style>
+  .tiny {
+    margin-left: var(--space-2);
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--text);
+    font-size: var(--text-xs, 0.75rem);
+    cursor: pointer;
+  }
+
+  .ignored {
+    margin: var(--space-2) 0 0;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
   .missing {
     margin-bottom: var(--space-6);
     padding: var(--space-4);
