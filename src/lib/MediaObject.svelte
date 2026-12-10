@@ -86,7 +86,7 @@
       <span class="hole"></span>
     </span>
     <span class="case">
-      <span class="c-top"><b>DVD</b><em>video</em></span>
+      <span class="c-top"><b>DVD</b><i class="c-disc"></i></span>
       <span class="c-art">
         {#if url}<img src={url} alt="" decoding="async" />{:else}<span class="jacket"><span class="j-title">{title}</span></span>{/if}
       </span>
@@ -377,12 +377,12 @@
     letter-spacing: -0.02em;
   }
 
-  .c-top em {
-    font-size: clamp(0.36rem, 1.2vw, 0.48rem);
-    font-style: normal;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    opacity: 0.8;
+  /* The little disc mark beside the logo. */
+  .c-disc {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: radial-gradient(circle, #0d0d12 0 22%, #c9ccd3 25%, #f4f4f6 60%, #a9adb6);
   }
 
   .c-art {
