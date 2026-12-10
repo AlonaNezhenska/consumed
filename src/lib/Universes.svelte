@@ -1,11 +1,11 @@
 <script lang="ts">
   import ViewTabs from './ViewTabs.svelte';
-  import { createGroup } from './db';
+  import { createGroup, linkItems, unlinkItems } from './db';
   import type { Group } from './groups';
   import MediaObject from './MediaObject.svelte';
   import { STATUS_LABELS, TYPE_ICONS, TYPE_LABELS, type Item } from './model';
   import { navigate, routeHash } from './router.svelte';
-  import { findUniverses, readNames, saveName } from './universes';
+  import { candidates, findUniverses, joinedTo, moveName, readNames, saveName, universeIdOf, type Universe } from './universes';
 
   /** Everything joined up through links, in release order. */
   interface Props {
@@ -19,9 +19,74 @@
   let names = $state(readNames());
   const universes = $derived(findUniverses(items, names));
   let open = $state<Record<string, boolean>>({});
-  let renaming = $state<string | null>(null);
+  let editing = $state<string | null>(null);
   let draft = $state('');
+  let query = $state('');
   let message = $state('');
+  let busy = $state(false);
+
+  // A new universe: pick two things, then name it.
+  let making = $state(false);
+  let picked = $state<Item[]>([]);
+  let newName = $state('');
+  let newQuery = $state('');
+
+  function startEdit(u: Universe) {
+    editing = u.id;
+    draft = u.name;
+    query = '';
+    open = { ...open, [u.id]: true };
+  }
+
+  function saveDraft(u: Universe) {
+    names = saveName(u.id, draft === u.name && !names[u.id] ? '' : draft);
+  }
+
+  async function addTo(u: Universe, item: Item) {
+    busy = true;
+    saveDraft(u);
+    // Joined to the first in story order; "same universe" is the loosest link that still counts.
+    await linkItems(item.id, u.items[0]!.id, 'same_universe');
+    const id = universeIdOf([...u.items.map((i) => i.id), item.id]);
+    names = moveName(u.id, id);
+    if (editing === u.id) editing = id ?? null;
+    open = { ...open, [id!]: true };
+
+    message = `Added “${item.title}” to ${draft || u.name}.`;
+    busy = false;
+    onchanged();
+  }
+
+  async function removeFrom(u: Universe, item: Item) {
+    busy = true;
+    saveDraft(u);
+    for (const other of joinedTo(item, u.items)) await unlinkItems(item.id, other);
+    const rest = u.items.filter((i) => i.id !== item.id);
+    const id = rest.length >= 2 ? universeIdOf(rest.map((i) => i.id)) : undefined;
+    names = id ? moveName(u.id, id) : saveName(u.id, '');
+    if (editing === u.id) editing = id ?? null;
+    message = rest.length >= 2
+      ? `Took “${item.title}” out of ${draft || u.name}. Its other links are kept.`
+      : `Took “${item.title}” out. A universe needs two things, so this one is gone.`;
+    busy = false;
+    onchanged();
+  }
+
+  async function create() {
+    if (picked.length < 2) return;
+    busy = true;
+    for (const other of picked.slice(1)) await linkItems(other.id, picked[0]!.id, 'same_universe');
+    const id = universeIdOf(picked.map((i) => i.id))!;
+    if (newName.trim()) names = saveName(id, newName);
+    message = `Made the universe “${newName.trim() || picked[0]!.title}”.`;
+    making = false;
+    picked = [];
+    newName = '';
+    newQuery = '';
+    open = { ...open, [id]: true };
+    busy = false;
+    onchanged();
+  }
 
   const hours = (m: number) => (m >= 90 ? `about ${Math.round(m / 60)} hours` : m > 0 ? `about ${m} minutes` : '');
 
@@ -42,6 +107,44 @@
   <p class="intro">A universe is everything joined up through links: sequels, seasons, spin-offs, adaptations. Link things on their pages, or when you add them from search, and they gather here by themselves.</p>
   <p class="status" role="status">{message}</p>
 
+  {#if making}
+    <form class="maker" aria-label="New universe" onsubmit={(e) => { e.preventDefault(); void create(); }}>
+      <label class="field">Name <span class="hint">(optional)</span>
+        <input bind:value={newName} maxlength="120" placeholder="e.g. Avatar" />
+      </label>
+      {#if picked.length}
+        <ul class="chips" aria-label="In it so far">
+          {#each picked as p (p.id)}
+            <li><span aria-hidden="true">{TYPE_ICONS[p.type]}</span> {p.title}
+              <button type="button" class="x" aria-label={`Take out ${p.title}`} onclick={() => (picked = picked.filter((x) => x.id !== p.id))}>×</button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      <label class="field">Add something from your library
+        <input type="search" bind:value={newQuery} placeholder="Search titles, people, tags" />
+      </label>
+      {#if newQuery.trim()}
+        {@const found = candidates(items, new Set(picked.map((p) => p.id)), newQuery)}
+        <ul class="picks" aria-label="Matches">
+          {#each found as c (c.id)}
+            <li><button type="button" class="pick" onclick={() => (picked = [...picked, c])}>
+              <span aria-hidden="true">{TYPE_ICONS[c.type]}</span> {c.title}{c.creator ? ` · ${c.creator}` : ''}
+            </button></li>
+          {:else}
+            <li class="u-meta">Nothing matches.</li>
+          {/each}
+        </ul>
+      {/if}
+      <div class="u-actions">
+        <button type="submit" class="mini primary" disabled={picked.length < 2 || busy}>{picked.length < 2 ? `Pick ${2 - picked.length} more` : 'Make universe'}</button>
+        <button type="button" class="mini" onclick={() => { making = false; picked = []; newQuery = ''; }}>Cancel</button>
+      </div>
+    </form>
+  {:else}
+    <button type="button" class="mini new" onclick={() => (making = true)}>＋ New universe</button>
+  {/if}
+
   {#if universes.length}
     <ul class="list" aria-label="Your universes">
       {#each universes as u (u.id)}
@@ -54,12 +157,10 @@
               {/each}
             </div>
             <div class="u-text">
-              {#if renaming === u.id}
-                <form class="rename" onsubmit={(e) => { e.preventDefault(); names = saveName(u.id, draft); renaming = null; }}>
+              {#if editing === u.id}
+                <form class="rename" onsubmit={(e) => { e.preventDefault(); saveDraft(u); editing = null; message = 'Saved.'; }}>
                   <label class="visually-hidden" for={`un-${u.id}`}>Universe name</label>
                   <input id={`un-${u.id}`} bind:value={draft} maxlength="120" />
-                  <button type="submit" class="mini">Save</button>
-                  <button type="button" class="mini" onclick={() => (renaming = null)}>Cancel</button>
                 </form>
               {:else}
                 <h2>{u.name}</h2>
@@ -75,13 +176,20 @@
           </div>
           <div class="u-actions">
             <button type="button" class="mini" aria-expanded={expanded} onclick={() => (open = { ...open, [u.id]: !expanded })}>{expanded ? 'Hide' : 'Show all'}</button>
-            <button type="button" class="mini" onclick={() => { renaming = u.id; draft = u.name; }}>Rename</button>
+            {#if editing === u.id}
+              <button type="button" class="mini primary" onclick={() => { saveDraft(u); editing = null; message = 'Saved.'; }}>Done</button>
+            {:else}
+              <button type="button" class="mini" onclick={() => startEdit(u)}>Edit</button>
+            {/if}
             <button type="button" class="mini" onclick={() => collect(u)}>Make a collection</button>
           </div>
           {#if expanded}
             <ol class="timeline" aria-label={`${u.name}, in order`}>
               {#each u.items as i (i.id)}
-                <li>
+                <li class:editing={editing === u.id}>
+                  {#if editing === u.id}
+                    <button type="button" class="x" disabled={busy} aria-label={`Take ${i.title} out of ${u.name}`} onclick={() => removeFrom(u, i)}>×</button>
+                  {/if}
                   <a href={routeHash.item(i.id)} onclick={(e) => { e.preventDefault(); onopen(i); }}>
                     <span class="t-year">{(i.meta?.released ?? '').slice(0, 4) || '·'}</span>
                     <span class="t-title"><span aria-hidden="true">{TYPE_ICONS[i.type]}</span> {i.title}</span>
@@ -90,12 +198,29 @@
                 </li>
               {/each}
             </ol>
+            {#if editing === u.id}
+              <label class="field add">Add to {u.name}
+                <input type="search" bind:value={query} placeholder="Search your library" />
+              </label>
+              {#if query.trim()}
+                {@const found = candidates(items, new Set(u.items.map((i) => i.id)), query)}
+                <ul class="picks" aria-label="Matches">
+                  {#each found as c (c.id)}
+                    <li><button type="button" class="pick" disabled={busy} onclick={() => addTo(u, c)}>
+                      <span aria-hidden="true">{TYPE_ICONS[c.type]}</span> {c.title}{c.creator ? ` · ${c.creator}` : ''}
+                    </button></li>
+                  {:else}
+                    <li class="u-meta">Nothing matches.</li>
+                  {/each}
+                </ul>
+              {/if}
+            {/if}
           {/if}
         </li>
       {/each}
     </ul>
   {:else}
-    <p class="empty">No universes yet. Open something and link it to its sequel, season or spin-off under <strong>Connections</strong>.</p>
+    <p class="empty">No universes yet. Make one with <strong>New universe</strong>, or open something and link it to its sequel, season or spin-off under <strong>Connections</strong>.</p>
   {/if}
 </div>
 
@@ -215,6 +340,111 @@
     padding: 0 0 0 var(--space-3);
     border-left: 3px solid var(--border);
     list-style: none;
+  }
+
+  .timeline li.editing {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+  }
+
+  .timeline li.editing a {
+    flex: 1;
+  }
+
+  .x {
+    flex: none;
+    width: var(--target);
+    height: var(--target);
+    border: 1px solid var(--border);
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--text);
+    font-size: 1.1rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .maker {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+
+  .field.add {
+    margin-top: var(--space-3);
+  }
+
+  .hint {
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+
+  .field input {
+    min-height: var(--target);
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-weight: 400;
+  }
+
+  .chips,
+  .picks {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .chips li {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .pick {
+    width: 100%;
+    min-height: var(--target);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .mini.primary {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--accent-text);
+  }
+
+  .mini:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+
+  .new {
+    align-self: flex-start;
   }
 
   .timeline a {
