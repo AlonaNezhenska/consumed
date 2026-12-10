@@ -19,7 +19,7 @@
     ratio?: number;
     title?: string;
     /** Shows the crop as it will look at the top of the item's page. */
-    preview?: { title: string; creator?: string; kind: string; type: ItemType };
+    preview?: { title: string; creator?: string; kind: string; type: ItemType; of?: { type: ItemType; genre?: string; tags?: string[] } };
     onsave: (cropped: Blob) => void | Promise<void>;
     oncancel: () => void;
   } = $props();
@@ -185,12 +185,12 @@
   {#if preview && url}
     <div class="pv" role="img" aria-label="Preview on the item page">
       <figure class="pv-shelf">
-        <MediaObject type={preview.type} title={preview.title} src={previewUrl} seed={preview.title} />
+        <MediaObject of={preview.of ?? preview} type={preview.type} title={preview.title} src={previewUrl} seed={preview.title} />
         <figcaption>Shelf</figcaption>
       </figure>
       <div class="pv-head">
         <figure class="pv-icon">
-          <MediaObject type={preview.type} title={preview.title} src={previewUrl} flat />
+          <MediaObject of={preview.of ?? preview} type={preview.type} title={preview.title} src={previewUrl} flat />
           <figcaption>Its page</figcaption>
         </figure>
         <div class="pv-text">

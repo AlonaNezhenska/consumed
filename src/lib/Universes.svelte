@@ -153,7 +153,7 @@
           <div class="u-head">
             <div class="u-covers" aria-hidden="true">
               {#each u.items.slice(0, 5) as i, k (i.id)}
-                <span style:--k={k}><MediaObject type={i.type} title={i.title} cover={i.cover} seed={i.id} /></span>
+                <span style:--k={k}><MediaObject of={i} type={i.type} title={i.title} cover={i.cover} seed={i.id} /></span>
               {/each}
             </div>
             <div class="u-text">

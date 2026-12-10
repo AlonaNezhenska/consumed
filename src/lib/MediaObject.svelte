@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ItemType } from './model';
+  import { isManga, type ItemType } from './model';
 
   /**
    * Anything you've consumed as a small physical object: a book, a VHS tape,
@@ -22,8 +22,11 @@
     flat?: boolean;
     /** Too small to read: leave the hand-written label blank (the title is next to it anyway). */
     quiet?: boolean;
+    /** The thing itself, when there is one: manga stand as volumes, series get a tape per season. */
+    of?: { type: ItemType; genre?: string; tags?: readonly string[]; seasons?: readonly unknown[] };
   }
-  let { type, title, cover, src, audiobook = false, seed = title, flat = false, quiet = false }: Props = $props();
+  let { type, title, cover, src, audiobook = false, seed = title, flat = false, quiet = false, of }: Props = $props();
+  const tapes = $derived(Math.max(3, Math.min(6, of?.seasons?.length ?? 3)));
 
   let url = $state<string | null>(null);
   $effect(() => {
@@ -40,11 +43,12 @@
     return () => URL.revokeObjectURL(u);
   });
 
-  type Kind = 'book' | 'vhs' | 'boxset' | 'cartridge' | 'cassette' | 'record' | 'magazine' | 'zine' | 'binder' | 'floppy';
+  type Kind = 'book' | 'manga' | 'dvd' | 'boxset' | 'cartridge' | 'cassette' | 'record' | 'magazine' | 'zine' | 'binder' | 'floppy';
   const kind = $derived<Kind>(
     audiobook ? 'cassette'
+    : of && isManga(of) ? 'manga'
     : type === 'book' ? 'book'
-    : type === 'movie' ? 'vhs'
+    : type === 'movie' ? 'dvd'
     : type === 'series' ? 'boxset'
     : type === 'game' ? 'cartridge'
     : type === 'podcast' ? 'cassette'
@@ -64,12 +68,36 @@
       <span class="spine-shade"></span>
     </span>
     <span class="pages"></span>
-  {:else if kind === 'vhs' || kind === 'boxset'}
-    {#if kind === 'boxset'}<span class="tops"><i></i><i></i><i></i></span>{/if}
+  {:else if kind === 'manga'}
+    <!-- A few volumes of the set standing together, the newest facing out. -->
+    <span class="vols">
+      <span class="vspine v1"><i>{title}</i><b>1</b></span>
+      <span class="vspine v2"><i>{title}</i><b>2</b></span>
+      <span class="vfront">
+        {#if url}<img src={url} alt="" decoding="async" />{:else}<span class="jacket"><span class="j-title">{title}</span></span>{/if}
+        <span class="vband"></span>
+      </span>
+    </span>
+  {:else if kind === 'dvd'}
+    <!-- A DVD pulled halfway out of its case, the artwork printed on the disc. -->
+    <span class="disc" class:plain={!url}>
+      {#if url}<img src={url} alt="" decoding="async" />{:else}<span class="hand d-title">{title}</span>{/if}
+      <span class="shine"></span>
+      <span class="hole"></span>
+    </span>
+    <span class="case">
+      <span class="c-top"><b>DVD</b><em>video</em></span>
+      <span class="c-art">
+        {#if url}<img src={url} alt="" decoding="async" />{:else}<span class="jacket"><span class="j-title">{title}</span></span>{/if}
+      </span>
+      <span class="gloss"></span>
+    </span>
+  {:else if kind === 'boxset'}
+    <span class="tops">{#each Array(tapes) as _, k (k)}<i></i>{/each}</span>
     {#if url}
       <span class="sleeve">
         <img src={url} alt="" decoding="async" />
-        <span class="band"><b>VHS</b>{#if kind === 'boxset'}<em>box set</em>{/if}</span>
+        <span class="band"><b>VHS</b><em>box set</em></span>
         <span class="gloss"></span>
       </span>
     {:else}
@@ -225,10 +253,203 @@
     z-index: -1;
   }
 
-  /* ---------- VHS and box sets ---------- */
-  .vhs {
-    aspect-ratio: 0.72;
+  /* ---------- Manga: small volumes standing together ---------- */
+  .manga {
+    aspect-ratio: 0.82;
   }
+
+  .vols {
+    position: relative;
+    display: flex;
+    flex: 1;
+    align-items: flex-end;
+  }
+
+  .vspine {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    width: 11%;
+    height: 96%;
+    padding: 6% 0 4%;
+    border-radius: 2px 0 0 2px;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--c) 70%, #111), var(--c) 45%, color-mix(in srgb, var(--c) 80%, #fff));
+    box-shadow: inset -1px 0 0 rgb(0 0 0 / 0.25), 1px 0 2px rgb(0 0 0 / 0.25);
+    color: #fff;
+    overflow: hidden;
+  }
+
+  .vspine.v2 {
+    height: 98%;
+    background: linear-gradient(90deg, #ece8e0, #fff 45%, #ddd7cc);
+    color: #1b1a1f;
+  }
+
+  .vspine i {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    writing-mode: vertical-rl;
+    font-family: var(--font-serif, Georgia, serif);
+    font-size: clamp(0.38rem, 1.2vw, 0.5rem);
+    font-style: normal;
+    font-weight: 700;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .vspine b {
+    font-size: clamp(0.4rem, 1.2vw, 0.52rem);
+  }
+
+  .vfront {
+    position: relative;
+    flex: 1;
+    height: 100%;
+    overflow: hidden;
+    border-radius: 1px 3px 3px 1px;
+    background: #fff;
+    box-shadow: 0 3px 7px rgb(0 0 0 / 0.28);
+  }
+
+  /* Manga covers have a white strip at the spine and a coloured band with the volume number. */
+  .vfront::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 1;
+    width: 6%;
+    background: linear-gradient(90deg, #f4f1ea, #fff);
+    box-shadow: 1px 0 0 rgb(0 0 0 / 0.12);
+  }
+
+  .vband {
+    position: absolute;
+    left: 6%;
+    right: 0;
+    bottom: 5%;
+    height: 7%;
+    background: color-mix(in srgb, var(--c) 85%, #000);
+    opacity: 0.85;
+  }
+
+  .quiet .vspine i {
+    visibility: hidden;
+  }
+
+  /* ---------- DVD: the disc pulled halfway out of its case ---------- */
+  .dvd {
+    aspect-ratio: 0.92;
+    position: relative;
+    display: block;
+  }
+
+  .case {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 70%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 3px 4px 4px 3px;
+    background: #15141a;
+    box-shadow: inset 4px 0 0 rgb(0 0 0 / 0.45), 0 3px 8px rgb(0 0 0 / 0.35);
+  }
+
+  .c-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 12%;
+    padding: 0 8% 0 10%;
+    background: linear-gradient(180deg, #2a2a33, #0d0d12);
+    color: #f4f2ec;
+  }
+
+  .c-top b {
+    font-family: 'Arial Black', Impact, sans-serif;
+    font-size: clamp(0.42rem, 1.5vw, 0.56rem);
+    font-style: italic;
+    letter-spacing: -0.02em;
+  }
+
+  .c-top em {
+    font-size: clamp(0.36rem, 1.2vw, 0.48rem);
+    font-style: normal;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    opacity: 0.8;
+  }
+
+  .c-art {
+    flex: 1;
+    min-height: 0;
+    margin: 0 0 3% 6%;
+    overflow: hidden;
+  }
+
+  .c-art .jacket {
+    font-size: clamp(0.55rem, 2vw, 0.75rem);
+  }
+
+  .disc {
+    position: absolute;
+    right: 0;
+    top: 50%;
+    width: 64%;
+    aspect-ratio: 1;
+    transform: translateY(-50%);
+    overflow: hidden;
+    border-radius: 50%;
+    background: radial-gradient(circle, #f2f2f4 0 16%, #c9ccd3 17% 18%, #e6e7ea 19%);
+    box-shadow: 0 2px 5px rgb(0 0 0 / 0.3), inset 0 0 0 1px rgb(0 0 0 / 0.15);
+  }
+
+  .disc img {
+    position: absolute;
+    inset: 0;
+  }
+
+  /* The clear ring at the middle, then the label. */
+  .disc .hole {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: radial-gradient(circle, transparent 0 7%, #d8dadf 7.5% 15%, rgb(255 255 255 / 0.55) 15.5% 17%, transparent 17.5%);
+    -webkit-mask: radial-gradient(circle, transparent 0 7%, #000 7.5%);
+    mask: radial-gradient(circle, transparent 0 7%, #000 7.5%);
+  }
+
+  .disc .shine {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: conic-gradient(from 20deg, rgb(255 255 255 / 0.28), transparent 12%, rgb(140 200 255 / 0.18) 22%, transparent 34%, rgb(255 255 255 / 0.25) 52%, transparent 64%, rgb(255 180 220 / 0.16) 76%, transparent 88%);
+  }
+
+  .disc.plain {
+    display: grid;
+    place-items: center;
+    background: conic-gradient(from 0deg, #dfe2e8, #f7f7f9, #c8cdd6, #f2f2f5, #d6dae2, #dfe2e8);
+  }
+
+  .d-title {
+    width: 70%;
+    margin-top: -28%;
+    font-size: clamp(0.42rem, 1.3vw, 0.55rem);
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  .quiet .disc {
+    width: 58%;
+  }
+
+  /* ---------- VHS box sets ---------- */
 
   .boxset {
     aspect-ratio: 0.8;

@@ -151,8 +151,8 @@
       <button type="button" class="soft" disabled={busy} onclick={() => {
         const all = [item, ...linked.map((l) => l.other)];
         const name = suggestName(all.map((i) => i.title));
-        void run(() => createGroup(name, all.map((i) => i.id)), `Grouped as “${name}” on your shelf. Open it there to rename, split or add a cover.`);
-      }}>Group these on the shelf</button>
+        void run(() => createGroup(name, all.map((i) => i.id)), `Made the collection “${name}” on your shelf. Open it there to rename, split or add a cover.`);
+      }}>Make a collection of these</button>
     {/if}
     {#if canFind}
       <button type="button" class="soft" onclick={findRelated} disabled={finding}>{finding ? 'Looking…' : 'Find related'}</button>

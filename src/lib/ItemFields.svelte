@@ -213,6 +213,8 @@
   const id = (name: string) => `${idPrefix}-${name}`;
   const errorFor = (field: string) => errors.find((e) => e.field === field)?.message;
   const futureWarning = $derived(form.dateFinished > today() ? 'This date is in the future.' : '');
+  /** What the cover stands as (a manga volume, a DVD…) follows the form as you fill it in. */
+  const looks = $derived({ type: (form.type || 'other') as ItemType, genre: form.genre, tags: form.tags.split(',').map((t) => t.trim()) });
 </script>
 
 {#snippet more()}
@@ -306,7 +308,7 @@
     aria-label={cover ? 'Change cover' : 'Add a cover image'}
   >
     {#if cover}
-      <MediaObject type={(form.type || 'other') as ItemType} title={form.title} {cover} flat />
+      <MediaObject of={looks} type={(form.type || 'other') as ItemType} title={form.title} {cover} flat />
     {:else}
       <span class="tile-icon" aria-hidden="true">{TYPE_ICONS[(form.type || 'other') as ItemType]}</span>
       <span class="tile-plus" aria-hidden="true">+</span>
@@ -345,7 +347,7 @@
 {#if cropping}
   <CoverCropper
     image={cropping.image}
-    preview={{ title: form.title, creator: form.creator, kind: TYPE_LABELS[(form.type || 'other') as ItemType], type: (form.type || 'other') as ItemType }}
+    preview={{ title: form.title, creator: form.creator, kind: TYPE_LABELS[(form.type || 'other') as ItemType], type: (form.type || 'other') as ItemType, of: looks }}
     onsave={(blob) => { cover = blob; cropping = null; coverMessage = 'Cover cropped.'; }}
     oncancel={() => { if (cropping?.fresh) { cover = cropping.image; coverMessage = 'Cover changed.'; } cropping = null; }}
   />

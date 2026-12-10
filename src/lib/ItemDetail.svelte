@@ -141,7 +141,7 @@
     </form>
   {:else}
     <div class="hero" style:--c={`var(--type-${item.type})`}>
-      <span class="icon" role="img" aria-label={item.cover ? `Cover of ${item.title}` : TYPE_LABELS[item.type]}><MediaObject type={item.type} title={item.title} cover={item.cover} audiobook={item.audiobook} flat /></span>
+      <span class="icon" role="img" aria-label={item.cover ? `Cover of ${item.title}` : TYPE_LABELS[item.type]}><MediaObject of={item} type={item.type} title={item.title} cover={item.cover} audiobook={item.audiobook} flat /></span>
       <div>
         <p class="kind">{TYPE_LABELS[item.type]}{#if item.status !== 'finished'}{' · '}{STATUS_LABELS[item.status]}{/if}</p>
         <h2 class="title" tabindex="-1">{item.title}</h2>

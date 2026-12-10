@@ -2,6 +2,7 @@
   import { tick } from 'svelte';
   import CoverCropper from './CoverCropper.svelte';
   import { TYPE_LABELS, type Item } from './model';
+  import { matchesQuery } from './library';
   import MediaObject from './MediaObject.svelte';
   import {
     addToGroup, combineGroups, removeFromGroup, renameGroup, reorderGroup, setGroupCover, setGroupCoverFrom, splitGroup, ungroup,
@@ -32,6 +33,10 @@
   let spread = $state<HTMLElement>();
   const byId = $derived(new Map(items.map((i) => [i.id, i])));
   const members = $derived(group.itemIds.map((id) => byId.get(id)).filter((i): i is Item => !!i && !i.deletedAt));
+  // Searching inside the collection: what doesn't match steps aside.
+  let find = $state('');
+  const finding = $derived(find.trim() !== '');
+  const matching = $derived(new Set(members.filter((m) => matchesQuery(m, find)).map((m) => m.id)));
   const coverItem = $derived(group.coverFrom ? byId.get(group.coverFrom) : members[0]);
   /** The picture the cover shows now, to crop: your own one, or the chosen item's. */
   const coverPicture = $derived(group.cover ?? coverItem?.cover ?? null);
@@ -241,12 +246,12 @@
           ondblclick={() => (cropping = true)}
           onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cropping = true; } }}
         >
-          <MediaObject type={coverItem?.type ?? 'other'} title={group.name} cover={ownCoverUrl ? undefined : coverItem?.cover} src={ownCoverUrl ?? undefined} seed={group.id} />
+          <MediaObject of={coverItem} type={coverItem?.type ?? 'other'} title={group.name} cover={ownCoverUrl ? undefined : coverItem?.cover} src={ownCoverUrl ?? undefined} seed={group.id} />
         </button>
       {:else}
         <div class="gv-cover" aria-hidden="true">
           {#if coverItem || ownCoverUrl}
-            <MediaObject type={coverItem?.type ?? 'other'} title={group.name} cover={ownCoverUrl ? undefined : coverItem?.cover} src={ownCoverUrl ?? undefined} seed={group.id} />
+            <MediaObject of={coverItem} type={coverItem?.type ?? 'other'} title={group.name} cover={ownCoverUrl ? undefined : coverItem?.cover} src={ownCoverUrl ?? undefined} seed={group.id} />
           {/if}
         </div>
       {/if}
@@ -262,7 +267,7 @@
       <div class="gv-name">
         {#if renaming}
           <form onsubmit={(e) => { e.preventDefault(); const v = String(new FormData(e.currentTarget).get('name') ?? ''); void run(() => renameGroup(group.id, v), 'Renamed.', () => (renaming = false)); }}>
-            <label class="visually-hidden" for="gv-name">Group name</label>
+            <label class="visually-hidden" for="gv-name">Collection name</label>
             <input id="gv-name" name="name" value={group.name} maxlength="120" />
             <button type="submit" class="soft">Save</button>
           </form>
@@ -272,7 +277,7 @@
         <p class="gv-count">{members.length} {members.length === 1 ? 'thing' : 'things'} · {[...new Set(members.map((m) => TYPE_LABELS[m.type].toLowerCase()))].join(', ')}</p>
       </div>
       <div class="gv-tools">
-        <button type="button" class="soft" aria-pressed={editing} onclick={() => { editing = !editing; picked = []; }}>{editing ? 'Done' : 'Edit group'}</button>
+        <button type="button" class="soft" aria-pressed={editing} onclick={() => { editing = !editing; picked = []; }}>{editing ? 'Done' : 'Edit collection'}</button>
         <button type="button" class="close" aria-label="Close" onclick={close}>✕</button>
       </div>
     </header>
@@ -285,12 +290,12 @@
         {#if group.cover || group.coverFrom}
           <button type="button" class="soft" onclick={() => run(() => setGroupCoverFrom(group.id, null), 'Cover back to the first one.')}>Default cover</button>
         {/if}
-        <button type="button" class="soft" aria-expanded={adding} onclick={() => (adding = !adding)}>Add to group</button>
+        <button type="button" class="soft" aria-expanded={adding} onclick={() => (adding = !adding)}>Add to collection</button>
         {#if others.length}
           <label class="combine">
             <span>Combine with</span>
             <select bind:value={combineWith}>
-              <option value="">Pick a group…</option>
+              <option value="">Pick a collection…</option>
               {#each others as o (o.id)}<option value={o.id}>{o.name} ({o.itemIds.length})</option>{/each}
             </select>
           </label>
@@ -298,7 +303,7 @@
             <button type="button" class="soft" disabled={busy} onclick={() => run(() => combineGroups(group.id, combineWith), 'Combined.', () => (combineWith = ''))}>Combine</button>
           {/if}
         {/if}
-        <button type="button" class="soft danger" onclick={() => run(() => ungroup(group.id), 'Ungrouped. Everything stands on its own again.', close)}>Ungroup</button>
+        <button type="button" class="soft danger" onclick={() => run(() => ungroup(group.id), 'Collection taken apart. Everything stands on its own again.', close)}>Take apart</button>
       </div>
 
       {#if adding}
@@ -317,12 +322,26 @@
         </div>
       {/if}
 
-      <p class="hint">Drag things to change the order. Tick them to take them out or make a new group from them.</p>
+      <p class="hint">Drag things to change the order. Tick them to take them out or make a new collection from them.</p>
       <p id="gv-move-help" class="visually-hidden">To move it, drag it, or press Control with the left or right arrow key.</p>
+    {/if}
+
+    {#if members.length > 3}
+      <div class="gv-search" role="search">
+        <label for="gv-q" class="visually-hidden">Search in {group.name}</label>
+        <span class="glass" aria-hidden="true">⌕</span>
+        <input id="gv-q" type="search" bind:value={find} placeholder={`Search in ${group.name}`} autocomplete="off" enterkeyhint="search"
+          onkeydown={(e) => { if (e.key === 'Escape' && find) { e.preventDefault(); e.stopPropagation(); find = ''; } }} />
+        {#if find}<button type="button" class="clear" onclick={() => (find = '')} aria-label="Clear search">✕</button>{/if}
+      </div>
+      {#if finding}
+        <p class="gv-found" role="status">{matching.size ? `${matching.size} of ${members.length} match “${find.trim()}”` : `Nothing in ${group.name} matches “${find.trim()}”.`}</p>
+      {/if}
     {/if}
 
     <ul class="spread" bind:this={spread} aria-label={`In ${group.name}`}>
       {#each members as m, i (m.id)}
+        {#if !finding || matching.has(m.id)}
         <li
           class="member"
           class:picked={picked.includes(m.id)}
@@ -354,7 +373,7 @@
             onclick={() => { if (justDragged) return; if (editing) togglePick(m.id); else onopen(m); }}
             onkeydown={(e) => moveKey(e, m.id, i)}
           >
-            <span class="thing"><MediaObject type={m.type} title={m.title} cover={m.cover} audiobook={false} seed={m.id} /></span>
+            <span class="thing"><MediaObject of={m} type={m.type} title={m.title} cover={m.cover} audiobook={false} seed={m.id} /></span>
             <span class="m-title">{m.title}</span>
             <span class="m-meta">{TYPE_LABELS[m.type]}{m.status === 'want' ? ' · want' : m.status === 'in_progress' ? ' · in progress' : ''}</span>
           </button>
@@ -364,18 +383,19 @@
             </span>
           {/if}
         </li>
+        {/if}
       {/each}
     </ul>
 
     {#if editing && picked.length}
       <div class="picked-bar" role="region" aria-label="Selected">
         <span>{picked.length} selected</span>
-        <button type="button" class="soft" disabled={busy} onclick={() => run(() => removeFromGroup(group.id, picked), picked.length === members.length ? 'Ungrouped.' : 'Taken out of the group.', picked.length === members.length ? close : undefined)}>Take out</button>
+        <button type="button" class="soft" disabled={busy} onclick={() => run(() => removeFromGroup(group.id, picked), picked.length === members.length ? 'Collection taken apart.' : 'Taken out of the collection.', picked.length === members.length ? close : undefined)}>Take out</button>
         {#if picked.length < members.length}
-          <form class="split" onsubmit={(e) => { e.preventDefault(); void run(() => splitGroup(group.id, picked, splitName || suggestName(pickedTitles)), 'Made a new group.', () => (splitName = '')); }}>
-            <label class="visually-hidden" for="gv-split">Name for the new group</label>
+          <form class="split" onsubmit={(e) => { e.preventDefault(); void run(() => splitGroup(group.id, picked, splitName || suggestName(pickedTitles)), 'Made a new collection.', () => (splitName = '')); }}>
+            <label class="visually-hidden" for="gv-split">Name for the new collection</label>
             <input id="gv-split" bind:value={splitName} placeholder={suggestName(pickedTitles)} maxlength="120" />
-            <button type="submit" class="soft" disabled={busy}>Make a new group</button>
+            <button type="submit" class="soft" disabled={busy}>Make a new collection</button>
           </form>
         {/if}
       </div>
@@ -740,5 +760,50 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
+  }
+
+  .gv-search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin: var(--space-2) 0;
+  }
+
+  .gv-search .glass {
+    position: absolute;
+    left: var(--space-3);
+    color: var(--text-muted);
+    font-size: 1.25rem;
+    pointer-events: none;
+  }
+
+  .gv-search input {
+    width: 100%;
+    min-height: var(--target);
+    padding: var(--space-2) var(--target) var(--space-2) calc(var(--space-3) + 1.5rem);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+  }
+
+  .gv-search input::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  .gv-search .clear {
+    position: absolute;
+    right: 0;
+    width: var(--target);
+    height: var(--target);
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--text-muted);
+  }
+
+  .gv-found {
+    margin: 0 0 var(--space-2);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
   }
 </style>

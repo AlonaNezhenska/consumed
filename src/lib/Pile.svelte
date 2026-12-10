@@ -56,7 +56,7 @@
         <!-- A little heap of the first few, lying on top of each other. -->
         <div class="heap" aria-hidden="true">
           {#each p.list.slice(0, 4).reverse() as i, k (i.id)}
-            <span style:--k={k} style:--n={Math.min(4, p.list.length)}><MediaObject type={i.type} title={i.title} cover={i.cover} seed={i.id} /></span>
+            <span style:--k={k} style:--n={Math.min(4, p.list.length)}><MediaObject of={i} type={i.type} title={i.title} cover={i.cover} seed={i.id} /></span>
           {/each}
         </div>
         <h2 id={`pile-${p.type}`}><span aria-hidden="true">{TYPE_ICONS[p.type]}</span> {TYPE_LABELS[p.type]} <span class="count">{p.list.length}</span></h2>
@@ -65,7 +65,7 @@
         {#each p.list as i (i.id)}
           <li>
             <a class="open" href={routeHash.item(i.id)} onclick={(e) => { e.preventDefault(); onopen(i); }}>
-              <span class="cover"><MediaObject type={i.type} title={i.title} cover={i.cover} seed={i.id} /></span>
+              <span class="cover"><MediaObject of={i} type={i.type} title={i.title} cover={i.cover} seed={i.id} /></span>
               <span class="t">{i.title}</span>
               {#if i.creator}<span class="c">{i.creator}</span>{/if}
             </a>

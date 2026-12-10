@@ -49,7 +49,7 @@ test('the shelf can be searched', async ({ page }) => {
   await expect(page.getByRole('link', { name: /^Dune/ })).toBeVisible();
 });
 
-test('right-click to select several and make a collection; drag one onto another to group; search collections', async ({ page }, info) => {
+test('right-click to select several and make a collection; drag one onto another; search inside a collection', async ({ page }, info) => {
   await page.goto('/#/library');
   for (const t of ['Arrival', 'Contact', 'Solaris', 'Stalker']) await addItem(page, t, 'Movie');
   await page.goto('/#/shelf');
@@ -60,7 +60,7 @@ test('right-click to select several and make a collection; drag one onto another
     await page.getByRole('menuitem', { name: 'Select several…' }).click();
     await book('Contact').click({ button: 'right' });
     await page.getByRole('menuitem', { name: /Make a collection \(2\)/ }).click();
-    await expect(page.getByRole('button', { name: /a group of 2/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /a collection of 2/ })).toBeVisible();
 
     // Drag Solaris onto Stalker: a new collection of the two.
     const from = (await book('Solaris').boundingBox())!;
@@ -70,23 +70,29 @@ test('right-click to select several and make a collection; drag one onto another
     await page.mouse.move(from.x + from.width / 2 + 20, from.y + from.height / 2, { steps: 4 });
     await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
     await page.mouse.up();
-    await expect(page.getByRole('button', { name: /a group of 2/ })).toHaveCount(2);
+    await expect(page.getByRole('button', { name: /a collection of 2/ })).toHaveCount(2);
   } else {
-    // Phones get there through Group things.
-    await page.getByRole('button', { name: /Group things/ }).click();
+    // Phones get there through Make a collection.
+    await page.getByRole('button', { name: /Make a collection/ }).click();
     await book('Arrival').click();
     await book('Contact').click();
-    await page.getByRole('button', { name: 'Group them' }).click();
-    await expect(page.getByRole('button', { name: /a group of 2/ })).toBeVisible();
+    await page.getByRole('button', { name: 'Make the collection' }).click();
+    await expect(page.getByRole('button', { name: /a collection of 2/ })).toBeVisible();
   }
 
-  await page.goto('/#/collections');
-  const search = page.getByRole('searchbox', { name: 'Search your collections' });
-  await search.fill('contact');
-  await expect(page.getByText('1 collection for “contact”')).toBeVisible();
-  await expect(page.getByText('Has Contact')).toBeVisible();
-  await search.fill('zzz');
-  await expect(page.getByText('No collection matches “zzz”.')).toBeVisible();
+  // Inside an open collection: search what's in it (shown from four things up).
+  if (info.project.name === 'desktop') {
+    const stacks = page.getByRole('button', { name: /a collection of 2/ });
+    await stacks.nth(0).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Select several…' }).click();
+    await stacks.nth(1).click();
+    await page.getByRole('button', { name: 'Put together in one collection' }).click();
+    await page.getByRole('button', { name: /a collection of 4/ }).click();
+    const search = page.getByRole('searchbox', { name: /^Search in / });
+    await search.fill('sol');
+    await expect(page.getByText('1 of 4 match “sol”')).toBeVisible();
+    await expect(page.getByRole('list', { name: /^In / }).getByRole('listitem')).toHaveCount(1);
+  }
 });
 
 test('a series can be followed episode by episode', async ({ page }) => {
@@ -146,7 +152,7 @@ test('collections and universes pages', async ({ page }) => {
   await conn.getByLabel('This one').selectOption({ label: 'follows' });
   await conn.getByLabel('Item in your library').fill('dune');
   await conn.getByRole('button', { name: /^Dune Book/ }).click();
-  await expect(conn.getByRole('button', { name: 'Group these on the shelf' })).toBeVisible();
+  await expect(conn.getByRole('button', { name: 'Make a collection of these' })).toBeVisible();
   await page.goto('/#/universes');
   const list = page.getByRole('list', { name: 'Your universes' });
   await expect(list.getByRole('heading', { name: 'Dune' })).toBeVisible();
