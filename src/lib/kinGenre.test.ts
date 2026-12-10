@@ -41,3 +41,19 @@ describe('episode counts', () => {
     expect((await db.items.get(s.id))?.episodes).toBe(11); // never overwrites
   });
 });
+
+import { guessGenre as pickMain, genrePillsFor } from './genres';
+describe('main category', () => {
+  it('keeps the source order for a short genre list', () => {
+    expect(pickMain(['Action', 'Crime', 'Drama', 'Thriller'])).toBe('Action');
+    expect(pickMain(['Drama', 'Romance'])).toBe('Drama');
+    expect(pickMain(['Action & Adventure', 'Sci-Fi & Fantasy'])).toBe('Action');
+    expect(pickMain(['Animation', 'Comedy'])).toBe('Comedy');
+  });
+  it('picks the most telling one from a long subject list', () => {
+    expect(pickMain(['Fiction', 'Love stories', 'Magic', 'Fantasy fiction', 'Romantic fantasy', 'Dragons', 'Young adult'])).toBe('Romantasy');
+  });
+  it('offers Action for every type', () => {
+    for (const t of ['book', 'fanfiction', 'movie', 'series', 'game', 'podcast', 'article', 'course']) expect(genrePillsFor(t)).toContain('Action');
+  });
+});
