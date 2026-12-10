@@ -44,3 +44,20 @@ describe('filling empty details from an import', () => {
     await d.delete();
   });
 });
+
+describe('a renamed fic', () => {
+  it('takes "Old (now updated: New)" from an import, but no other title change', async () => {
+    const { ConsumedDB, addItem, fillEmpty } = await import('./db');
+    const d = new ConsumedDB(`rename-${Date.now()}`);
+    const a = await addItem({ type: 'fanfiction', title: 'Злая шутка 2', dateFinished: '2026-12-10' }, d);
+    const b = await addItem({ type: 'fanfiction', title: 'Mine', dateFinished: '2026-12-10' }, d);
+    await fillEmpty([
+      { id: a.id, patch: { title: 'Злая шутка 2 (now updated: Кто кого!)', words: 63162 } },
+      { id: b.id, patch: { title: 'Something else' } },
+    ], d);
+    expect((await d.items.get(a.id))?.title).toBe('Злая шутка 2 (now updated: Кто кого!)');
+    expect((await d.items.get(a.id))?.words).toBe(63162);
+    expect((await d.items.get(b.id))?.title).toBe('Mine');
+    await d.delete();
+  });
+});

@@ -4,7 +4,7 @@
  * validation as the add form. Nothing is saved here; the caller shows a
  * preview and saves only after the user confirms.
  */
-import { SCHEMA_VERSION, newId, validateItem, type Item } from './model';
+import { SCHEMA_VERSION, isRenameOf, newId, validateItem, type Item } from './model';
 import { mapImages, validatePages } from './notebook/page';
 import { fold } from './library';
 import { MAX_GROUPS, cleanGroup, type Group } from './groups';
@@ -138,8 +138,9 @@ export type ImportPreview =
 /** Details a file has for something already in your library where yours is empty. */
 export interface Fill {
   id: string;
-  patch: Partial<Pick<Item, FillKey>>;
+  patch: Partial<Pick<Item, FillKey | 'title'>>;
 }
+
 type FillKey = 'words' | 'pages' | 'minutes' | 'episodes' | 'genre' | 'creator' | 'cover' | 'animated';
 const FILL_KEYS: FillKey[] = ['words', 'pages', 'minutes', 'episodes', 'genre', 'creator', 'cover', 'animated'];
 
@@ -222,6 +223,7 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
           const empty = mine[k] === undefined || mine[k] === '' || (k === 'genre' && !mine.genre);
           if (empty && v !== undefined && v !== '') (patch as Record<string, unknown>)[k] = v;
         }
+        if (theirs.title && isRenameOf(theirs.title, mine.title)) patch.title = theirs.title;
         if (Object.keys(patch).length) fills.push({ id: mine.id, patch });
       }
       continue;

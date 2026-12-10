@@ -416,3 +416,6 @@ export function minutesWatched(item: Item): number {
 /** Manga (and manhwa, manhua): books marked so by their category or a tag. They stand as small volumes. */
 export const isManga = (i: { type: string; genre?: string; tags?: readonly string[] }) =>
   i.type === 'book' && [i.genre ?? '', ...(i.tags ?? [])].some((t) => /\bman(ga|hwa|hua)\b/i.test(t));
+
+/** A fic renamed at its source keeps your title and adds the new one: "Old (now updated: New)". */
+export const isRenameOf = (next: string, old: string) => next.startsWith(`${old} (now updated: `) && next.endsWith(')');
