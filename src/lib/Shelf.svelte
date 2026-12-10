@@ -265,16 +265,21 @@
     const away = (ev: PointerEvent) => {
       if (!menuEl?.contains(ev.target as Node)) menuAt = null;
     };
-    const gone = () => (menuAt = null);
+    // Close when the page really moves away, not on the last bit of a scroll still settling.
+    const y0 = window.scrollY;
+    const gone = () => {
+      if (Math.abs(window.scrollY - y0) > 60) menuAt = null;
+    };
     window.addEventListener('pointerdown', away, true);
     window.addEventListener('scroll', gone, true);
-    window.addEventListener('resize', gone);
+    window.addEventListener('resize', closeNow);
     return () => {
       window.removeEventListener('pointerdown', away, true);
       window.removeEventListener('scroll', gone, true);
-      window.removeEventListener('resize', gone);
+      window.removeEventListener('resize', closeNow);
     };
   });
+  const closeNow = () => (menuAt = null);
   function selectSeveral(id: string) {
     decorating = false;
     selecting = true;
