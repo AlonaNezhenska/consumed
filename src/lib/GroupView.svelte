@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import CoverCropper from './CoverCropper.svelte';
   import { TYPE_LABELS, type Item } from './model';
   import MediaObject from './MediaObject.svelte';
   import {
@@ -32,6 +33,9 @@
   const byId = $derived(new Map(items.map((i) => [i.id, i])));
   const members = $derived(group.itemIds.map((id) => byId.get(id)).filter((i): i is Item => !!i && !i.deletedAt));
   const coverItem = $derived(group.coverFrom ? byId.get(group.coverFrom) : members[0]);
+  /** The picture the cover shows now, to crop: your own one, or the chosen item's. */
+  const coverPicture = $derived(group.cover ?? coverItem?.cover ?? null);
+  let cropping = $state(false);
 
   let editing = $state(false);
   let picked = $state<string[]>([]);
@@ -227,11 +231,34 @@
 >
   <div class="surface">
     <header class="gv-head">
-      <div class="gv-cover" aria-hidden="true">
-        {#if coverItem || ownCoverUrl}
+      {#if coverPicture}
+        <!-- Double-click (or double-tap) the cover to crop it; Enter does the same from the keyboard. -->
+        <button
+          type="button"
+          class="gv-cover crop-me"
+          title="Double-click to crop"
+          aria-label={`Crop the cover of ${group.name}`}
+          ondblclick={() => (cropping = true)}
+          onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cropping = true; } }}
+        >
           <MediaObject type={coverItem?.type ?? 'other'} title={group.name} cover={ownCoverUrl ? undefined : coverItem?.cover} src={ownCoverUrl ?? undefined} seed={group.id} />
-        {/if}
-      </div>
+        </button>
+      {:else}
+        <div class="gv-cover" aria-hidden="true">
+          {#if coverItem || ownCoverUrl}
+            <MediaObject type={coverItem?.type ?? 'other'} title={group.name} cover={ownCoverUrl ? undefined : coverItem?.cover} src={ownCoverUrl ?? undefined} seed={group.id} />
+          {/if}
+        </div>
+      {/if}
+      {#if cropping && coverPicture}
+        <CoverCropper
+          image={coverPicture}
+          ratio={coverItem?.type === 'series' || coverItem?.type === 'movie' ? 0.72 : 2 / 3.05}
+          title={`Crop the cover of ${group.name}`}
+          oncancel={() => (cropping = false)}
+          onsave={async (b) => { await run(async () => setGroupCover(group.id, await prepareCover(b)), 'Cover cropped.'); cropping = false; }}
+        />
+      {/if}
       <div class="gv-name">
         {#if renaming}
           <form onsubmit={(e) => { e.preventDefault(); const v = String(new FormData(e.currentTarget).get('name') ?? ''); void run(() => renameGroup(group.id, v), 'Renamed.', () => (renaming = false)); }}>
@@ -411,6 +438,14 @@
     display: flex;
     align-items: flex-end;
     width: 3.6rem;
+  }
+
+  .crop-me {
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: zoom-in;
+    touch-action: manipulation;
   }
 
   .gv-name {
