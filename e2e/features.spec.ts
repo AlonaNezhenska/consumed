@@ -49,6 +49,46 @@ test('the shelf can be searched', async ({ page }) => {
   await expect(page.getByRole('link', { name: /^Dune/ })).toBeVisible();
 });
 
+test('right-click to select several and make a collection; drag one onto another to group; search collections', async ({ page }, info) => {
+  await page.goto('/#/library');
+  for (const t of ['Arrival', 'Contact', 'Solaris', 'Stalker']) await addItem(page, t, 'Movie');
+  await page.goto('/#/shelf');
+  const book = (t: string) => page.locator('[data-item]').filter({ hasText: t }).locator('.book');
+
+  if (info.project.name === 'desktop') {
+    await book('Arrival').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Select several…' }).click();
+    await book('Contact').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /Make a collection \(2\)/ }).click();
+    await expect(page.getByRole('button', { name: /a group of 2/ })).toBeVisible();
+
+    // Drag Solaris onto Stalker: a new collection of the two.
+    const from = (await book('Solaris').boundingBox())!;
+    const to = (await book('Stalker').boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2 + 20, from.y + from.height / 2, { steps: 4 });
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await expect(page.getByRole('button', { name: /a group of 2/ })).toHaveCount(2);
+  } else {
+    // Phones get there through Group things.
+    await page.getByRole('button', { name: /Group things/ }).click();
+    await book('Arrival').click();
+    await book('Contact').click();
+    await page.getByRole('button', { name: 'Group them' }).click();
+    await expect(page.getByRole('button', { name: /a group of 2/ })).toBeVisible();
+  }
+
+  await page.goto('/#/collections');
+  const search = page.getByRole('searchbox', { name: 'Search your collections' });
+  await search.fill('contact');
+  await expect(page.getByText('1 collection for “contact”')).toBeVisible();
+  await expect(page.getByText('Has Contact')).toBeVisible();
+  await search.fill('zzz');
+  await expect(page.getByText('No collection matches “zzz”.')).toBeVisible();
+});
+
 test('a series can be followed episode by episode', async ({ page }) => {
   await page.goto('/#/library');
   await page.getByRole('button', { name: 'Add', exact: true }).click();

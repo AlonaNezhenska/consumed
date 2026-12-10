@@ -17,7 +17,7 @@
   import { addToGroup, combineGroups, createGroup } from './db';
   import { groupIndex, suggestName, type Group } from './groups';
   import { GOTO_KEY, dismissNotice, missingSummary, noticeDismissedAt } from './missing';
-  import { matchesQuery } from './library';
+  import { fold, matchesQuery } from './library';
 
   /** Everything finished, shown as covers on shelves. */
   interface Props {
@@ -143,6 +143,8 @@
   let query = $state('');
   let searchBox = $state<HTMLInputElement>();
   const searching = $derived(query.trim() !== '');
+  /** A collection's own name counts as a match for everything in it. */
+  const nameMatches = (name: string | undefined, q: string) => !!name && !!q.trim() && fold(name).includes(fold(q.trim()));
   const presentMoods = $derived(MOODS.filter((m) => done.some((i) => i.moods?.includes(m))));
   const presentTags = $derived([...new Set(done.flatMap((i) => i.tags))].sort((a, b) => collator.compare(a, b)));
   const presentYears = $derived([...new Set(done.map((i) => i.dateFinished.slice(0, 4)))].sort().reverse());
@@ -167,7 +169,7 @@
         (!anim || (anim === 'only' ? i.animated === true : i.animated !== true)) &&
         (!tag || i.tags.includes(tag)) &&
         (!year || i.dateFinished.startsWith(year)) &&
-        matchesQuery(i, query),
+        (matchesQuery(i, query) || nameMatches(byItem.get(i.id)?.name, query)),
     ),
   );
   const sum = $derived(totals(shown, includeAudio));
@@ -216,6 +218,57 @@
   const chosenItems = $derived(chosen.flatMap((id) => (stackAt.get(id) ? membersOf(stackAt.get(id)!) : itemById.get(id) ? [itemById.get(id)!] : [])));
   const chosenStacks = $derived(chosen.map((id) => stackAt.get(id)).filter((g): g is Group => !!g));
   const choose = (id: string) => (chosen = chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
+
+  // --- Right-click menu on a thing or a stack ---
+  let menuAt = $state<{ id: string; stack: Group | null; x: number; y: number } | null>(null);
+  let menuEl = $state<HTMLUListElement>();
+  async function openMenu(e: MouseEvent, id: string, stack: Group | null = null) {
+    e.preventDefault();
+    if (bookDrag || decorating) return; // a touch hold is a drag, not a menu
+    menuAt = { id, stack, x: Math.min(e.clientX, window.innerWidth - 230), y: Math.min(e.clientY, window.innerHeight - 200) };
+    await tick();
+    menuEl?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }
+  function closeMenu() {
+    const id = menuAt?.id;
+    menuAt = null;
+    if (id) document.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"] .book`)?.focus();
+  }
+  function menuDo(action: () => void) {
+    // Run it first: the menu's own values are gone once it closes.
+    action();
+    menuAt = null;
+  }
+  function menuKey(e: KeyboardEvent) {
+    const list = [...(menuEl?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    const i = list.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'ArrowDown') list[(i + 1) % list.length]?.focus();
+    else if (e.key === 'ArrowUp') list[(i - 1 + list.length) % list.length]?.focus();
+    else if (e.key === 'Escape') closeMenu();
+    else if (e.key === 'Tab') return (menuAt = null);
+    else return;
+    e.preventDefault();
+  }
+  $effect(() => {
+    if (!menuAt) return;
+    const away = (ev: PointerEvent) => {
+      if (!menuEl?.contains(ev.target as Node)) menuAt = null;
+    };
+    const gone = () => (menuAt = null);
+    window.addEventListener('pointerdown', away, true);
+    window.addEventListener('scroll', gone, true);
+    window.addEventListener('resize', gone);
+    return () => {
+      window.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('scroll', gone, true);
+      window.removeEventListener('resize', gone);
+    };
+  });
+  function selectSeveral(id: string) {
+    decorating = false;
+    selecting = true;
+    if (!chosen.includes(id)) chosen = [...chosen, id];
+  }
 
   async function makeGroup() {
     const list = chosenItems;
@@ -317,6 +370,8 @@
   let bookDrag = $state<{ id: string; shelf: string; pointer: number; sx: number; sy: number; dx: number; dy: number; moved: boolean; mode: 'decor' | 'join'; armed: boolean } | null>(null);
   /** The collection under a dragged book, lit up as the place it would go. */
   let dropGroup = $state<string | null>(null);
+  /** …or a single thing under it: dropping there makes a new collection of the two. */
+  let dropItem = $state<string | null>(null);
   let joinMessage = $state('');
   let joinTimer: ReturnType<typeof setTimeout> | null = null;
   let holdTimer: ReturnType<typeof setTimeout> | null = null;
@@ -334,11 +389,39 @@
     return g && g !== stackAt.get(self)?.id ? g : null;
   }
 
+  function itemUnder(x: number, y: number, self: string): string | null {
+    const el = document.elementsFromPoint(x, y).map((n) => (n as HTMLElement).closest<HTMLElement>('[data-solo]')).find(Boolean);
+    const id = el?.dataset.solo ?? null;
+    return id && id !== self ? id : null;
+  }
+
   function cancelBookDrag() {
     if (holdTimer) clearTimeout(holdTimer);
     holdTimer = null;
     bookDrag = null;
     dropGroup = null;
+    dropItem = null;
+  }
+
+  /** One thing dropped on another: they become a collection (or the thing joins the dragged stack). */
+  async function joinItem(dragged: string, onto: string) {
+    const target = itemById.get(onto);
+    if (!target) return;
+    const own = stackAt.get(dragged);
+    try {
+      if (own) {
+        await addToGroup(own.id, [onto]);
+        say(`Added “${target.title}” to “${own.name}”.`);
+      } else {
+        const first = itemById.get(dragged);
+        const name = suggestName([target.title, first?.title ?? '']);
+        await createGroup(name, [onto, dragged]);
+        say(`Made the collection “${name}”.`);
+      }
+      onchanged();
+    } catch {
+      say("Couldn't group those. Try again.");
+    }
   }
 
   // While a touch drag is under way the page mustn't scroll beneath it.
@@ -375,7 +458,6 @@
       selected = null;
       return;
     }
-    if (!stacks.some((g) => !g.deletedAt)) return; // nothing to drop into
     const touch = e.pointerType === 'touch';
     bookDrag = { id: item.id, shelf, pointer: e.pointerId, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, moved: false, mode: 'join', armed: !touch };
     if (touch) {
@@ -404,7 +486,10 @@
         bookDrag.moved = true;
         (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
       }
-      if (bookDrag.moved) dropGroup = groupUnder(e.clientX, e.clientY, bookDrag.id);
+      if (bookDrag.moved) {
+        dropGroup = groupUnder(e.clientX, e.clientY, bookDrag.id);
+        dropItem = dropGroup ? null : itemUnder(e.clientX, e.clientY, bookDrag.id);
+      }
       return;
     }
     if (far) bookDrag.moved = true;
@@ -415,6 +500,7 @@
     if (!bookDrag || bookDrag.pointer !== e.pointerId) return;
     const d = bookDrag;
     const into = dropGroup;
+    const onto = dropItem;
     cancelBookDrag();
     if (!d.moved) return;
     // Whatever the drag, it wasn't a tap: don't open the thing on release.
@@ -422,6 +508,7 @@
     setTimeout(() => (justDragged = false), 0);
     if (d.mode === 'join') {
       if (into) void joinGroup(d.id, into);
+      else if (onto) void joinItem(d.id, onto);
       return;
     }
     const intoGroup = groupUnder(e.clientX, e.clientY, d.id);
@@ -613,7 +700,7 @@
       type="search"
       bind:this={searchBox}
       bind:value={query}
-      placeholder="Search the shelf: titles, people, notes, tags"
+      placeholder="Search the shelf: titles, people, tags, collections"
       autocomplete="off"
       enterkeyhint="search"
       onkeydown={(e) => { if (e.key === 'Escape' && query) { e.preventDefault(); query = ''; } }}
@@ -864,7 +951,7 @@
                       aria-pressed={selecting ? isChosen : undefined}
                       style:--c={`var(--type-${(coverOf ?? item).type})`}
                       onclick={(e) => { if (justDragged) return; if (selecting) choose(item.id); else if (!decorating) void showGroup(stack, e.currentTarget); }}
-                      oncontextmenu={(e) => { if (bookDrag) e.preventDefault(); }}
+                      oncontextmenu={(e) => openMenu(e, item.id, stack)}
                     ondragstart={(e) => e.preventDefault()}
                       onpointerdown={(e) => bookDown(e, item, id)}
                       onpointermove={bookMove}
@@ -895,9 +982,11 @@
                     href={routeHash.item(item.id)}
                     style:--c={`var(--type-${item.type})`}
                     draggable="false"
-                          class:chosen={isChosen}
+                    data-solo={item.id}
+                    class:chosen={isChosen}
+                    class:drop-here={dropItem === item.id}
                     onclick={(e) => { e.preventDefault(); if (justDragged) return; if (selecting) choose(item.id); else if (!decorating) onopen(item); }}
-                    oncontextmenu={(e) => { if (bookDrag) e.preventDefault(); }}
+                    oncontextmenu={(e) => openMenu(e, item.id)}
                     ondragstart={(e) => e.preventDefault()}
                     onpointerdown={(e) => bookDown(e, item, id)}
                     onpointermove={bookMove}
@@ -955,6 +1044,24 @@
   <p class="visually-hidden" role="status">{moveMessage}</p>
   <p class="join-toast" class:show={!!joinMessage} role="status">{joinMessage}</p>
   {#if groupMessage}<p class="hint" role="status">{groupMessage}</p>{/if}
+
+  {#if menuAt}
+    {@const m = menuAt}
+    {@const it = itemById.get(m.id)}
+    {@const picked = chosen.includes(m.id)}
+    <ul class="shelf-menu" role="menu" aria-label={`Actions for ${m.stack?.name ?? it?.title ?? 'this'}`} bind:this={menuEl} onkeydown={menuKey} style:left={`${m.x}px`} style:top={`${m.y}px`}>
+      {#if !selecting}
+        <li role="none"><button type="button" role="menuitem" tabindex="-1" onclick={() => menuDo(() => { const el = document.querySelector<HTMLElement>(`[data-item="${CSS.escape(m.id)}"] .book`); if (m.stack && el) void showGroup(m.stack, el); else if (it) onopen(it); })}>{m.stack ? 'Open collection' : 'Open'}</button></li>
+        <li role="none"><button type="button" role="menuitem" tabindex="-1" onclick={() => menuDo(() => selectSeveral(m.id))}>Select several…</button></li>
+      {:else}
+        <li role="none"><button type="button" role="menuitem" tabindex="-1" onclick={() => menuDo(() => choose(m.id))}>{picked ? 'Leave this out' : 'Choose this too'}</button></li>
+        {#if chosenItems.length >= 2 || (!picked && chosen.length >= 1)}
+          <li role="none"><button type="button" role="menuitem" tabindex="-1" onclick={() => menuDo(() => { if (!picked) choose(m.id); void makeGroup(); })}>{chosenStacks.length ? 'Put together in one collection' : 'Make a collection'} ({picked ? chosenItems.length : chosenItems.length + (m.stack ? membersOf(m.stack).length : 1)})</button></li>
+        {/if}
+        <li role="none"><button type="button" role="menuitem" tabindex="-1" onclick={() => menuDo(() => { selecting = false; chosen = []; })}>Stop selecting</button></li>
+      {/if}
+    </ul>
+  {/if}
 
   {#if selecting}
     <div class="group-bar" role="region" aria-label="Group things">
@@ -1372,12 +1479,45 @@
   }
 
   /* The collection a dragged book would go into. */
-  .stack-btn.drop-here {
+  .stack-btn.drop-here,
+  a.book.drop-here {
     outline: 3px dashed var(--accent);
     outline-offset: 6px;
     border-radius: 6px;
     transform: scale(1.06);
     transition: transform 0.15s ease;
+  }
+
+  .shelf-menu {
+    position: fixed;
+    z-index: 40;
+    min-width: 13rem;
+    margin: 0;
+    padding: var(--space-1);
+    list-style: none;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+
+  .shelf-menu button {
+    display: block;
+    width: 100%;
+    min-height: var(--target);
+    padding: 0 var(--space-3);
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--text);
+    text-align: left;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .shelf-menu button:hover,
+  .shelf-menu button:focus-visible {
+    background: var(--surface-2);
   }
 
   .join-toast {
@@ -1403,7 +1543,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .join-toast, .stack-btn.drop-here { transition: none; }
+    .join-toast, .stack-btn.drop-here, a.book.drop-here { transition: none; }
   }
 
   .shelf-box.decorating .book {
