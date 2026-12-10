@@ -278,14 +278,23 @@
     box-shadow: 0 2px 8px rgb(16 12 10 / 0.14);
   }
 
-  /* With a cover: the same object as on the shelf, standing on the card. */
+  /* The same object as on the shelf. Each fits the same box by its height and sits in the middle,
+     so tall zines, wide DVDs and box sets line up in rows. */
   .card-media {
+    container-type: size;
     display: flex;
-    align-items: flex-end;
+    align-items: center;
+    justify-content: center;
     overflow: visible;
     border-radius: 0;
     background: none;
     box-shadow: none;
+  }
+
+  .card-media :global(.obj) {
+    flex: none;
+    width: min(100cqw, 100cqh * var(--ar, 0.75));
+    margin: 0;
   }
 
   /* Sits at the top of the wall, away from the filter ball, and under its blur. */
