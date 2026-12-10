@@ -58,10 +58,15 @@
     : type === 'course' ? 'binder'
     : 'floppy',
   );
+  /** Width to height of each object, so a box can fit any of them by height (the home wall does). */
+  const AR: Record<Kind, number> = {
+    book: 2 / 3.05, manga: 0.82, dvd: 0.92, boxset: 0.8, cartridge: 0.9, cassette: 1.45,
+    record: 1.12, magazine: 0.76, zine: 0.72, binder: 0.82, floppy: 1,
+  };
   const tilt = $derived(flat ? '0deg' : `${((seed.charCodeAt(0) || 0) % 5) - 2}deg`);
 </script>
 
-<span class="obj {kind}" class:quiet aria-hidden="true" style:--tilt={tilt} style:--c={`var(--type-${type})`}>
+<span class="obj {kind}" class:quiet aria-hidden="true" style:--tilt={tilt} style:--ar={AR[kind]} style:--c={`var(--type-${type})`}>
   {#if kind === 'book'}
     <span class="face">
       {#if url}<img src={url} alt="" decoding="async" />{:else}<span class="jacket"><span class="j-title">{title}</span></span>{/if}
