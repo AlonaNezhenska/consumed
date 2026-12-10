@@ -3,7 +3,7 @@
   import { STATUS_LABELS, TYPE_LABELS, type Item } from './model';
   import { fold, highlight, snippet } from './library';
   import { routeHash } from './router.svelte';
-  import Cover from './Cover.svelte';
+  import MediaObject from './MediaObject.svelte';
 
   interface Props {
     item: Item;
@@ -177,7 +177,7 @@
     role="presentation"
   >
     <a class="open" href={routeHash.item(item.id)} {onclick} data-item={item.id}>
-      <span class="icon" style:--c={`var(--type-${item.type})`} aria-hidden="true"><Cover cover={item.cover} type={item.type} /></span>
+      <span class="icon" aria-hidden="true"><MediaObject type={item.type} title={item.title} cover={item.cover} audiobook={item.audiobook} flat quiet /></span>
       <span class="text">
         <span class="title">{@render marked(item.title)}</span>
         <span class="meta">
@@ -285,13 +285,7 @@
     flex: none;
     display: grid;
     place-items: center;
-    width: 2.5rem;
-    height: 2.5rem;
-    border-radius: var(--radius-sm);
-    background: var(--surface-2);
-    border-left: 4px solid var(--c);
-    font-size: 1.25rem;
-    overflow: hidden;
+    width: 2.25rem;
   }
 
   .text {

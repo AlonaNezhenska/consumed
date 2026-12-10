@@ -4,6 +4,8 @@
    * mouse wheel or two fingers. Saves what's inside the frame.
    */
   import { onMount, untrack } from 'svelte';
+  import MediaObject from './MediaObject.svelte';
+  import type { ItemType } from './model';
 
   let {
     image,
@@ -17,7 +19,7 @@
     ratio?: number;
     title?: string;
     /** Shows the crop as it will look at the top of the item's page. */
-    preview?: { title: string; creator?: string; kind: string; color: string };
+    preview?: { title: string; creator?: string; kind: string; type: ItemType };
     onsave: (cropped: Blob) => void | Promise<void>;
     oncancel: () => void;
   } = $props();
@@ -38,17 +40,6 @@
     url = URL.createObjectURL(image);
     dialog?.showModal();
     return () => URL.revokeObjectURL(url);
-  });
-
-  // The item page shows the cover in a box of its own shape, filled edge to edge:
-  // the crop is scaled to cover that box, and anything outside is trimmed.
-  let pvBox = $state({ w: 0, h: 0 });
-  const pv = $derived.by(() => {
-    if (!pvBox.w || !frameSize.w) return null;
-    const w = Math.max(pvBox.w, pvBox.h * ratio);
-    const h = w / ratio;
-    const k = w / frameSize.w;
-    return { w, h, k };
   });
 
   const baseScale = $derived(natural.w && frameSize.w ? Math.max(frameSize.w / natural.w, frameSize.h / natural.h) : 1);
@@ -107,26 +98,48 @@
     else if (e.key === '-') zoom = Math.max(1, zoom / 1.1);
   }
 
+  /** Draws what's inside the frame onto a canvas at most `maxH` tall. */
+  function draw(source: CanvasImageSource, maxH: number): HTMLCanvasElement | null {
+    if (!natural.w || !frameSize.w) return null;
+    const k = 1 / (baseScale * zoom); // frame pixels → picture pixels
+    const sw = frameSize.w * k;
+    const sh = frameSize.h * k;
+    const sx = natural.w / 2 - (frameSize.w / 2 + off.x) * k;
+    const sy = natural.h / 2 - (frameSize.h / 2 + off.y) * k;
+    const outH = Math.max(1, Math.min(maxH, Math.round(sh)));
+    const outW = Math.max(1, Math.round(outH * ratio));
+    const canvas = document.createElement('canvas');
+    canvas.width = outW;
+    canvas.height = outH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(source, sx, sy, sw, sh, 0, 0, outW, outH);
+    return canvas;
+  }
+
+  // The preview is the real crop, redrawn small as you move and zoom.
+  let imgEl = $state<HTMLImageElement>();
+  let previewUrl = $state<string | undefined>();
+  let frameReq = 0;
+  $effect(() => {
+    if (!preview || !imgEl || !natural.w) return;
+    void [off.x, off.y, zoom, frameSize.w, frameSize.h];
+    cancelAnimationFrame(frameReq);
+    frameReq = requestAnimationFrame(() => {
+      const c = draw(imgEl!, 320);
+      if (c) previewUrl = c.toDataURL('image/jpeg', 0.85);
+    });
+  });
+
   async function save() {
     if (!natural.w || !frameSize.w) return;
     saving = true;
     try {
       const bitmap = await createImageBitmap(image);
-      const k = 1 / (baseScale * zoom); // frame pixels → picture pixels
-      const sw = frameSize.w * k;
-      const sh = frameSize.h * k;
-      const sx = natural.w / 2 - (frameSize.w / 2 + off.x) * k;
-      const sy = natural.h / 2 - (frameSize.h / 2 + off.y) * k;
-      const outH = Math.min(OUT_H, Math.round(sh));
-      const outW = Math.round(outH * ratio);
-      const canvas = document.createElement('canvas');
-      canvas.width = outW;
-      canvas.height = outH;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) throw new Error('no canvas');
-      ctx.imageSmoothingQuality = 'high';
-      ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, outW, outH);
+      const canvas = draw(bitmap, OUT_H);
       bitmap.close();
+      if (!canvas) throw new Error('no canvas');
       const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.9));
       if (blob) await onsave(blob);
     } finally {
@@ -161,6 +174,7 @@
         src={url}
         alt=""
         draggable="false"
+        bind:this={imgEl}
         onload={(e) => (natural = { w: (e.currentTarget as HTMLImageElement).naturalWidth, h: (e.currentTarget as HTMLImageElement).naturalHeight })}
         style:width={`${shown.w}px`}
         style:height={`${shown.h}px`}
@@ -169,24 +183,21 @@
     {/if}
   </div>
   {#if preview && url}
-    <div class="pv" aria-label="Preview on the item page" role="img">
-      <span class="pv-icon" style:--c={preview.color} bind:clientWidth={pvBox.w} bind:clientHeight={pvBox.h}>
-        {#if pv}
-          <span class="pv-crop" style:width={`${pv.w}px`} style:height={`${pv.h}px`}>
-            <img
-              src={url}
-              alt=""
-              style:width={`${shown.w * pv.k}px`}
-              style:height={`${shown.h * pv.k}px`}
-              style:transform={`translate(calc(-50% + ${off.x * pv.k}px), calc(-50% + ${off.y * pv.k}px))`}
-            />
-          </span>
-        {/if}
-      </span>
-      <div class="pv-text">
-        <p class="pv-kind">{preview.kind}</p>
-        <p class="pv-title">{preview.title || 'Untitled'}</p>
-        {#if preview.creator}<p class="pv-creator">{preview.creator}</p>{/if}
+    <div class="pv" role="img" aria-label="Preview on the item page">
+      <figure class="pv-shelf">
+        <MediaObject type={preview.type} title={preview.title} src={previewUrl} seed={preview.title} />
+        <figcaption>Shelf</figcaption>
+      </figure>
+      <div class="pv-head">
+        <figure class="pv-icon">
+          <MediaObject type={preview.type} title={preview.title} src={previewUrl} flat />
+          <figcaption>Its page</figcaption>
+        </figure>
+        <div class="pv-text">
+          <p class="pv-kind">{preview.kind}</p>
+          <p class="pv-title">{preview.title || 'Untitled'}</p>
+          {#if preview.creator}<p class="pv-creator">{preview.creator}</p>{/if}
+        </div>
       </div>
     </div>
   {/if}
@@ -259,32 +270,45 @@
 
   .pv {
     display: flex;
-    gap: var(--space-3);
-    align-items: flex-start;
+    gap: var(--space-4);
+    align-items: flex-end;
     margin-top: var(--space-3);
     padding: var(--space-3);
     border-radius: var(--radius-sm);
     background: var(--bg, var(--surface-2));
   }
 
-  /* Same box as the cover at the top of an item's page. */
+  /* On the shelf, and at the top of the item's page: the same object, same sizes. */
+  .pv-shelf,
   .pv-icon {
-    position: relative;
+    display: flex;
     flex: none;
-    width: 4rem;
-    height: 5.5rem;
-    overflow: hidden;
-    border-left: 6px solid var(--c);
-    border-radius: var(--radius-sm);
-    background: var(--surface-2);
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 0.3rem;
+    margin: 0;
   }
 
-  .pv-crop {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    overflow: hidden;
-    transform: translate(-50%, -50%);
+  .pv-shelf {
+    width: 6rem;
+  }
+
+  figcaption {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    text-align: center;
+  }
+
+  .pv-head {
+    display: flex;
+    flex: 1;
+    gap: var(--space-3);
+    align-items: flex-start;
+    min-width: 0;
+  }
+
+  .pv-icon {
+    width: 6rem;
   }
 
   .pv-text {
@@ -306,10 +330,11 @@
   .pv-title {
     margin: var(--space-1) 0 !important;
     font-family: var(--font-display);
-    font-size: var(--text-xl, 1.5rem);
+    font-size: var(--text-lg);
     font-weight: 700;
-    line-height: 1.1;
-    overflow-wrap: anywhere;
+    line-height: 1.15;
+    overflow-wrap: break-word;
+    hyphens: auto;
   }
 
   .pv-creator {

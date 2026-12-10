@@ -6,7 +6,7 @@
   import { computeVisibleWallCards, getWallMetrics } from './wall';
   import { routeHash } from './router.svelte';
   import Energy from './Energy.svelte';
-  import Cover from './Cover.svelte';
+  import MediaObject from './MediaObject.svelte';
 
   interface Props {
     /** All active items (used for the 30-day energy mix). */
@@ -148,12 +148,8 @@
                 style:z-index={Math.round(card.scale * 100)}
               >
                 <span class="visually-hidden">{card.item.title}, {card.item.genre ?? TYPE_LABELS[card.item.type]}</span>
-                <div class="card-media" class:blank={!card.item.cover} aria-hidden="true">
-                  {#if card.item.cover}
-                    <Cover cover={card.item.cover} type={card.item.type} />
-                  {:else}
-                    <span class="blank-title">{card.item.title}</span>
-                  {/if}
+                <div class="card-media" aria-hidden="true">
+                  <MediaObject type={card.item.type} title={card.item.title} cover={card.item.cover} audiobook={card.item.audiobook} flat />
                 </div>
               </a>
             {/each}
@@ -282,23 +278,14 @@
     box-shadow: 0 2px 8px rgb(16 12 10 / 0.14);
   }
 
-  /* No cover yet: a plain jacket with the title set on it. */
-  .card-media.blank {
-    padding: 10%;
-    background: var(--text);
-    color: var(--bg);
-  }
-
-  .blank-title {
-    font-size: calc(var(--card-w, 7rem) * 0.085);
-    font-weight: 700;
-    line-height: 1.15;
-    text-align: center;
-    overflow: hidden;
-    display: -webkit-box;
-    -webkit-line-clamp: 4;
-    line-clamp: 4;
-    -webkit-box-orient: vertical;
+  /* With a cover: the same object as on the shelf, standing on the card. */
+  .card-media {
+    display: flex;
+    align-items: flex-end;
+    overflow: visible;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
   }
 
   /* Sits at the top of the wall, away from the filter ball, and under its blur. */
