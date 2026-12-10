@@ -137,7 +137,7 @@ async function post(url: string, body: unknown, headers: Record<string, string>,
   }
 }
 
-async function ask(s: AISettings, prompt: string, f: Fetch): Promise<string> {
+export async function ask(s: AISettings, prompt: string, f: Fetch = fetch): Promise<string> {
   if (s.provider === 'google') {
     const model = isValidModel(s.model) ? s.model.trim() : DEFAULT_MODELS.google;
     const data = await post(

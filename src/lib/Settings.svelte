@@ -4,6 +4,7 @@
   import DataSettings from './DataSettings.svelte';
   import SyncSettings from './SyncSettings.svelte';
   import AccountSettings from './AccountSettings.svelte';
+  import AIFill from './AIFill.svelte';
   import LookupSettings from './LookupSettings.svelte';
   import AISettings from './AISettings.svelte';
   import WidgetSettings from './WidgetSettings.svelte';
@@ -49,6 +50,7 @@
 <SyncSettings {all} onsynced={onimported} />
 
 <LookupSettings onchanged={onimported} />
+<AIFill onchanged={onimported} />
 
 <AISettings />
 

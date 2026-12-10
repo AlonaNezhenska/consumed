@@ -1,6 +1,6 @@
 import { Dexie, type EntityTable } from 'dexie';
 import { isExpired } from './library';
-import { LIMITS, SCHEMA_VERSION, newId, validateItem, type Item, type ItemInput, type FieldError } from './model';
+import { LENGTH_FIELDS, LIMITS, SCHEMA_VERSION, newId, validateItem, type Item, type ItemInput, type FieldError } from './model';
 import { INVERSE, cleanLinks, cleanMeta, type ItemLink } from './meta';
 import type { LinkKind } from './search/types';
 import { validatePages, type Page } from './notebook/page';
@@ -423,7 +423,7 @@ export async function saveNotebook(id: string, pages: Page[], database: Consumed
 
 /** Sets categories for many items at once (from AI or lookup suggestions). */
 /** Fills a category or creator only where it's empty; never overwrites what you typed. */
-export async function fillBlanks(id: string, v: { genre?: string; creator?: string; animated?: boolean; minutes?: number; episodes?: number }, replaceVagueGenre = false, database: ConsumedDB = db): Promise<void> {
+export async function fillBlanks(id: string, v: { genre?: string; creator?: string; animated?: boolean; minutes?: number; episodes?: number; pages?: number; words?: number }, replaceVagueGenre = false, database: ConsumedDB = db): Promise<void> {
   await database.items.where('id').equals(id).modify((item) => {
     let changed = false;
     if (v.genre && (!item.genre || (replaceVagueGenre && item.genre === 'Literary fiction')) && v.genre.length <= LIMITS.genre) {
@@ -434,12 +434,23 @@ export async function fillBlanks(id: string, v: { genre?: string; creator?: stri
       item.animated = true;
       changed = true;
     }
-    if (v.minutes && !item.minutes && (item.type === 'movie' || item.type === 'series') && Number.isInteger(v.minutes) && v.minutes > 0 && v.minutes <= 100_000) {
+    // Lengths: only empty ones, only those that fit the type (a film has no pages).
+    const fits = LENGTH_FIELDS[item.type] as readonly string[];
+    const ok = (n: number | undefined, max: number) => !!n && Number.isInteger(n) && n > 0 && n <= max;
+    if (ok(v.minutes, 100_000) && !item.minutes && fits.includes('minutes')) {
       item.minutes = v.minutes;
       changed = true;
     }
-    if (v.episodes && !item.episodes && !item.seasons && item.type === 'series' && Number.isInteger(v.episodes) && v.episodes > 0 && v.episodes <= 10_000) {
+    if (ok(v.episodes, 10_000) && !item.episodes && !item.seasons && fits.includes('episodes')) {
       item.episodes = v.episodes;
+      changed = true;
+    }
+    if (ok(v.pages, 100_000) && !item.pages && fits.includes('pages')) {
+      item.pages = v.pages;
+      changed = true;
+    }
+    if (ok(v.words, 50_000_000) && !item.words && fits.includes('words')) {
+      item.words = v.words;
       changed = true;
     }
     if (v.creator && !item.creator && v.creator.trim().length <= LIMITS.creator) {

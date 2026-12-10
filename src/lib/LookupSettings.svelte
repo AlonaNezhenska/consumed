@@ -1,9 +1,8 @@
 <script lang="ts">
   import { lookupSetting, setLookup } from './lookupSetting.svelte';
   import { TYPE_LABELS, type Item } from './model';
-  import { fillBlanks, listItems } from './db';
-  import { AIError, DEFAULT_MODELS, isReady, loadAI, suggestGenres } from './ai';
-  import { loadCustomGenres } from './genres';
+  import { listItems } from './db';
+  import { DEFAULT_MODELS, isReady, loadAI } from './ai';
   import { fillDetails, missingDetails, needsEpisodes, needsMinutes, vagueGenre } from './findCover';
   import { sourceStatus, type SourceStatus } from './search/client';
 
@@ -33,33 +32,13 @@
     const got = await fillDetails(missing, (done, c, g) => (progress = `Looked at ${done} of ${total}. Found ${c} ${c === 1 ? 'cover' : 'covers'} and ${g} ${g === 1 ? 'category' : 'categories'}.`), stop.signal, library);
     const lengths = got.lengths ? ` and ${got.lengths} ${got.lengths === 1 ? 'length' : 'lengths'}` : '';
     filling = false;
-    let found = `Found ${got.covers} ${got.covers === 1 ? 'cover' : 'covers'}, ${got.genres} ${got.genres === 1 ? 'category' : 'categories'}${lengths}.`;
+    const found = `Found ${got.covers} ${got.covers === 1 ? 'cover' : 'covers'}, ${got.genres} ${got.genres === 1 ? 'category' : 'categories'}${lengths}.`;
 
-    // What the databases didn't know, Gemma (or whichever model is set up) is asked for.
-    let fromAI = 0;
-    const ai = loadAI();
-    if (isReady(ai) && !stop.signal.aborted) {
-      const still = (await listItems()).filter((i) => !i.deletedAt && (!i.genre || vagueGenre(i)));
-      if (still.length) {
-        const name = ai.model || DEFAULT_MODELS[ai.provider as 'google' | 'ollama'];
-        progress = `${found} Asking ${name} about ${still.length} without a category…`;
-        try {
-          const map = await suggestGenres(ai, still, loadCustomGenres(), (d, t) => (progress = `${found} Asking ${name}: ${d} of ${t}…`));
-          for (const i of still) {
-            const g = map.get(i.id);
-            if (!g) continue;
-            await fillBlanks(i.id, { genre: g }, vagueGenre(i));
-            fromAI++;
-          }
-          found += ` ${name} suggested ${fromAI} more ${fromAI === 1 ? 'category' : 'categories'}.`;
-        } catch (e) {
-          found += ` ${e instanceof AIError ? e.message : 'The AI couldn’t help this time.'}`;
-        }
-      }
-    }
-    progress = `${found} Anything still missing can be set by hand on its page.`;
+    const fromAI = 0;
+    progress = `${found} ${aiReady ? `For what's still missing, ask ${aiName} below.` : 'Anything still missing can be set by hand on its page.'}`;
     await countMissing();
     if (got.covers || got.genres || got.lengths || fromAI) onchanged();
+    window.dispatchEvent(new CustomEvent('consumed:filled'));
   }
   let status = $state<SourceStatus | null>(null);
   let checking = $state(false);
@@ -109,7 +88,7 @@
         Look them up by title? Only empty fields are filled; nothing you've set changes.
       </p>
       {#if aiReady}
-        <p class="note">Categories the databases don't know are then asked of {aiName} (only the title, type and creator are sent).</p>
+        <p class="note">Whatever the databases don't know, {aiName} can suggest below, for you to approve.</p>
       {:else}
         <p class="note">Tip: set up Gemma under “AI categories” below, and it'll suggest categories the databases don't know.</p>
       {/if}
