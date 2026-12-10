@@ -16,7 +16,7 @@
     <a
       href={t.href}
       aria-current={current === t.id ? 'page' : undefined}
-      onclick={(e) => { e.preventDefault(); if (current !== t.id) navigate(t.href); }}
+      onclick={(e) => { e.preventDefault(); if (current !== t.id) navigate(t.href, { replace: true }); }}
     >{t.label}{#if t.id === 'pile' && pile}<span class="n" aria-label={`, ${pile} waiting`}>{pile}</span>{/if}</a>
   {/each}
 </nav>

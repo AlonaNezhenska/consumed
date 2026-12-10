@@ -145,3 +145,20 @@ export function goBack(fallback = routeHash.home()): void {
   if (current().depth > 0) history.back();
   else navigate(fallback, { replace: true });
 }
+
+/**
+ * Straight back to the home page, however many pages deep: unwinds the
+ * app's own history so the device's back button doesn't replay the steps.
+ */
+export function goHome(): void {
+  const depth = current().depth;
+  if (depth <= 0) {
+    navigate(routeHash.home(), { replace: true });
+    return;
+  }
+  // If the first page of this visit wasn't home (a shared link), land on home anyway.
+  window.addEventListener('popstate', () => {
+    if (router.route.name !== 'home') navigate(routeHash.home(), { replace: true });
+  }, { once: true });
+  history.go(-depth);
+}

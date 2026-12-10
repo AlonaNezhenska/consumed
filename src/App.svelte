@@ -4,7 +4,7 @@
   import type { Group } from './lib/groups';
   import type { Item } from './lib/model';
   import { emptyFilters, type Filters } from './lib/library';
-  import { goBack, navigate, routeHash, router, startRouter } from './lib/router.svelte';
+  import { goBack, goHome, navigate, routeHash, router, startRouter } from './lib/router.svelte';
   import AddSheet from './lib/AddSheet.svelte';
   import Library from './lib/Library.svelte';
   import HomeWall from './lib/HomeWall.svelte';
@@ -309,7 +309,8 @@
 
 <header class="top" class:sub={router.route.name !== 'home' && router.route.name !== 'list'} bind:clientHeight={headerHeight}>
   {#if router.route.name !== 'home'}
-    <button type="button" class="back" onclick={() => goBack()} aria-label={router.route.name === 'list' ? 'Home' : 'Back'}>
+    <!-- From a single item or notebook, Back is one step; from any main page it's straight home. -->
+    <button type="button" class="back" onclick={() => (router.route.name === 'item' || router.route.name === 'notebook' ? goBack() : goHome())} aria-label={router.route.name === 'list' ? 'Home' : 'Back'}>
       <span aria-hidden="true">‹</span> {router.route.name === 'list' ? 'Home' : 'Back'}
     </button>
   {/if}
