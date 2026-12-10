@@ -121,7 +121,7 @@ export interface Item {
   genre?: string;
   /** Books only: listened to rather than read. */
   audiobook?: boolean;
-  /** Films and series: animated (a format, not a genre). */
+  /** Films and series: animated (a format, not a genre). Left out until someone or something has checked. */
   animated?: boolean;
   pages?: number;
   words?: number;
@@ -348,10 +348,11 @@ export function validateItem(input: ItemInput, now = new Date()): ValidationResu
   }
 
   const canAnimate = (ANIMATED_TYPES as readonly string[]).includes(type as string);
-  let animated = false;
+  // Three states for films and series: animated, not animated, or not checked yet (left out).
+  let animated: boolean | undefined;
   if (input.animated !== undefined && input.animated !== null) {
     if (typeof input.animated !== 'boolean') errors.push({ field: 'animated', message: 'Choose yes or no.' });
-    else animated = input.animated && canAnimate;
+    else if (canAnimate) animated = input.animated;
   }
   // "Animation" used to be a genre: from older backups and devices it becomes the mark.
   let category = genre;
@@ -374,7 +375,7 @@ export function validateItem(input: ItemInput, now = new Date()): ValidationResu
   if (rating !== undefined) value.rating = rating;
   if (category !== undefined) value.genre = category;
   if (audiobook) value.audiobook = true;
-  if (animated) value.animated = true;
+  if (animated !== undefined) value.animated = animated;
   Object.assign(value, numbers);
   // Search details and links are kept only in their checked form; anything odd is dropped.
   const meta = cleanMeta(input.meta);

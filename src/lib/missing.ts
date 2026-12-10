@@ -1,0 +1,51 @@
+/** What's missing across the library, in words people use: "12 books without a word count". */
+import { needsAnimated, needsEpisodes, vagueGenre } from './findCover';
+import type { Item } from './model';
+
+export interface MissingLine {
+  key: 'cover' | 'category' | 'book-length' | 'words' | 'film-length' | 'episodes' | 'episode-length' | 'animated';
+  count: number;
+  text: string;
+}
+
+const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
+
+export function missingSummary(items: readonly Item[]): { lines: MissingLine[]; total: number } {
+  const live = items.filter((i) => !i.deletedAt);
+  const rules: [MissingLine['key'], (i: Item) => boolean, (k: number) => string][] = [
+    ['book-length', (i) => i.type === 'book' && !i.words, (k) => `${n(k, 'book', 'books')} without a word count`],
+    ['words', (i) => (i.type === 'fanfiction' || i.type === 'article') && !i.words, (k) => `${n(k, 'story or article', 'stories and articles')} without a word count`],
+    ['film-length', (i) => i.type === 'movie' && !i.minutes, (k) => `${n(k, 'film', 'films')} without a running time`],
+    ['episodes', needsEpisodes, (k) => `${n(k, 'finished series', 'finished series')} without the number of episodes`],
+    ['episode-length', (i) => i.type === 'series' && !i.minutes, (k) => `${n(k, 'series', 'series')} without an episode length`],
+    ['animated', needsAnimated, (k) => `${n(k, 'film or series', 'films and series')} not marked animated or not`],
+    ['category', (i) => !i.genre || vagueGenre(i), (k) => `${n(k, 'thing', 'things')} without a category`],
+    ['cover', (i) => !i.cover, (k) => `${n(k, 'thing', 'things')} without a cover`],
+  ];
+  const any = new Set<string>();
+  const lines: MissingLine[] = [];
+  for (const [key, test, text] of rules) {
+    const hit = live.filter(test);
+    hit.forEach((i) => any.add(i.id));
+    if (hit.length) lines.push({ key, count: hit.length, text: text(hit.length) });
+  }
+  return { lines, total: any.size };
+}
+
+const DISMISS_KEY = 'consumed:missing-dismissed';
+
+/** The shelf notice stays hidden after "Ignore" until more things are missing than then. */
+export function noticeDismissedAt(): number {
+  const v = Number(localStorage.getItem(DISMISS_KEY));
+  return Number.isFinite(v) ? v : 0;
+}
+export function dismissNotice(total: number): void {
+  try {
+    localStorage.setItem(DISMISS_KEY, String(total));
+  } catch {
+    /* not remembered */
+  }
+}
+
+/** Asks Settings to scroll to the missing-details card when it opens. */
+export const GOTO_KEY = 'consumed:goto';

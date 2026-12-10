@@ -1,45 +1,11 @@
 <script lang="ts">
   import { lookupSetting, setLookup } from './lookupSetting.svelte';
   import { TYPE_LABELS, type Item } from './model';
-  import { listItems } from './db';
-  import { DEFAULT_MODELS, isReady, loadAI } from './ai';
-  import { fillDetails, missingDetails, needsEpisodes, needsMinutes, vagueGenre } from './findCover';
   import { sourceStatus, type SourceStatus } from './search/client';
 
   let { onchanged = () => {} }: { onchanged?: () => void } = $props();
   let on = $state(lookupSetting.on);
 
-  // --- Covers for things added without one ---
-  let missing = $state<Item[] | null>(null);
-  let filling = $state(false);
-  let progress = $state('');
-  let stop: AbortController | null = null;
-  const aiSettings = loadAI();
-  const aiReady = isReady(aiSettings);
-  const aiName = aiSettings.model || (aiSettings.provider === 'ollama' ? DEFAULT_MODELS.ollama : DEFAULT_MODELS.google);
-  async function countMissing() {
-    missing = missingDetails(await listItems());
-  }
-  $effect(() => {
-    if (on && !missing) void countMissing();
-  });
-  async function fill() {
-    if (!missing?.length) return;
-    filling = true;
-    stop = new AbortController();
-    const total = missing.length;
-    const library = await listItems();
-    const got = await fillDetails(missing, (done, c, g) => (progress = `Looked at ${done} of ${total}. Found ${c} ${c === 1 ? 'cover' : 'covers'} and ${g} ${g === 1 ? 'category' : 'categories'}.`), stop.signal, library);
-    const lengths = got.lengths ? ` and ${got.lengths} ${got.lengths === 1 ? 'length' : 'lengths'}` : '';
-    filling = false;
-    const found = `Found ${got.covers} ${got.covers === 1 ? 'cover' : 'covers'}, ${got.genres} ${got.genres === 1 ? 'category' : 'categories'}${lengths}.`;
-
-    const fromAI = 0;
-    progress = `${found} ${aiReady ? `For what's still missing, ask ${aiName} below.` : 'Anything still missing can be set by hand on its page.'}`;
-    await countMissing();
-    if (got.covers || got.genres || got.lengths || fromAI) onchanged();
-    window.dispatchEvent(new CustomEvent('consumed:filled'));
-  }
   let status = $state<SourceStatus | null>(null);
   let checking = $state(false);
 
@@ -79,29 +45,6 @@
       <p>Those services can see your device's internet address, like any website you visit.</p>
     </div>
   </div>
-
-  {#if on && missing?.length}
-    <div class="card sources">
-      <h3>Missing covers and categories</h3>
-      <p class="note">
-        {missing.filter((i) => !i.cover).length} without a cover, {missing.filter((i) => !i.genre || vagueGenre(i)).length} without a clear category, {missing.filter((i) => needsMinutes(i) || needsEpisodes(i)).length} films or series without a length or episode count, such as related titles added before these were looked up.
-        Look them up by title? Only empty fields are filled; nothing you've set changes.
-      </p>
-      {#if aiReady}
-        <p class="note">Whatever the databases don't know, {aiName} can suggest below, for you to approve.</p>
-      {:else}
-        <p class="note">Tip: set up Gemma under “AI categories” below, and it'll suggest categories the databases don't know.</p>
-      {/if}
-      <p class="note" role="status">{progress}</p>
-      {#if filling}
-        <button type="button" class="mini" onclick={() => stop?.abort()}>Stop</button>
-      {:else}
-        <button type="button" class="mini" onclick={fill}>Fill them in</button>
-      {/if}
-    </div>
-  {:else if on && progress}
-    <p class="note" role="status">{progress}</p>
-  {/if}
 
   {#if on}
     <section class="card sources" aria-labelledby="s-sources">

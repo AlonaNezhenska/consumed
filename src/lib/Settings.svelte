@@ -4,7 +4,7 @@
   import DataSettings from './DataSettings.svelte';
   import SyncSettings from './SyncSettings.svelte';
   import AccountSettings from './AccountSettings.svelte';
-  import AIFill from './AIFill.svelte';
+  import MissingDetails from './MissingDetails.svelte';
   import LookupSettings from './LookupSettings.svelte';
   import AISettings from './AISettings.svelte';
   import WidgetSettings from './WidgetSettings.svelte';
@@ -24,6 +24,8 @@
   let theme = $state<ThemeChoice>(loadTheme());
   $effect(() => saveTheme(theme));
 </script>
+
+<MissingDetails {all} onchanged={onimported} />
 
 <section aria-labelledby="s-look">
   <h2 id="s-look">Appearance</h2>
@@ -50,7 +52,6 @@
 <SyncSettings {all} onsynced={onimported} />
 
 <LookupSettings onchanged={onimported} />
-<AIFill onchanged={onimported} />
 
 <AISettings />
 
