@@ -266,3 +266,15 @@ describe('TMDB episode lengths and seasons', () => {
     expect(typicalRuntime([])).toBeUndefined();
   });
 });
+
+describe('TMDB aired episodes', () => {
+  it('leaves out a season that has not started', async () => {
+    const { airedEpisodes } = await import('./providers/tmdb');
+    // Avatar: Seven Havens: season 1 (13) aired, season 2 (13) announced.
+    const show = { number_of_episodes: 26, seasons: [{ season_number: 1, episode_count: 13 }, { season_number: 2, episode_count: 13 }], last_episode_to_air: { season_number: 1, episode_number: 13 } };
+    expect(airedEpisodes(show)).toBe(13);
+    // Mid-season: 10 + 4.
+    expect(airedEpisodes({ number_of_episodes: 20, seasons: [{ season_number: 0, episode_count: 3 }, { season_number: 1, episode_count: 10 }, { season_number: 2, episode_count: 10 }], last_episode_to_air: { season_number: 2, episode_number: 4 } })).toBe(14);
+    expect(airedEpisodes({ number_of_episodes: 8 })).toBeUndefined();
+  });
+});

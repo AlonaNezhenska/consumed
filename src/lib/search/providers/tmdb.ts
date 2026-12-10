@@ -69,6 +69,20 @@ export function parseTmdbSearch(data: unknown): MediaResult[] {
 }
 
 /** One season as its own entry: the show's genres and look, the season's own episodes and poster. */
+/** Episodes aired so far: whole seasons before the latest aired episode, plus that season up to it. */
+export function airedEpisodes(r: Record<string, unknown>): number | undefined {
+  const last = obj(r.last_episode_to_air);
+  const L = last.season_number, E = last.episode_number;
+  if (typeof L !== 'number' || typeof E !== 'number' || L < 1 || E < 1) return undefined;
+  let total = E;
+  for (const s of arr(r.seasons).map(obj)) {
+    const n = s.season_number, c = s.episode_count;
+    if (typeof n === 'number' && n > 0 && n < L && typeof c === 'number' && c > 0) total += c;
+  }
+  const all = count(r.number_of_episodes, 10_000);
+  return all ? Math.min(total, all) : Math.min(total, 10_000);
+}
+
 export function parseTmdbSeason(showData: unknown, seasonData: unknown, n: number): MediaResult | null {
   const show = parseTmdbDetails('tv', showData);
   const s = obj(seasonData);
@@ -88,7 +102,10 @@ export function parseTmdbSeason(showData: unknown, seasonData: unknown, n: numbe
   delete m.altTitles;
   const desc = longText(s.overview);
   if (desc) m.description = desc;
-  if (episodes.length) m.episodes = Math.min(episodes.length, 2000);
+  // Episodes still to air don't count yet.
+  const today = new Date().toISOString().slice(0, 10);
+  const aired = episodes.filter((e) => typeof e.air_date !== 'string' || !e.air_date || e.air_date <= today);
+  if (aired.length) m.episodes = Math.min(aired.length, 2000);
   else delete m.episodes;
   const minutes = typicalRuntime(episodes.map((e) => e.runtime)) ?? show.minutes;
   if (minutes) m.minutes = minutes;
@@ -125,7 +142,8 @@ export function parseTmdbDetails(kind: 'movie' | 'tv', data: unknown, collection
   } else {
     const creators = strings(arr(r.created_by).map((c) => obj(c).name), 2);
     if (creators.length) m.creator = creators.join(', ');
-    const episodes = count(r.number_of_episodes, 10_000);
+    // Only what has aired: TMDB's total includes announced seasons that haven't started.
+    const episodes = airedEpisodes(r) ?? count(r.number_of_episodes, 10_000);
     if (episodes) m.episodes = episodes;
     // TMDB often leaves episode_run_time empty now; the latest episode's runtime is the next best.
     const minutes = count(arr(r.episode_run_time)[0], 1000) ?? typicalRuntime([obj(r.last_episode_to_air).runtime, obj(r.next_episode_to_air).runtime]);
