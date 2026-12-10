@@ -7,7 +7,6 @@
   import MediaObject from './MediaObject.svelte';
   import { TYPE_ICONS, TYPE_LABELS, type Item } from './model';
   import { navigate, routeHash } from './router.svelte';
-  import { fold, matchesQuery } from './library';
 
   /** Every group, as a page of its own: open one, or make a new one from anything in the library. */
   interface Props {
@@ -25,16 +24,6 @@
       .filter((x) => x.members.length)
       .sort((a, b) => b.g.updatedAt - a.g.updatedAt),
   );
-
-  // --- Searching the collections: by name, or by anything inside one ---
-  let find = $state('');
-  const found = $derived.by(() => {
-    const q = find.trim();
-    if (!q) return list.map((x) => ({ ...x, inside: [] as Item[] }));
-    return list
-      .map((x) => ({ ...x, byName: fold(x.g.name).includes(fold(q)), inside: x.members.filter((m) => matchesQuery(m, q)) }))
-      .filter((x) => x.byName || x.inside.length);
-  });
 
   let openId = $state<string | null>(null);
   let origin = $state<DOMRect | null>(null);
@@ -107,40 +96,25 @@
   {/if}
 
   {#if list.length}
-    <div class="search" role="search">
-      <label for="col-q" class="visually-hidden">Search your collections</label>
-      <span class="glass" aria-hidden="true">⌕</span>
-      <input id="col-q" type="search" bind:value={find} placeholder="Search collections and what's in them" autocomplete="off" enterkeyhint="search"
-        onkeydown={(e) => { if (e.key === 'Escape' && find) { e.preventDefault(); find = ''; } }} />
-      {#if find}<button type="button" class="clear" onclick={() => (find = '')} aria-label="Clear search">✕</button>{/if}
-    </div>
-    {#if find.trim()}
-      <p class="status" role="status">
-        {found.length ? `${found.length} ${found.length === 1 ? 'collection' : 'collections'} for “${find.trim()}”` : `No collection matches “${find.trim()}”.`}
-      </p>
-    {/if}
-  {/if}
-  {#if list.length}
     <ul class="grid" aria-label="Your collections">
-      {#each found as { g, members, inside } (g.id)}
+      {#each list as { g, members } (g.id)}
         {@const front = (g.coverFrom && byId.get(g.coverFrom)) || members[0]!}
         <li>
           <button type="button" class="card" onclick={(e) => showGroup(g.id, e.currentTarget)}>
             <span class="covers">
               {#each members.slice(1, 3).reverse() as b, k (b.id)}
-                <span class="behind" style:--k={members.slice(1, 3).length - k}><MediaObject type={b.type} title={b.title} cover={b.cover} seed={b.id} /></span>
+                <span class="behind" style:--k={members.slice(1, 3).length - k}><MediaObject of={b} type={b.type} title={b.title} cover={b.cover} seed={b.id} /></span>
               {/each}
-              <span class="front"><MediaObject type={front.type} title={g.name} cover={g.cover ?? front.cover} seed={g.id} /></span>
+              <span class="front"><MediaObject of={front} type={front.type} title={g.name} cover={g.cover ?? front.cover} seed={g.id} /></span>
             </span>
             <span class="c-name">{g.name}</span>
             <span class="c-meta">{members.length} {members.length === 1 ? 'thing' : 'things'} · {[...new Set(members.map((m) => TYPE_LABELS[m.type].toLowerCase()))].join(', ')}</span>
-            {#if inside.length && find.trim()}<span class="c-has">Has {inside.slice(0, 2).map((m) => m.title).join(', ')}{inside.length > 2 ? ` +${inside.length - 2}` : ''}</span>{/if}
           </button>
         </li>
       {/each}
     </ul>
   {:else}
-    <p class="empty">No collections yet. Make one here, or choose <strong>Group things</strong> on your shelf.</p>
+    <p class="empty">No collections yet. Make one here, or choose <strong>Make a collection</strong> on your shelf, or right-click something there.</p>
   {/if}
 </div>
 
@@ -219,49 +193,6 @@
     align-items: center;
     gap: var(--space-2);
     min-height: var(--target);
-  }
-
-  .search {
-    position: relative;
-    display: flex;
-    align-items: center;
-  }
-
-  .glass {
-    position: absolute;
-    left: var(--space-3);
-    color: var(--text-muted);
-    font-size: 1.25rem;
-    pointer-events: none;
-  }
-
-  .search input {
-    width: 100%;
-    min-height: var(--target);
-    padding: var(--space-2) var(--target) var(--space-2) calc(var(--space-3) + 1.5rem);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    background: var(--surface);
-  }
-
-  .search input::-webkit-search-cancel-button {
-    display: none;
-  }
-
-  .clear {
-    position: absolute;
-    right: 0;
-    width: var(--target);
-    height: var(--target);
-    border: 0;
-    border-radius: var(--radius-pill);
-    background: transparent;
-    color: var(--text-muted);
-  }
-
-  .c-has {
-    color: var(--accent-strong, var(--accent));
-    font-size: var(--text-sm);
   }
 
   .grid {

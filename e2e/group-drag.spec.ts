@@ -6,12 +6,12 @@ test('things in a group are reordered by dragging, or Control + arrow keys', asy
   const titles = ['Alpha Saga', 'Alpha Saga: Two', 'Alpha Saga: Three'];
   for (const t of titles) await addItem(page, t, 'Series');
   await page.goto('/#/shelf');
-  await page.getByRole('button', { name: /Group things/ }).click();
+  await page.getByRole('button', { name: /Make a collection/ }).click();
   for (const t of titles) await page.getByRole('link', { name: new RegExp(`^${t}\\b(?!:)`) }).first().click();
-  await page.getByRole('region', { name: 'Group things' }).getByRole('button', { name: 'Group them' }).click();
-  await page.getByRole('button', { name: /a group of 3/ }).click();
+  await page.getByRole('region', { name: 'Make a collection' }).getByRole('button', { name: 'Make the collection' }).click();
+  await page.getByRole('button', { name: /a collection of 3/ }).click();
   const view = page.getByRole('dialog', { name: 'Alpha Saga' });
-  await view.getByRole('button', { name: 'Edit group' }).click();
+  await view.getByRole('button', { name: 'Edit collection' }).click();
   // No arrow buttons any more.
   await expect(view.getByRole('button', { name: /earlier|later/ })).toHaveCount(0);
 
@@ -44,10 +44,10 @@ test('dragging something onto a collection on the shelf puts it in', async ({ pa
   await page.goto('/#/library');
   for (const t of ['Beta One', 'Beta Two', 'Gamma Loose']) await addItem(page, t, 'Series');
   await page.goto('/#/shelf');
-  await page.getByRole('button', { name: /Group things/ }).click();
+  await page.getByRole('button', { name: /Make a collection/ }).click();
   for (const t of ['Beta One', 'Beta Two']) await page.getByRole('link', { name: new RegExp(`^${t}\\b`) }).first().click();
-  await page.getByRole('region', { name: 'Group things' }).getByRole('button', { name: 'Group them' }).click();
-  const stack = page.getByRole('button', { name: /a group of 2/ });
+  await page.getByRole('region', { name: 'Make a collection' }).getByRole('button', { name: 'Make the collection' }).click();
+  const stack = page.getByRole('button', { name: /a collection of 2/ });
   await expect(stack).toBeVisible();
 
   const loose = page.getByRole('link', { name: /^Gamma Loose/ });
@@ -59,7 +59,7 @@ test('dragging something onto a collection on the shelf puts it in', async ({ pa
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
   await page.mouse.up();
 
-  await expect(page.getByRole('button', { name: /a group of 3/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /a collection of 3/ })).toBeVisible();
   await expect(page.getByRole('link', { name: /^Gamma Loose/ })).toHaveCount(0);
   await expect(page).toHaveURL(/#\/shelf/);
   await expect(page.getByText(/Added “Gamma Loose” to/)).toBeVisible();

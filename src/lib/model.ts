@@ -412,3 +412,7 @@ export function minutesWatched(item: Item): number {
   if (item.type === 'series') return (item.minutes ?? 0) * (item.episodes ?? 0);
   return 0;
 }
+
+/** Manga (and manhwa, manhua): books marked so by their category or a tag. They stand as small volumes. */
+export const isManga = (i: { type: string; genre?: string; tags?: readonly string[] }) =>
+  i.type === 'book' && [i.genre ?? '', ...(i.tags ?? [])].some((t) => /\bman(ga|hwa|hua)\b/i.test(t));

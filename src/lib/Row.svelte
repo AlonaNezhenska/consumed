@@ -177,7 +177,7 @@
     role="presentation"
   >
     <a class="open" href={routeHash.item(item.id)} {onclick} data-item={item.id}>
-      <span class="icon" aria-hidden="true"><MediaObject type={item.type} title={item.title} cover={item.cover} audiobook={item.audiobook} flat quiet /></span>
+      <span class="icon" aria-hidden="true"><MediaObject of={item} type={item.type} title={item.title} cover={item.cover} audiobook={item.audiobook} flat quiet /></span>
       <span class="text">
         <span class="title">{@render marked(item.title)}</span>
         <span class="meta">

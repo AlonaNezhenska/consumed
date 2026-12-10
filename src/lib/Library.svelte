@@ -78,7 +78,7 @@
       <ul class="cards">
         {#each current as item (item.id)}
           <li class="card" style:--c={`var(--type-${item.type})`}>
-            <span class="art"><MediaObject type={item.type} title={item.title} cover={item.cover} audiobook={item.audiobook} flat quiet /></span>
+            <span class="art"><MediaObject of={item} type={item.type} title={item.title} cover={item.cover} audiobook={item.audiobook} flat quiet /></span>
             <div class="card-text">
               <span class="verb">{VERB[item.type] ?? 'In progress'}</span>
               <a class="card-title" href={`#/item/${item.id}`} onclick={(e) => { e.preventDefault(); onopen(item); }}>{item.title}</a>

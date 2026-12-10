@@ -1,6 +1,6 @@
 <script lang="ts">
   import ViewTabs from './ViewTabs.svelte';
-  import { ITEM_TYPES, MOODS, MOOD_ICONS, TYPE_ICONS, TYPE_LABELS, minutesWatched, wordsOf, type Item, type ItemType, type Mood } from './model';
+  import { ITEM_TYPES, isManga, MOODS, MOOD_ICONS, TYPE_ICONS, TYPE_LABELS, minutesWatched, wordsOf, type Item, type ItemType, type Mood } from './model';
   import { bigNumber, finished, hoursText, totals } from './insights';
   import { navigate, routeHash } from './router.svelte';
   import Cover from './Cover.svelte';
@@ -279,13 +279,13 @@
       const name = groupName.trim() || (into ? into.name : suggestName(list.map((i) => i.title)));
       if (into && chosenStacks.length === 1) await addToGroup(into.id, list.map((i) => i.id));
       else await createGroup(name, list.map((i) => i.id));
-      groupMessage = `Grouped ${list.length} as “${name}”.`;
+      groupMessage = `Made the collection “${name}” (${list.length}).`;
       chosen = [];
       groupName = '';
       selecting = false;
       onchanged();
     } catch {
-      groupMessage = "Couldn't group those. Try again.";
+      groupMessage = "Couldn't make that collection. Try again.";
     }
   }
 
@@ -420,7 +420,7 @@
       }
       onchanged();
     } catch {
-      say("Couldn't group those. Try again.");
+      say("Couldn't make that collection. Try again.");
     }
   }
 
@@ -524,7 +524,7 @@
     if (!toShelf) return;
     // Between category or year shelves nothing moves: the grouping decides those.
     if (toShelf !== d.shelf && groupBy !== 'own') {
-      moveMessage = 'To move things between shelves, group by "Your own layout".';
+      moveMessage = 'To move things between shelves, set Shelves by to "Your own layout".';
       return;
     }
     const slots = [...document.querySelectorAll<HTMLElement>(`.shelf-row[data-shelf="${CSS.escape(toShelf)}"] [data-item]`)]
@@ -731,12 +731,12 @@
 
   <div class="bar">
     <button type="button" class="decorate" aria-pressed={selecting} onclick={() => { selecting = !selecting; chosen = []; if (selecting) decorating = false; }}>
-      ▦ {selecting ? 'Done grouping' : 'Group things'}
+      ▦ {selecting ? 'Done' : 'Make a collection'}
     </button>
     <button type="button" class="decorate" aria-pressed={decorating} onclick={() => { selecting = false; if (decorating) decorating = false; else startDecorating(); }}>
       ✨ {decorating ? 'Done decorating' : 'Decorate'}
     </button>
-    <label for="group-by">Group by</label>
+    <label for="group-by">Shelves by</label>
     <select id="group-by" bind:value={groupBy}>
       <option value="genre">Category</option>
       <option value="year">Year</option>
@@ -961,19 +961,19 @@
                     >
                       <span class="stack" aria-hidden="true">
                         {#each ms.filter((m) => m.id !== coverOf?.id).slice(0, 2) as b, k (b.id)}
-                          <span class="behind" style:--k={k + 1}><MediaObject type={b.type} title={b.title} cover={b.cover} seed={b.id} /></span>
+                          <span class="behind" style:--k={k + 1}><MediaObject of={b} type={b.type} title={b.title} cover={b.cover} seed={b.id} /></span>
                         {/each}
-                        <span class="front"><MediaObject type={(coverOf ?? item).type} title={stack.name} cover={stack.cover ?? coverOf?.cover} seed={stack.id} /></span>
+                        <span class="front"><MediaObject of={coverOf ?? item} type={(coverOf ?? item).type} title={stack.name} cover={stack.cover ?? coverOf?.cover} seed={stack.id} /></span>
                         {#if !decorating && !selecting}
                           <span class="fan" style:--n={Math.min(ms.length, 6)}>
                             {#each ms.slice(0, 6) as f, k (f.id)}
-                              <span class="fan-item" style:--k={k}><MediaObject type={f.type} title={f.title} cover={f.cover} seed={f.id} /></span>
+                              <span class="fan-item" style:--k={k}><MediaObject of={f} type={f.type} title={f.title} cover={f.cover} seed={f.id} /></span>
                             {/each}
                           </span>
                         {/if}
                       </span>
                       <span class="caption">{stack.name}</span>
-                      <span class="visually-hidden">, a group of {ms.length}: {ms.map((m) => m.title).join(', ')}.{selecting ? '' : ' Opens the group.'}</span>
+                      <span class="visually-hidden">, a collection of {ms.length}: {ms.map((m) => m.title).join(', ')}.{selecting ? '' : ' Opens the collection.'}</span>
                       <span class="badge count-badge" aria-hidden="true">{ms.length}</span>
                     </button>
                   {:else}
@@ -994,9 +994,9 @@
                     onpointercancel={cancelBookDrag}
                     onkeydown={(e) => bookKey(e, item, id, ordered)}
                   >
-                    {#if item.type !== 'book'}
+                    {#if item.type !== 'book' || isManga(item)}
                       <!-- Everything that isn't a book stands as its own object: tapes, cartridges, cassettes, records… -->
-                      <span class="thing"><MediaObject type={item.type} title={item.title} cover={item.cover} seed={item.id} /></span>
+                      <span class="thing"><MediaObject of={item} type={item.type} title={item.title} cover={item.cover} seed={item.id} /></span>
                     {:else if item.cover}
                       <span class="art"><Cover cover={item.cover} type={item.type} /></span>
                     {:else}
@@ -1064,17 +1064,17 @@
   {/if}
 
   {#if selecting}
-    <div class="group-bar" role="region" aria-label="Group things">
+    <div class="group-bar" role="region" aria-label="Make a collection">
       {#if chosenItems.length < 2}
-        <p>Tap the things that belong together{chosenItems.length === 1 ? ', and one more' : ''}. Tap a group to add to it.</p>
+        <p>Tap the things that belong together{chosenItems.length === 1 ? ', and one more' : ''}. Tap a collection to add to it.</p>
       {:else}
         <p>{chosenItems.length} chosen{chosenStacks.length ? `, including ${chosenStacks.map((g) => `“${g.name}”`).join(' and ')}` : ''}.</p>
         <form onsubmit={(e) => { e.preventDefault(); void makeGroup(); }}>
           {#if chosenStacks.length !== 1}
-            <label class="visually-hidden" for="new-group-name">Name for the group</label>
+            <label class="visually-hidden" for="new-group-name">Name for the collection</label>
             <input id="new-group-name" bind:value={groupName} placeholder={suggestName(chosenItems.map((i) => i.title))} maxlength="120" />
           {/if}
-          <button type="submit" class="primary">{chosenStacks.length === 1 ? `Add to “${chosenStacks[0]!.name}”` : chosenStacks.length > 1 ? 'Combine into one group' : 'Group them'}</button>
+          <button type="submit" class="primary">{chosenStacks.length === 1 ? `Add to “${chosenStacks[0]!.name}”` : chosenStacks.length > 1 ? 'Put together in one collection' : 'Make the collection'}</button>
         </form>
       {/if}
       <button type="button" class="link" onclick={() => { selecting = false; chosen = []; }}>Cancel</button>

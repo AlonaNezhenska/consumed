@@ -149,7 +149,7 @@
               >
                 <span class="visually-hidden">{card.item.title}, {card.item.genre ?? TYPE_LABELS[card.item.type]}</span>
                 <div class="card-media" aria-hidden="true">
-                  <MediaObject type={card.item.type} title={card.item.title} cover={card.item.cover} audiobook={card.item.audiobook} flat />
+                  <MediaObject of={card.item} type={card.item.type} title={card.item.title} cover={card.item.cover} audiobook={card.item.audiobook} flat />
                 </div>
               </a>
             {/each}

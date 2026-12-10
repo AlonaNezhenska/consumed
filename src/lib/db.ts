@@ -235,11 +235,11 @@ async function release(itemIds: readonly string[], keep: string | null, database
 /** Makes a group of these items, moving them out of any other group. */
 export async function createGroup(name: string, itemIds: readonly string[], database: ConsumedDB = db): Promise<Group> {
   const ids = [...new Set(itemIds)].slice(0, MAX_GROUP_ITEMS);
-  if (ids.length === 0) throw new Error('A group needs something in it.');
+  if (ids.length === 0) throw new Error('A collection needs something in it.');
   return database.transaction('rw', database.groups, database.items, async () => {
-    if ((await database.groups.count()) >= MAX_GROUPS) throw new Error('Too many groups.');
+    if ((await database.groups.count()) >= MAX_GROUPS) throw new Error('Too many collections.');
     const real = (await database.items.bulkGet(ids)).filter((i): i is Item => !!i).map((i) => i.id);
-    if (!real.length) throw new Error('A group needs something in it.');
+    if (!real.length) throw new Error('A collection needs something in it.');
     const now = Date.now();
     await release(real, null, database, now);
     const g: Group = { id: newId(), name: cleanName(name), itemIds: real, createdAt: now, updatedAt: now };
