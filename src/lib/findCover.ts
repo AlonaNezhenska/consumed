@@ -30,6 +30,8 @@ export interface Found {
   minutes?: number;
   /** Series: how many episodes it has. */
   episodes?: number;
+  /** A database matched it and listed its genres, so animated (or not) is known. */
+  animatedKnown?: boolean;
 }
 
 const year = (d?: string) => d?.slice(0, 4);
@@ -42,13 +44,14 @@ const categoryOf = (r: Pick<MediaResult, 'genre' | 'genres'>) => {
  * Cover, creator and category: from the source it came from first, then a
  * search by title. Stops as soon as it has what it was asked for. Never throws.
  */
-export async function findCover(q: CoverQuery, need: { cover?: boolean; genre?: boolean; minutes?: boolean; episodes?: boolean } = { cover: true, genre: true }): Promise<Found> {
+export async function findCover(q: CoverQuery, need: { cover?: boolean; genre?: boolean; minutes?: boolean; episodes?: boolean; animated?: boolean } = { cover: true, genre: true }): Promise<Found> {
   const out: Found = { cover: null };
-  const done = () => (!need.cover || !!out.cover) && (!need.genre || !!out.genre) && (!need.minutes || !!out.minutes) && (!need.episodes || !!out.episodes);
+  const done = () => (!need.cover || !!out.cover) && (!need.genre || !!out.genre) && (!need.minutes || !!out.minutes) && (!need.episodes || !!out.episodes) && (!need.animated || !!out.animatedKnown);
   const take = async (r: MediaResult | null | undefined) => {
     if (!r) return;
     if (!out.creator && r.creator) out.creator = r.creator;
     if (r.animated || isAnimated(r.genres ?? [])) out.animated = true;
+    if (r.category === q.category && (r.genres?.length || r.animated)) out.animatedKnown = true;
     if (need.minutes && !out.minutes && r.minutes && r.category === q.category) out.minutes = r.minutes;
     if (need.episodes && !out.episodes && r.episodes && r.category === q.category) out.episodes = r.episodes;
     if (need.genre && !out.genre) {
@@ -105,6 +108,8 @@ export const vagueGenre = (i: Item) =>
   i.genre === 'Literary fiction' && !!i.meta?.genres?.length && i.meta.genres.every((g) => /^\s*(fiction|novel|general)\s*$/i.test(g));
 
 const needsGenre = (i: Item) => !i.genre || vagueGenre(i);
+/** Films and series nobody has marked animated or not yet. */
+export const needsAnimated = (i: Item) => (i.type === 'movie' || i.type === 'series') && i.animated === undefined;
 /** Films without a running time, series without an episode length. */
 export const needsMinutes = (i: Item) => (i.type === 'movie' || i.type === 'series') && !i.minutes;
 /**
@@ -115,7 +120,7 @@ export const needsEpisodes = (i: Item) => i.type === 'series' && !i.episodes && 
 
 /** Things without a cover or a category, newest first. */
 export const missingDetails = (items: readonly Item[]) =>
-  items.filter((i) => (!i.cover || needsGenre(i) || needsMinutes(i) || needsEpisodes(i)) && i.deletedAt === undefined).sort((a, b) => b.createdAt - a.createdAt);
+  items.filter((i) => (!i.cover || needsGenre(i) || needsMinutes(i) || needsEpisodes(i) || needsAnimated(i)) && i.deletedAt === undefined).sort((a, b) => b.createdAt - a.createdAt);
 
 /** Looks things up one at a time (gently on the sources) and fills only what's empty. */
 /** Closest kin first: a season's show, a sequel's first part, the same world; then anything linked. */
@@ -148,7 +153,7 @@ export async function fillDetails(
   let done = 0;
   for (const i of items) {
     if (signal?.aborted) break;
-    const r = await findCover(queryFor(i), { cover: !i.cover, genre: needsGenre(i), minutes: needsMinutes(i), episodes: needsEpisodes(i) });
+    const r = await findCover(queryFor(i), { cover: !i.cover, genre: needsGenre(i), minutes: needsMinutes(i), episodes: needsEpisodes(i), animated: needsAnimated(i) });
     if (r.cover && !i.cover) {
       try {
         await setCover(i.id, r.cover);
@@ -165,8 +170,9 @@ export async function fillDetails(
     const newGenre = r.genre && needsGenre(i) && r.genre !== i.genre;
     const newMinutes = r.minutes && needsMinutes(i) ? r.minutes : undefined;
     const newEpisodes = r.episodes && needsEpisodes(i) ? r.episodes : undefined;
-    if (newGenre || (r.creator && !i.creator) || (r.animated && !i.animated) || newMinutes || newEpisodes) {
-      await fillBlanks(i.id, { ...(newGenre ? { genre: r.genre } : {}), ...(r.creator ? { creator: r.creator } : {}), ...(r.animated ? { animated: true } : {}), ...(newMinutes ? { minutes: newMinutes } : {}), ...(newEpisodes ? { episodes: newEpisodes } : {}) }, vagueGenre(i));
+    const newAnimated = needsAnimated(i) && (r.animated || r.animatedKnown) ? !!r.animated : undefined;
+    if (newGenre || (r.creator && !i.creator) || newAnimated !== undefined || newMinutes || newEpisodes) {
+      await fillBlanks(i.id, { ...(newGenre ? { genre: r.genre } : {}), ...(r.creator ? { creator: r.creator } : {}), ...(newAnimated !== undefined ? { animated: newAnimated } : {}), ...(newMinutes ? { minutes: newMinutes } : {}), ...(newEpisodes ? { episodes: newEpisodes } : {}) }, vagueGenre(i));
       if (newGenre) genres++;
       if (newMinutes || newEpisodes) lengths++;
     }

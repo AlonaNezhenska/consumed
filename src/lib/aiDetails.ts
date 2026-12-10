@@ -5,18 +5,18 @@
  */
 import { AIError, ask, isReady, type AISettings } from './ai';
 import { GENRES, canonicalGenre } from './genres';
-import { vagueGenre } from './findCover';
+import { needsAnimated, vagueGenre } from './findCover';
 import { LENGTH_FIELDS, TYPE_LABELS, type Item } from './model';
 
-export type DetailField = 'genre' | 'pages' | 'words' | 'episodes' | 'minutes';
-export type DetailValues = Partial<{ genre: string; pages: number; words: number; episodes: number; minutes: number }>;
+export type DetailField = 'genre' | 'pages' | 'words' | 'episodes' | 'minutes' | 'animated';
+export type DetailValues = Partial<{ genre: string; pages: number; words: number; episodes: number; minutes: number; animated: boolean }>;
 export interface Suggestion {
   item: Item;
   values: DetailValues;
 }
 
 export const FIELD_LABELS: Record<DetailField, string> = {
-  genre: 'Category', pages: 'Pages', words: 'Words', episodes: 'Episodes', minutes: 'Minutes',
+  genre: 'Category', pages: 'Pages', words: 'Words', episodes: 'Episodes', minutes: 'Minutes', animated: 'Animated',
 };
 
 const BATCH = 20;
@@ -27,16 +27,18 @@ export function missingFields(i: Item): DetailField[] {
   const out: DetailField[] = [];
   if (!i.genre || vagueGenre(i)) out.push('genre');
   const len = LENGTH_FIELDS[i.type];
-  if (len.includes('pages') && !i.pages) out.push('pages');
+  // Word count is what matters; pages only come along when that's missing too.
+  if (len.includes('pages') && !i.pages && !i.words) out.push('pages');
   if (len.includes('words') && !i.words) out.push('words');
   // "Episodes" counts episodes watched: only finished ones (without the tracker) get the full count.
   if (len.includes('episodes') && !i.episodes && !i.seasons && (i.status === 'finished' || i.status === 'revisiting')) out.push('episodes');
   if (len.includes('minutes') && !i.minutes) out.push('minutes');
+  if (needsAnimated(i)) out.push('animated');
   return out;
 }
 
 /** A sensible top for each number, by type, so a confused answer can't slip through. */
-function maxFor(field: Exclude<DetailField, 'genre'>, type: Item['type']): number {
+function maxFor(field: Exclude<DetailField, 'genre' | 'animated'>, type: Item['type']): number {
   if (field === 'pages') return 5_000;
   if (field === 'words') return type === 'article' ? 200_000 : 5_000_000;
   if (field === 'episodes') return 2_000;
@@ -53,8 +55,9 @@ export function buildDetailsPrompt(batch: { item: Item; fields: DetailField[] }[
     `genre: one of these categories: ${cats}.`,
     'pages: printed page count. words: total word count. episodes: total number of episodes (for a season, that season only).',
     'minutes: for a film its running time; for a series or podcast the usual length of one episode.',
+    'animated: true if it is animated (cartoon, anime, stop-motion), false if it is live action.',
     'Numbers are plain integers. Leave out any field you are not fairly sure of.',
-    'Reply with JSON only, no other text, like {"1": {"genre": "Fantasy", "pages": 320}, "2": {"episodes": 10, "minutes": 22}}.',
+    'Reply with JSON only, no other text, like {"1": {"genre": "Fantasy", "words": 98000}, "2": {"episodes": 10, "minutes": 22, "animated": true}}.',
     '',
     ...lines,
   ].join('\n');
@@ -84,6 +87,9 @@ export function parseDetailsReply(text: string, batch: { item: Item; fields: Det
       if (f === 'genre') {
         const g = typeof x === 'string' && x.length <= 60 ? canonicalGenre(x, extra) : undefined;
         if (g) v.genre = g;
+      } else if (f === 'animated') {
+        if (x === true || x === 'true' || x === 'yes') v.animated = true;
+        else if (x === false || x === 'false' || x === 'no') v.animated = false;
       } else {
         const num = typeof x === 'number' ? x : typeof x === 'string' && /^\d{1,8}$/.test(x.replace(/[ ,]/g, '')) ? Number(x.replace(/[ ,]/g, '')) : NaN;
         if (Number.isFinite(num) && num >= 1 && num <= maxFor(f, entry.item.type)) v[f] = Math.round(num);

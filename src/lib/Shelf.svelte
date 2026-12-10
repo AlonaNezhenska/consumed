@@ -19,6 +19,7 @@
   import GroupView from './GroupView.svelte';
   import { addToGroup, combineGroups, createGroup } from './db';
   import { groupIndex, suggestName, type Group } from './groups';
+  import { GOTO_KEY, dismissNotice, missingSummary, noticeDismissedAt } from './missing';
 
   /** Everything finished, shown as covers on shelves. */
   interface Props {
@@ -29,6 +30,21 @@
     stacks?: Group[];
   }
   let { items, onopen, onchanged, stacks = [] }: Props = $props();
+
+  // --- "Missing details" notice: Fix it (go to Settings) or Ignore (until more go missing) ---
+  const missing = $derived(missingSummary(items));
+  let dismissedAt = $state(noticeDismissedAt());
+  $effect(() => {
+    // Fixed some since ignoring? Then only *new* gaps bring the notice back.
+    if (missing.total < dismissedAt) {
+      dismissedAt = missing.total;
+      dismissNotice(missing.total);
+    }
+  });
+  function fixMissing() {
+    sessionStorage.setItem(GOTO_KEY, 'missing');
+    navigate(routeHash.settings);
+  }
 
   type GroupBy = 'genre' | 'year' | 'type' | 'own';
   const GROUP_KEY = 'consumed:shelf-group';
@@ -592,6 +608,19 @@
     onchanged();
   }
 </script>
+
+{#if missing.total > dismissedAt}
+  <aside class="missing-notice" aria-label="Missing details">
+    <p>
+      <strong>⚠ {missing.total} {missing.total === 1 ? 'thing is' : 'things are'} missing details</strong>
+      <span class="mn-lines">{missing.lines.slice(0, 3).map((l) => l.text).join(' · ')}{missing.lines.length > 3 ? ' · …' : ''}</span>
+    </p>
+    <span class="mn-actions">
+      <button type="button" class="mn-fix" onclick={fixMissing}>Fix it</button>
+      <button type="button" class="mn-ignore" onclick={() => { dismissNotice(missing.total); dismissedAt = missing.total; }}>Ignore</button>
+    </span>
+  </aside>
+{/if}
 
 <ViewTabs current="shelf" pile={items.filter((i) => i.status === 'want' && !i.deletedAt).length} />
 
@@ -1344,6 +1373,56 @@
     transform: translate(var(--dx, 0), var(--dy, 0)) scale(1.06);
     filter: drop-shadow(0 12px 14px rgb(0 0 0 / 0.35));
     pointer-events: none;
+  }
+
+  .missing-notice {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-3);
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 0 var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border: 2px solid #c98a1a;
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, #c98a1a 10%, var(--surface));
+  }
+
+  .missing-notice p {
+    display: grid;
+    gap: var(--space-1);
+    margin: 0;
+  }
+
+  .mn-lines {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .mn-actions {
+    display: flex;
+    gap: var(--space-2);
+  }
+
+  .mn-fix,
+  .mn-ignore {
+    min-height: var(--target);
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-pill);
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .mn-fix {
+    border: 0;
+    background: var(--accent);
+    color: var(--accent-text);
+  }
+
+  .mn-ignore {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
   }
 
   .book {

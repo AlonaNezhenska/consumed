@@ -430,8 +430,8 @@ export async function fillBlanks(id: string, v: { genre?: string; creator?: stri
       item.genre = v.genre;
       changed = true;
     }
-    if (v.animated && !item.animated && (item.type === 'movie' || item.type === 'series')) {
-      item.animated = true;
+    if (typeof v.animated === 'boolean' && item.animated === undefined && (item.type === 'movie' || item.type === 'series')) {
+      item.animated = v.animated;
       changed = true;
     }
     // Lengths: only empty ones, only those that fit the type (a film has no pages).

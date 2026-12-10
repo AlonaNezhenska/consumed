@@ -10,7 +10,7 @@
   import { loadCustomGenres } from './genres';
   import { TYPE_LABELS, type Item } from './model';
 
-  let { onchanged = () => {} }: { onchanged?: () => void } = $props();
+  let { onchanged = () => {}, embedded = false }: { onchanged?: () => void; embedded?: boolean } = $props();
 
   const ai = loadAI();
   const ready = isReady(ai);
@@ -39,7 +39,7 @@
 
   const fieldsOf = (s: Suggestion) => Object.keys(s.values) as DetailField[];
   const keyOf = (s: Suggestion, f: DetailField) => `${s.item.id}:${f}`;
-  const show = (s: Suggestion, f: DetailField) => (f === 'genre' ? s.values.genre : Number(s.values[f]).toLocaleString());
+  const show = (s: Suggestion, f: DetailField) => (f === 'genre' ? s.values.genre : f === 'animated' ? (s.values.animated ? 'yes' : 'no') : Number(s.values[f]).toLocaleString());
   const total = $derived(suggestions?.reduce((n, s) => n + fieldsOf(s).length, 0) ?? 0);
 
   async function askAI() {
@@ -89,11 +89,11 @@
 </script>
 
 {#if ready && (missing?.length || suggestions || progress)}
-  <section class="card" aria-labelledby="aifill-h">
-    <h3 id="aifill-h">Fill the rest with {name}</h3>
+  <section class:card={!embedded} aria-label={`Fill the rest with ${name}`}>
+    {#if !embedded}<h3>Fill the rest with {name}</h3>{/if}
     {#if !suggestions}
       <p class="note">
-        {missing?.length ?? 0} {missing?.length === 1 ? 'thing is' : 'things are'} still missing a category, length, word count or number of episodes.
+        {missing?.length ?? 0} {missing?.length === 1 ? 'thing is' : 'things are'} still missing a category, length, word count, number of episodes or the Animated mark.
         {name} can suggest them; you choose which to keep. Only the title, type and creator are sent.
       </p>
       {#if asking}
