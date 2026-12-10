@@ -15,7 +15,7 @@
 
   let { all, onchanged = () => {} }: { all: Item[]; onchanged?: () => void } = $props();
 
-  const summary = $derived(missingSummary(all, missingIgnore.keys));
+  const summary = $derived(missingSummary(all, missingIgnore.keys, missingIgnore.items));
   const ignoredLines = $derived(summary.lines.filter((l) => l.ignored));
   const ai = loadAI();
   const aiReady = isReady(ai);
@@ -58,7 +58,7 @@
   {:else}
     <ul class="lines">
       {#each summary.lines.filter((l) => !l.ignored) as l (l.key)}
-        <li><span class="dot" aria-hidden="true">⚠</span> {l.text} <button type="button" class="tiny" onclick={() => setIgnored(l.key, true)} aria-label={`Ignore: ${l.text}`}>Ignore</button></li>
+        <li><span class="dot" aria-hidden="true">⚠</span> {l.text}</li>
       {/each}
     </ul>
     <p class="note">Only empty fields are ever filled; anything you've set stays as it is.</p>
