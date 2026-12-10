@@ -107,12 +107,96 @@
   const togglePick = (id: string) => (picked = picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
   const pickedTitles = $derived(picked.map((id) => byId.get(id)?.title ?? ''));
 
-  function move(id: string, by: number) {
-    const ids = [...group.itemIds];
-    const i = ids.indexOf(id);
-    const to = Math.max(0, Math.min(ids.length - 1, i + by));
-    ids.splice(to, 0, ...ids.splice(i, 1));
-    void run(() => reorderGroup(group.id, ids), 'Moved.');
+  function moveTo(id: string, to: number) {
+    const ids = group.itemIds.filter((x) => byId.has(x));
+    const from = ids.indexOf(id);
+    to = Math.max(0, Math.min(ids.length - 1, to));
+    if (from < 0 || from === to) return;
+    ids.splice(to, 0, ...ids.splice(from, 1));
+    const rest = group.itemIds.filter((x) => !byId.has(x));
+    void run(() => reorderGroup(group.id, [...ids, ...rest]), `Moved to place ${to + 1} of ${ids.length}.`);
+  }
+
+  // --- Drag to reorder (while editing). Mouse: just drag. Touch: hold, then drag, so the list still scrolls. ---
+  let drag = $state<{ id: string; pointer: number; sx: number; sy: number; dx: number; dy: number; live: boolean } | null>(null);
+  let dropAt = $state<number | null>(null);
+  let holdTimer: ReturnType<typeof setTimeout> | null = null;
+  let justDragged = false;
+
+  function dragDown(e: PointerEvent, id: string) {
+    if (!editing || e.button !== 0 || (e.target as HTMLElement).closest('input, .m-tools')) return;
+    drag = { id, pointer: e.pointerId, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, live: false };
+    const el = e.currentTarget as HTMLElement;
+    if (e.pointerType === 'touch') {
+      holdTimer = setTimeout(() => {
+        if (!drag) return;
+        drag.live = true;
+        el.setPointerCapture(e.pointerId);
+        navigator.vibrate?.(10);
+      }, 250);
+    } else {
+      el.setPointerCapture(e.pointerId);
+    }
+  }
+
+  function dragMove(e: PointerEvent) {
+    if (!drag || drag.pointer !== e.pointerId) return;
+    drag.dx = e.clientX - drag.sx;
+    drag.dy = e.clientY - drag.sy;
+    if (!drag.live) {
+      if (Math.hypot(drag.dx, drag.dy) < 6) return;
+      // A touch that moves before the hold is a scroll, not a drag.
+      if (e.pointerType === 'touch') return dragCancel();
+      drag.live = true;
+    }
+    dropAt = slotAt(e.clientX, e.clientY);
+  }
+
+  /** Which place the pointer is over: before the card it's on, or after it past that card's middle. */
+  function slotAt(x: number, y: number): number | null {
+    const cards = [...(spread?.querySelectorAll<HTMLElement>(':scope > .member') ?? [])];
+    let best: { i: number; d: number } | null = null;
+    cards.forEach((c, i) => {
+      if (c.dataset.id === drag?.id) return;
+      const r = c.getBoundingClientRect();
+      const d = Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2));
+      if (!best || d < best.d) best = { i: x > r.left + r.width / 2 ? i + 1 : i, d };
+    });
+    return best ? (best as { i: number }).i : null;
+  }
+
+  function dragUp(e: PointerEvent) {
+    if (!drag || drag.pointer !== e.pointerId) return;
+    const d = drag;
+    const at = dropAt;
+    dragCancel();
+    if (!d.live || at === null) return;
+    justDragged = true;
+    setTimeout(() => (justDragged = false), 0);
+    const from = members.findIndex((m) => m.id === d.id);
+    moveTo(d.id, at > from ? at - 1 : at);
+  }
+
+  function dragCancel() {
+    if (holdTimer) clearTimeout(holdTimer);
+    holdTimer = null;
+    drag = null;
+    dropAt = null;
+  }
+
+  // While a touch drag is live, the page mustn't scroll underneath it.
+  $effect(() => {
+    const stop = (ev: TouchEvent) => {
+      if (drag?.live) ev.preventDefault();
+    };
+    window.addEventListener('touchmove', stop, { passive: false });
+    return () => window.removeEventListener('touchmove', stop);
+  });
+
+  function moveKey(e: KeyboardEvent, id: string, i: number) {
+    if (!editing || !(e.ctrlKey || e.metaKey) || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    e.preventDefault();
+    moveTo(id, i + (e.key === 'ArrowLeft' ? -1 : 1));
   }
 
   let fileInput = $state<HTMLInputElement>();
@@ -206,27 +290,49 @@
         </div>
       {/if}
 
-      <p class="hint">Tick things to take them out or make a new group from them.</p>
+      <p class="hint">Drag things to change the order. Tick them to take them out or make a new group from them.</p>
+      <p id="gv-move-help" class="visually-hidden">To move it, drag it, or press Control with the left or right arrow key.</p>
     {/if}
 
     <ul class="spread" bind:this={spread} aria-label={`In ${group.name}`}>
       {#each members as m, i (m.id)}
-        <li class="member" class:picked={picked.includes(m.id)} style:--i={i}>
+        <li
+          class="member"
+          class:picked={picked.includes(m.id)}
+          class:draggable={editing}
+          class:dragging={drag?.live && drag.id === m.id}
+          class:drop-before={dropAt === i}
+          class:drop-after={dropAt === i + 1 && i === members.length - 1}
+          data-id={m.id}
+          style:--i={i}
+          style:--dx={drag?.live && drag.id === m.id ? `${drag.dx}px` : undefined}
+          style:--dy={drag?.live && drag.id === m.id ? `${drag.dy}px` : undefined}
+          onpointerdown={(e) => dragDown(e, m.id)}
+          onpointermove={dragMove}
+          onpointerup={dragUp}
+          onpointercancel={dragCancel}
+          oncontextmenu={(e) => { if (editing) e.preventDefault(); }}
+        >
           {#if editing}
             <label class="pick">
               <input type="checkbox" checked={picked.includes(m.id)} onchange={() => togglePick(m.id)} />
               <span class="visually-hidden">Select {m.title}</span>
             </label>
           {/if}
-          <button type="button" class="open" onclick={() => (editing ? togglePick(m.id) : onopen(m))}>
+          <button
+            type="button"
+            class="open"
+            aria-keyshortcuts={editing ? 'Control+ArrowLeft Control+ArrowRight' : undefined}
+            aria-describedby={editing ? 'gv-move-help' : undefined}
+            onclick={() => { if (justDragged) return; if (editing) togglePick(m.id); else onopen(m); }}
+            onkeydown={(e) => moveKey(e, m.id, i)}
+          >
             <span class="thing"><MediaObject type={m.type} title={m.title} cover={m.cover} audiobook={false} seed={m.id} /></span>
             <span class="m-title">{m.title}</span>
             <span class="m-meta">{TYPE_LABELS[m.type]}{m.status === 'want' ? ' · want' : m.status === 'in_progress' ? ' · in progress' : ''}</span>
           </button>
           {#if editing}
             <span class="m-tools">
-              <button type="button" aria-label={`Move ${m.title} earlier`} disabled={i === 0} onclick={() => move(m.id, -1)}>←</button>
-              <button type="button" aria-label={`Move ${m.title} later`} disabled={i === members.length - 1} onclick={() => move(m.id, 1)}>→</button>
               <button type="button" aria-label={`Use ${m.title} as the cover`} aria-pressed={!group.cover && coverItem?.id === m.id} onclick={() => run(() => setGroupCoverFrom(group.id, m.id), `“${m.title}” is the cover.`)}>Cover</button>
             </span>
           {/if}
@@ -453,6 +559,52 @@
 
   .member {
     position: relative;
+  }
+
+  .member.draggable {
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .member.draggable :global(img) {
+    -webkit-user-drag: none;
+  }
+
+  .member.dragging {
+    z-index: 10;
+    cursor: grabbing;
+    transform: translate(var(--dx, 0), var(--dy, 0)) rotate(-2deg) scale(1.04);
+    filter: drop-shadow(0 12px 18px rgba(0, 0, 0, 0.35));
+    transition: none;
+    pointer-events: none;
+  }
+
+  /* Where it will land: a bar before (or after the last) card. */
+  .member.drop-before::before,
+  .member.drop-after::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 4px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+
+  .member.drop-before::before {
+    left: -10px;
+  }
+
+  .member.drop-after::after {
+    right: -10px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .member.dragging {
+      transform: translate(var(--dx, 0), var(--dy, 0));
+    }
   }
 
   .member.picked .thing {
