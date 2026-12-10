@@ -104,9 +104,9 @@
       let other = findByHint(library, h);
       if (!other) {
         const type = h.category && (ITEM_TYPES as readonly string[]).includes(h.category) ? h.category : item.type;
-        const found = await findCover({ title: h.title, category: type, provider: h.provider, providerId: h.providerId, coverUrl: h.coverUrl, released: h.released }, { cover: true, genre: true, minutes: type === 'movie' || type === 'series', episodes: type === 'series' && status === 'finished' && !h.episodes });
+        const found = await findCover({ title: h.title, category: type, provider: h.provider, providerId: h.providerId, coverUrl: h.coverUrl, released: h.released }, { cover: true, genre: true, minutes: type === 'movie' || type === 'series', episodes: type === 'series' && !h.episodes });
         other = await addItem({
-          type, title: h.title, status, dateFinished: today(), ...(found.creator ? { creator: found.creator } : {}), ...(found.genre ? { genre: found.genre } : item.genre ? { genre: item.genre } : {}), ...(found.animated ? { animated: true } : {}), ...(found.minutes && (type === 'movie' || type === 'series') ? { minutes: found.minutes } : {}), ...(type === 'series' && status === 'finished' && (h.episodes || found.episodes) ? { episodes: h.episodes || found.episodes } : {}),
+          type, title: h.title, status, dateFinished: today(), ...(found.creator ? { creator: found.creator } : {}), ...(found.genre ? { genre: found.genre } : item.genre ? { genre: item.genre } : {}), ...(found.animated ? { animated: true } : {}), ...(found.minutes && (type === 'movie' || type === 'series') ? { minutes: found.minutes } : {}), ...(type === 'series' && (h.episodes || found.episodes) ? { episodes: h.episodes || found.episodes } : {}),
           meta: {
             ...(h.provider && h.providerId ? { source: { provider: h.provider, id: h.providerId } } : {}),
             ...(h.released ? { released: h.released } : {}),

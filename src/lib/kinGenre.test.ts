@@ -24,12 +24,13 @@ describe('genre from linked things', () => {
 });
 
 describe('episode counts', () => {
-  it('fills the count only for finished series with no tracker and no count yet', async () => {
+  it('fills the count for any series with no tracker and no count yet', async () => {
     const { needsEpisodes } = await import('./findCover');
     const { addItem, fillBlanks, db } = await import('./db');
     expect(needsEpisodes(item('a', { status: 'finished' }))).toBe(true);
-    expect(needsEpisodes(item('b', { status: 'want' }))).toBe(false);
-    expect(needsEpisodes(item('c', { status: 'in_progress' }))).toBe(false);
+    expect(needsEpisodes(item('b', { status: 'want' }))).toBe(true);
+    expect(needsEpisodes(item('c', { status: 'in_progress' }))).toBe(true);
+    expect(needsEpisodes(item('f', { status: 'in_progress', seasons: [{ n: 1, episodes: 10, watched: [1] }] }))).toBe(false);
     expect(needsEpisodes(item('d', { status: 'finished', episodes: 5 }))).toBe(false);
     expect(needsEpisodes(item('e', { type: 'movie', status: 'finished' }))).toBe(false);
 

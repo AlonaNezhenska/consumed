@@ -116,7 +116,8 @@ export const needsMinutes = (i: Item) => (i.type === 'movie' || i.type === 'seri
  * Finished series without an episode count. "Episodes" means episodes watched,
  * so only finished ones get the full count; the episode tracker sets it otherwise.
  */
-export const needsEpisodes = (i: Item) => i.type === 'series' && !i.episodes && !i.seasons && (i.status === 'finished' || i.status === 'revisiting');
+/** Series without the number of episodes (unless you track seasons episode by episode), whatever their status. */
+export const needsEpisodes = (i: Item) => i.type === 'series' && !i.episodes && !i.seasons?.length;
 
 /** Things without a cover or a category, newest first. */
 export const missingDetails = (items: readonly Item[]) =>
