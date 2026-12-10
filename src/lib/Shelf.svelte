@@ -158,6 +158,8 @@
     tag = '';
     year = '';
   }
+  /** Things made of paper get a bookmark for their count; tapes, discs and the rest a little counter display. */
+  const PAPER = new Set<ItemType>(['book', 'fanfiction', 'article']);
   const shown = $derived(
     done.filter(
       (i) =>
@@ -974,7 +976,7 @@
                       </span>
                       <span class="caption">{stack.name}</span>
                       <span class="visually-hidden">, a collection of {ms.length}: {ms.map((m) => m.title).join(', ')}.{selecting ? '' : ' Opens the collection.'}</span>
-                      <span class="badge count-badge" aria-hidden="true">{ms.length}</span>
+                      <span class="badge count-badge" class:digital={!PAPER.has((coverOf ?? item).type)} aria-hidden="true">{#if PAPER.has((coverOf ?? item).type)}{ms.length}{:else}{String(ms.length).padStart(3, '0')}{/if}</span>
                     </button>
                   {:else}
                   <a
@@ -1798,6 +1800,28 @@
     text-shadow: 0 1px 1px rgb(0 0 0 / 0.35);
     clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
     filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.3));
+  }
+
+  /* Films, series, games, music: a glowing counter like a VCR's tape counter. */
+  .badge.count-badge.digital {
+    right: 8%;
+    top: -0.45rem;
+    align-items: center;
+    min-width: 0;
+    height: auto;
+    padding: 0.18rem 0.32rem;
+    border: 1px solid #3a3a42;
+    border-radius: 3px;
+    background: linear-gradient(180deg, #1d1e22, #08090b);
+    color: #7dff9a;
+    font-family: 'Consolas', 'Courier New', ui-monospace, monospace;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-shadow: 0 0 4px rgb(90 255 130 / 0.85);
+    clip-path: none;
+    box-shadow: inset 0 0 4px rgb(0 0 0 / 0.8), 0 1px 3px rgb(0 0 0 / 0.4);
+    filter: none;
   }
 
   /* On hover, what's inside rises out of the stack in a fan. */
