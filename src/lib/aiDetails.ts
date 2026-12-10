@@ -54,7 +54,7 @@ export function buildDetailsPrompt(batch: { item: Item; fields: DetailField[] }[
   return [
     'For each item below, give only the fields it needs.',
     `genre: one of these categories: ${cats}.`,
-    'pages: printed page count. words: total word count. episodes: total number of episodes (for a season, that season only).',
+    'pages: printed page count. words: total word count. episodes: number of episodes aired so far, not counting announced seasons that have not started (for a season, that season only).',
     'minutes: for a film its running time; for a series or podcast the usual length of one episode.',
     'animated: true if it is animated (cartoon, anime, stop-motion), false if it is live action.',
     'Numbers are plain integers. Leave out any field you are not fairly sure of.',
