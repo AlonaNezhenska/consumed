@@ -52,7 +52,7 @@ npm run e2e      # browser tests + accessibility checks (first time: npx playwri
   - **Gemma with your own key:** paste a Google AI Studio key in the app instead. The default model is `gemma-4-31b-it`. Titles, authors and types are sent to Google.
   - **Gemma on your computer:** install [Ollama](https://ollama.com), run `ollama pull gemma3`, and start Ollama with `OLLAMA_ORIGINS` set to the app's address. Nothing leaves your device.
 
-  Then tap “Sort into categories with AI” on your shelf. You see every suggestion and can change it before anything is saved.
+  Then use “Fill the rest with Gemma” in Settings → Missing details. You see every suggestion and can untick it before anything is saved.
 - **Backups:** Settings → Your data → Back up (JSON) saves everything, covers and notes included. Import shows what will change before saving.
 
 ## Keyboard

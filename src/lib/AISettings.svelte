@@ -24,7 +24,7 @@
       return;
     }
     saveAI({ provider: s.provider, key: s.key.trim(), model: s.model.trim() });
-    message = s.provider === 'off' ? 'AI sorting is off.' : 'Saved. Use “Sort into categories” on your shelf.';
+    message = s.provider === 'off' ? 'AI sorting is off.' : 'Saved. Use “Ask Gemma” under Missing details at the top of Settings.';
   }
 
   function forgetKey() {
@@ -73,7 +73,7 @@
     {#if s.provider !== 'off'}
       <ul class="facts">
         <li><strong>What's sent:</strong> type, title and author or director of the items you sort. Never notes, quotes, ratings or dates.</li>
-        <li><strong>When:</strong> only when you tap “Sort into categories” or “Ask Gemma”, and you see every suggestion before anything changes.</li>
+        <li><strong>When:</strong> only when you tap “Ask Gemma”, and you see every suggestion before anything changes.</li>
       </ul>
     {/if}
 

@@ -2,9 +2,6 @@
   import ViewTabs from './ViewTabs.svelte';
   import { ITEM_TYPES, MOODS, MOOD_ICONS, TYPE_ICONS, TYPE_LABELS, minutesWatched, wordsOf, type Item, type ItemType, type Mood } from './model';
   import { bigNumber, finished, hoursText, totals } from './insights';
-  import { GENRES } from './genres';
-  import { AIError, isReady, loadAI, suggestGenres } from './ai';
-  import { setGenres } from './db';
   import { navigate, routeHash } from './router.svelte';
   import Cover from './Cover.svelte';
   import MediaObject from './MediaObject.svelte';
@@ -556,57 +553,6 @@
     selected = null;
   }
 
-  // --- Sorting into categories with AI ---
-  let sorting = $state(false);
-  let progress = $state('');
-  let sortMessage = $state('');
-  let resort = $state(false);
-  let suggestions = $state<{ item: Item; genre: string; use: boolean }[] | null>(null);
-  const uncategorised = $derived(shown.filter((i) => !i.genre).length);
-  const ownGenres = $derived([...new Set(items.map((i) => i.genre).filter((g): g is string => !!g))]);
-  const genreChoices = $derived([...new Set([...GENRES, ...ownGenres])].sort((a, b) => a.localeCompare(b)));
-
-  async function sort() {
-    const settings = loadAI();
-    if (!isReady(settings)) {
-      sortMessage = 'setup';
-      return;
-    }
-    const todo = resort ? shown : shown.filter((i) => !i.genre);
-    if (todo.length === 0) {
-      sortMessage = 'Everything here already has a category.';
-      return;
-    }
-    sorting = true;
-    sortMessage = '';
-    suggestions = null;
-    progress = `Sorting 0 of ${todo.length}…`;
-    try {
-      const out = await suggestGenres(settings, todo, ownGenres, (d, t) => (progress = `Sorting ${d} of ${t}…`));
-      suggestions = todo
-        .filter((i) => out.has(i.id) && out.get(i.id) !== i.genre)
-        .map((item) => ({ item, genre: out.get(item.id)!, use: true }));
-      const missing = todo.length - out.size;
-      sortMessage = suggestions.length === 0
-        ? 'No new suggestions.'
-        : `${suggestions.length} suggestions. Check them, then apply.${missing > 0 ? ` ${missing} couldn't be sorted.` : ''}`;
-    } catch (e) {
-      sortMessage = e instanceof AIError ? e.message : 'Sorting failed. Try again.';
-    } finally {
-      sorting = false;
-      progress = '';
-    }
-  }
-
-  async function apply() {
-    if (!suggestions) return;
-    const chosen = new Map(suggestions.filter((s) => s.use).map((s) => [s.item.id, s.genre]));
-    await setGenres(chosen);
-    sortMessage = `${chosen.size} ${chosen.size === 1 ? 'item' : 'items'} sorted.`;
-    suggestions = null;
-    groupBy = 'genre';
-    onchanged();
-  }
 </script>
 
 {#if missing.total > dismissedAt}
@@ -791,40 +737,6 @@
       ondone={() => { decorating = false; selected = null; }}
     />
   {/if}
-
-  <section class="sorter" aria-labelledby="sort-title">
-    <h2 id="sort-title" class="visually-hidden">Sort into categories</h2>
-    <div class="sort-row">
-      <button type="button" class="primary" onclick={sort} disabled={sorting}>
-        {sorting ? 'Sorting…' : 'Sort into categories with AI'}
-      </button>
-      <label class="small-check"><input type="checkbox" bind:checked={resort} /> Re-sort ones with a category</label>
-    </div>
-    <p class="hint" role="status">
-      {#if progress}{progress}{:else if sortMessage === 'setup'}
-        Set up Gemma in <a href={routeHash.settings} onclick={(e) => { e.preventDefault(); navigate(routeHash.settings); }}>Settings → AI categories</a> first. You can also pick categories yourself when editing.
-      {:else if sortMessage}{sortMessage}{:else if uncategorised}{uncategorised} without a category.{/if}
-    </p>
-
-    {#if suggestions && suggestions.length}
-      <ul class="suggestions">
-        {#each suggestions as s, i (s.item.id)}
-          <li>
-            <input type="checkbox" id={`sg-${i}`} bind:checked={s.use} />
-            <label for={`sg-${i}`} class="sg-title">{s.item.title}{#if s.item.genre} <span class="was">(was {s.item.genre})</span>{/if}</label>
-            <label class="visually-hidden" for={`sg-g-${i}`}>Category for {s.item.title}</label>
-            <select id={`sg-g-${i}`} bind:value={s.genre}>
-              {#each genreChoices as g (g)}<option value={g}>{g}</option>{/each}
-            </select>
-          </li>
-        {/each}
-      </ul>
-      <div class="sort-row">
-        <button type="button" class="primary" onclick={apply}>Apply {suggestions.filter((s) => s.use).length}</button>
-        <button type="button" class="link" onclick={() => { suggestions = null; sortMessage = 'Nothing changed.'; }}>Cancel</button>
-      </div>
-    {/if}
-  </section>
 
   <div class="wall" bind:clientWidth={wallWidth}>
   {#each groups as g (g.key)}
@@ -1085,14 +997,6 @@
   }
 
   .switch,
-  .small-check {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: var(--target);
-    cursor: pointer;
-  }
-
   .switch {
     flex-basis: 100%;
     font-weight: 600;
@@ -1152,17 +1056,6 @@
     background: var(--bg);
   }
 
-  .sorter {
-    margin-bottom: var(--space-5);
-  }
-
-  .sort-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-3);
-  }
-
   button {
     min-height: var(--target);
     cursor: pointer;
@@ -1187,41 +1080,6 @@
     background: none;
     color: var(--accent);
     text-decoration: underline;
-  }
-
-  .suggestions {
-    margin: var(--space-3) 0;
-    padding: 0;
-    list-style: none;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-  }
-
-  .suggestions li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-3);
-    padding: var(--space-2) var(--space-3);
-  }
-
-  .suggestions li + li {
-    border-top: 1px solid var(--border);
-  }
-
-  .sg-title {
-    flex: 1 1 10rem;
-    min-height: var(--target);
-    display: flex;
-    align-items: center;
-    cursor: pointer;
-  }
-
-  .was {
-    margin-left: var(--space-1);
-    color: var(--text-muted);
-    font-size: var(--text-sm);
   }
 
   .shelf {
@@ -1614,7 +1472,6 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
-
 
   .more-filters {
     display: flex;
