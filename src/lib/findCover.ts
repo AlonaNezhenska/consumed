@@ -26,6 +26,8 @@ export interface Found {
   /** One of the app's categories (GENRES), when the source's genres say which. */
   genre?: string;
   animated?: boolean;
+  /** Films: running time. Series: the usual episode length. */
+  minutes?: number;
 }
 
 const year = (d?: string) => d?.slice(0, 4);
@@ -38,13 +40,14 @@ const categoryOf = (r: Pick<MediaResult, 'genre' | 'genres'>) => {
  * Cover, creator and category: from the source it came from first, then a
  * search by title. Stops as soon as it has what it was asked for. Never throws.
  */
-export async function findCover(q: CoverQuery, need: { cover?: boolean; genre?: boolean } = { cover: true, genre: true }): Promise<Found> {
+export async function findCover(q: CoverQuery, need: { cover?: boolean; genre?: boolean; minutes?: boolean } = { cover: true, genre: true }): Promise<Found> {
   const out: Found = { cover: null };
-  const done = () => (!need.cover || !!out.cover) && (!need.genre || !!out.genre);
+  const done = () => (!need.cover || !!out.cover) && (!need.genre || !!out.genre) && (!need.minutes || !!out.minutes);
   const take = async (r: MediaResult | null | undefined) => {
     if (!r) return;
     if (!out.creator && r.creator) out.creator = r.creator;
     if (r.animated || isAnimated(r.genres ?? [])) out.animated = true;
+    if (need.minutes && !out.minutes && r.minutes && r.category === q.category) out.minutes = r.minutes;
     if (need.genre && !out.genre) {
       const g = categoryOf(r);
       if (g) out.genre = g;
@@ -99,23 +102,26 @@ export const vagueGenre = (i: Item) =>
   i.genre === 'Literary fiction' && !!i.meta?.genres?.length && i.meta.genres.every((g) => /^\s*(fiction|novel|general)\s*$/i.test(g));
 
 const needsGenre = (i: Item) => !i.genre || vagueGenre(i);
+/** Films without a running time, series without an episode length. */
+export const needsMinutes = (i: Item) => (i.type === 'movie' || i.type === 'series') && !i.minutes;
 
 /** Things without a cover or a category, newest first. */
 export const missingDetails = (items: readonly Item[]) =>
-  items.filter((i) => (!i.cover || needsGenre(i)) && i.deletedAt === undefined).sort((a, b) => b.createdAt - a.createdAt);
+  items.filter((i) => (!i.cover || needsGenre(i) || needsMinutes(i)) && i.deletedAt === undefined).sort((a, b) => b.createdAt - a.createdAt);
 
 /** Looks things up one at a time (gently on the sources) and fills only what's empty. */
 export async function fillDetails(
   items: readonly Item[],
   onProgress: (done: number, covers: number, genres: number) => void,
   signal?: AbortSignal,
-): Promise<{ covers: number; genres: number }> {
+): Promise<{ covers: number; genres: number; lengths: number }> {
   let covers = 0;
   let genres = 0;
+  let lengths = 0;
   let done = 0;
   for (const i of items) {
     if (signal?.aborted) break;
-    const r = await findCover(queryFor(i), { cover: !i.cover, genre: needsGenre(i) });
+    const r = await findCover(queryFor(i), { cover: !i.cover, genre: needsGenre(i), minutes: needsMinutes(i) });
     if (r.cover && !i.cover) {
       try {
         await setCover(i.id, r.cover);
@@ -125,11 +131,13 @@ export async function fillDetails(
       }
     }
     const newGenre = r.genre && needsGenre(i) && r.genre !== i.genre;
-    if (newGenre || (r.creator && !i.creator) || (r.animated && !i.animated)) {
-      await fillBlanks(i.id, { ...(newGenre ? { genre: r.genre } : {}), ...(r.creator ? { creator: r.creator } : {}), ...(r.animated ? { animated: true } : {}) }, vagueGenre(i));
+    const newMinutes = r.minutes && needsMinutes(i) ? r.minutes : undefined;
+    if (newGenre || (r.creator && !i.creator) || (r.animated && !i.animated) || newMinutes) {
+      await fillBlanks(i.id, { ...(newGenre ? { genre: r.genre } : {}), ...(r.creator ? { creator: r.creator } : {}), ...(r.animated ? { animated: true } : {}), ...(newMinutes ? { minutes: newMinutes } : {}) }, vagueGenre(i));
       if (newGenre) genres++;
+      if (newMinutes) lengths++;
     }
     onProgress(++done, covers, genres);
   }
-  return { covers, genres };
+  return { covers, genres, lengths };
 }

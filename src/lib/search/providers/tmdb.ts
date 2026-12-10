@@ -16,6 +16,13 @@ const GENRES: Record<number, string> = {
 const IMG = 'https://image.tmdb.org/t/p/w342';
 const poster = (p: unknown) => (typeof p === 'string' && /^\/[\w-]{5,60}\.(jpg|png)$/.test(p) ? `${IMG}${p}` : undefined);
 const ID = /^(movie|tv)\/\d{1,10}$/;
+const SEASON_ID = /^tv\/(\d{1,10})\/season\/(\d{1,3})$/;
+
+/** The usual episode length: the middle of the episodes' running times. */
+export function typicalRuntime(runtimes: unknown[]): number | undefined {
+  const ok = runtimes.filter((n): n is number => typeof n === 'number' && n > 0 && n <= 1000).sort((a, b) => a - b);
+  return ok.length ? Math.round(ok[Math.floor(ok.length / 2)]!) : undefined;
+}
 
 function call(path: string, params: Record<string, string>, ctx: Context) {
   const key = ctx.env.TMDB_API_KEY ?? '';
@@ -61,6 +68,34 @@ export function parseTmdbSearch(data: unknown): MediaResult[] {
   return out;
 }
 
+/** One season as its own entry: the show's genres and look, the season's own episodes and poster. */
+export function parseTmdbSeason(showData: unknown, seasonData: unknown, n: number): MediaResult | null {
+  const show = parseTmdbDetails('tv', showData);
+  const s = obj(seasonData);
+  if (!show) return null;
+  const name = text(s.name) ?? `Season ${n}`;
+  const episodes = arr(s.episodes).map(obj);
+  const m: MediaResult = {
+    ...show,
+    key: `tmdb:${show.providerId}/season/${n}`,
+    providerId: `${show.providerId}/season/${n}`,
+    title: `${show.title}: ${name}`,
+    released: date(s.air_date) ?? show.released,
+    coverUrl: poster(s.poster_path) ?? show.coverUrl,
+    url: `${show.url}/season/${n}`,
+  };
+  delete m.relations;
+  delete m.altTitles;
+  const desc = longText(s.overview);
+  if (desc) m.description = desc;
+  if (episodes.length) m.episodes = Math.min(episodes.length, 2000);
+  else delete m.episodes;
+  const minutes = typicalRuntime(episodes.map((e) => e.runtime)) ?? show.minutes;
+  if (minutes) m.minutes = minutes;
+  else delete m.minutes;
+  return m;
+}
+
 export function parseTmdbDetails(kind: 'movie' | 'tv', data: unknown, collection?: unknown): MediaResult | null {
   const r = obj(data);
   const m = base(r, kind);
@@ -92,7 +127,8 @@ export function parseTmdbDetails(kind: 'movie' | 'tv', data: unknown, collection
     if (creators.length) m.creator = creators.join(', ');
     const episodes = count(r.number_of_episodes, 10_000);
     if (episodes) m.episodes = episodes;
-    const minutes = count(arr(r.episode_run_time)[0], 1000);
+    // TMDB often leaves episode_run_time empty now; the latest episode's runtime is the next best.
+    const minutes = count(arr(r.episode_run_time)[0], 1000) ?? typicalRuntime([obj(r.last_episode_to_air).runtime, obj(r.next_episode_to_air).runtime]);
     if (minutes) m.minutes = minutes;
     // Seasons are their own entries, so each can have its own rating and progress.
     for (const s of arr(r.seasons).map(obj).slice(0, 20)) {
@@ -128,6 +164,12 @@ export const tmdb: Provider = {
     return parseTmdbSearch(data);
   },
   async details(providerId, ctx) {
+    const season = SEASON_ID.exec(providerId);
+    if (season) {
+      const [, show, n] = season as unknown as [string, string, string];
+      const [showData, seasonData] = await Promise.all([call(`/tv/${show}`, {}, ctx), call(`/tv/${show}/season/${n}`, {}, ctx)]);
+      return parseTmdbSeason(showData, seasonData, Number(n));
+    }
     if (!ID.test(providerId)) return null;
     const [kind, id] = providerId.split('/') as ['movie' | 'tv', string];
     const data = await call(`/${kind}/${id}`, { append_to_response: kind === 'movie' ? 'credits,external_ids' : 'external_ids' }, ctx);

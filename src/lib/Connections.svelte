@@ -104,9 +104,9 @@
       let other = findByHint(library, h);
       if (!other) {
         const type = h.category && (ITEM_TYPES as readonly string[]).includes(h.category) ? h.category : item.type;
-        const found = await findCover({ title: h.title, category: type, provider: h.provider, providerId: h.providerId, coverUrl: h.coverUrl, released: h.released });
+        const found = await findCover({ title: h.title, category: type, provider: h.provider, providerId: h.providerId, coverUrl: h.coverUrl, released: h.released }, { cover: true, genre: true, minutes: type === 'movie' || type === 'series' });
         other = await addItem({
-          type, title: h.title, status, dateFinished: today(), ...(found.creator ? { creator: found.creator } : {}), ...(found.genre ? { genre: found.genre } : {}), ...(found.animated ? { animated: true } : {}),
+          type, title: h.title, status, dateFinished: today(), ...(found.creator ? { creator: found.creator } : {}), ...(found.genre ? { genre: found.genre } : {}), ...(found.animated ? { animated: true } : {}), ...(found.minutes && (type === 'movie' || type === 'series') ? { minutes: found.minutes } : {}),
           meta: {
             ...(h.provider && h.providerId ? { source: { provider: h.provider, id: h.providerId } } : {}),
             ...(h.released ? { released: h.released } : {}),

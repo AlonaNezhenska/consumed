@@ -2,7 +2,7 @@
   import { lookupSetting, setLookup } from './lookupSetting.svelte';
   import { TYPE_LABELS, type Item } from './model';
   import { listItems } from './db';
-  import { fillDetails, missingDetails, vagueGenre } from './findCover';
+  import { fillDetails, missingDetails, needsMinutes, vagueGenre } from './findCover';
   import { sourceStatus, type SourceStatus } from './search/client';
 
   let { onchanged = () => {} }: { onchanged?: () => void } = $props();
@@ -25,10 +25,11 @@
     stop = new AbortController();
     const total = missing.length;
     const got = await fillDetails(missing, (done, c, g) => (progress = `Looked at ${done} of ${total}. Found ${c} ${c === 1 ? 'cover' : 'covers'} and ${g} ${g === 1 ? 'category' : 'categories'}.`), stop.signal);
+    const lengths = got.lengths ? ` and ${got.lengths} ${got.lengths === 1 ? 'length' : 'lengths'}` : '';
     filling = false;
-    progress = `Found ${got.covers} ${got.covers === 1 ? 'cover' : 'covers'} and ${got.genres} ${got.genres === 1 ? 'category' : 'categories'}. Anything still missing can be set by hand on its page${''}.`;
+    progress = `Found ${got.covers} ${got.covers === 1 ? 'cover' : 'covers'}, ${got.genres} ${got.genres === 1 ? 'category' : 'categories'}${lengths}. Anything still missing can be set by hand on its page.`;
     await countMissing();
-    if (got.covers || got.genres) onchanged();
+    if (got.covers || got.genres || got.lengths) onchanged();
   }
   let status = $state<SourceStatus | null>(null);
   let checking = $state(false);
@@ -74,7 +75,7 @@
     <div class="card sources">
       <h3>Missing covers and categories</h3>
       <p class="note">
-        {missing.filter((i) => !i.cover).length} without a cover, {missing.filter((i) => !i.genre || vagueGenre(i)).length} without a clear category, such as related titles added before these were looked up.
+        {missing.filter((i) => !i.cover).length} without a cover, {missing.filter((i) => !i.genre || vagueGenre(i)).length} without a clear category, {missing.filter(needsMinutes).length} films or series without a length, such as related titles added before these were looked up.
         Look them up by title? Only empty fields are filled; nothing you've set changes.
       </p>
       <p class="note" role="status">{progress}</p>

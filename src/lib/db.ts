@@ -423,7 +423,7 @@ export async function saveNotebook(id: string, pages: Page[], database: Consumed
 
 /** Sets categories for many items at once (from AI or lookup suggestions). */
 /** Fills a category or creator only where it's empty; never overwrites what you typed. */
-export async function fillBlanks(id: string, v: { genre?: string; creator?: string; animated?: boolean }, replaceVagueGenre = false, database: ConsumedDB = db): Promise<void> {
+export async function fillBlanks(id: string, v: { genre?: string; creator?: string; animated?: boolean; minutes?: number }, replaceVagueGenre = false, database: ConsumedDB = db): Promise<void> {
   await database.items.where('id').equals(id).modify((item) => {
     let changed = false;
     if (v.genre && (!item.genre || (replaceVagueGenre && item.genre === 'Literary fiction')) && v.genre.length <= LIMITS.genre) {
@@ -432,6 +432,10 @@ export async function fillBlanks(id: string, v: { genre?: string; creator?: stri
     }
     if (v.animated && !item.animated && (item.type === 'movie' || item.type === 'series')) {
       item.animated = true;
+      changed = true;
+    }
+    if (v.minutes && !item.minutes && (item.type === 'movie' || item.type === 'series') && Number.isInteger(v.minutes) && v.minutes > 0 && v.minutes <= 100_000) {
+      item.minutes = v.minutes;
       changed = true;
     }
     if (v.creator && !item.creator && v.creator.trim().length <= LIMITS.creator) {

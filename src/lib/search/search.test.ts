@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { parseGoogleBooks, parseOpenLibrary } from './providers/books';
-import { parseTmdbDetails, parseTmdbSearch } from './providers/tmdb';
+import { parseTmdbDetails, parseTmdbSearch, parseTmdbSeason, typicalRuntime } from './providers/tmdb';
 import { parseIgdbGame } from './providers/games';
 import { parseItunes, parseListenNotes } from './providers/audio';
 import { abstractFrom, parseCrossref, parseOpenAlex } from './providers/papers';
@@ -242,5 +242,27 @@ describe('what is kept with an item', () => {
     expect(findDuplicate(items, { ...result, provider: 'openlibrary', providerId: 'OL1W', category: 'book', title: 'Hobbit', also: [], identifiers: {} })?.id).toBe('2');
     expect(findDuplicate(items, { ...result, provider: 'itunes', providerId: 'x', also: [], identifiers: {}, title: 'Other' })).toBeUndefined();
     expect(findByHint(items, { title: 'adventure time', category: 'series' })?.id).toBe('1');
+  });
+});
+
+describe('TMDB episode lengths and seasons', () => {
+  it('reads a show’s episode length from its latest episode when TMDB leaves the usual field empty', () => {
+    const m = parseTmdbDetails('tv', { id: 60625, name: 'Rick and Morty', first_air_date: '2013-12-02', genres: [{ name: 'Animation' }, { name: 'Comedy' }], episode_run_time: [], last_episode_to_air: { runtime: 23 }, next_episode_to_air: { runtime: 25 } });
+    expect(m?.minutes).toBe(25);
+    expect(m?.animated).toBe(true);
+  });
+
+  it('makes one season its own entry, with the show’s genres and the usual episode length', () => {
+    const show = { id: 15260, name: 'Adventure Time', first_air_date: '2010-04-05', genres: [{ name: 'Animation' }, { name: 'Sci-Fi & Fantasy' }], poster_path: '/showposter1.jpg' };
+    const season = { name: 'Season 2', air_date: '2010-10-11', poster_path: '/seasonposter2.jpg', episodes: [{ runtime: 11 }, { runtime: 11 }, { runtime: 22 }, { runtime: null }] };
+    const m = parseTmdbSeason(show, season, 2);
+    expect(m).toMatchObject({ title: 'Adventure Time: Season 2', providerId: 'tv/15260/season/2', category: 'series', episodes: 4, minutes: 11, animated: true, released: '2010-10-11' });
+    expect(m?.coverUrl).toContain('seasonposter2');
+    expect(m?.relations).toBeUndefined();
+  });
+
+  it('takes the middle running time, ignoring nonsense', () => {
+    expect(typicalRuntime([22, 11, 11, -3, 'x', 5000])).toBe(11);
+    expect(typicalRuntime([])).toBeUndefined();
   });
 });
