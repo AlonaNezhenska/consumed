@@ -32,6 +32,23 @@ test('revisiting and moods: picked in the form, shown on the item, filtered on t
   expect(titles.join(' ').indexOf('Alien')).toBeLessThan(titles.join(' ').indexOf('Howl'));
 });
 
+test('the shelf can be searched', async ({ page }) => {
+  await page.goto('/#/library');
+  await addItem(page, 'Spirited Away', 'Movie');
+  await addItem(page, 'Dune');
+  await page.goto('/#/shelf');
+  const search = page.getByRole('searchbox', { name: 'Search your shelf' });
+  await search.fill('spirit');
+  await expect(page.getByRole('status').filter({ hasText: 'match' })).toContainText('1 match for “spirit”');
+  await expect(page.getByRole('link', { name: /Spirited Away/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Dune/ })).toHaveCount(0);
+  await search.fill('nothing like this');
+  await expect(page.getByText('Nothing on your shelf matches')).toBeVisible();
+  await search.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(page.getByRole('link', { name: /^Dune/ })).toBeVisible();
+});
+
 test('a series can be followed episode by episode', async ({ page }) => {
   await page.goto('/#/library');
   await page.getByRole('button', { name: 'Add', exact: true }).click();

@@ -17,6 +17,7 @@
   import { addToGroup, combineGroups, createGroup } from './db';
   import { groupIndex, suggestName, type Group } from './groups';
   import { GOTO_KEY, dismissNotice, missingSummary, noticeDismissedAt } from './missing';
+  import { matchesQuery } from './library';
 
   /** Everything finished, shown as covers on shelves. */
   interface Props {
@@ -139,6 +140,9 @@
   let anim = $state<'' | 'only' | 'none'>('');
   let tag = $state('');
   let year = $state('');
+  let query = $state('');
+  let searchBox = $state<HTMLInputElement>();
+  const searching = $derived(query.trim() !== '');
   const presentMoods = $derived(MOODS.filter((m) => done.some((i) => i.moods?.includes(m))));
   const presentTags = $derived([...new Set(done.flatMap((i) => i.tags))].sort((a, b) => collator.compare(a, b)));
   const presentYears = $derived([...new Set(done.map((i) => i.dateFinished.slice(0, 4)))].sort().reverse());
@@ -162,7 +166,8 @@
         (!audio || (audio === 'only' ? i.audiobook === true : i.audiobook !== true)) &&
         (!anim || (anim === 'only' ? i.animated === true : i.animated !== true)) &&
         (!tag || i.tags.includes(tag)) &&
-        (!year || i.dateFinished.startsWith(year)),
+        (!year || i.dateFinished.startsWith(year)) &&
+        matchesQuery(i, query),
     ),
   );
   const sum = $derived(totals(shown, includeAudio));
@@ -600,6 +605,34 @@
   </section>
   <p class="fine">Words are estimated from pages (250 a page) when there's no word count. Add pages, words or minutes under “More details” when you edit an item.</p>
 
+  <div class="search" role="search">
+    <label for="shelf-q" class="visually-hidden">Search your shelf</label>
+    <span class="glass" aria-hidden="true">⌕</span>
+    <input
+      id="shelf-q"
+      type="search"
+      bind:this={searchBox}
+      bind:value={query}
+      placeholder="Search the shelf: titles, people, notes, tags"
+      autocomplete="off"
+      enterkeyhint="search"
+      onkeydown={(e) => { if (e.key === 'Escape' && query) { e.preventDefault(); query = ''; } }}
+    />
+    {#if query}
+      <button type="button" class="clear" onclick={() => { query = ''; searchBox?.focus(); }} aria-label="Clear search">✕</button>
+    {/if}
+  </div>
+  {#if searching}
+    <p class="found" role="status">
+      {#if shown.length}
+        {shown.length} {shown.length === 1 ? 'match' : 'matches'} for “{query.trim()}”
+      {:else}
+        Nothing on your shelf matches “{query.trim()}”.
+        <button type="button" class="link" onclick={() => { query = ''; searchBox?.focus(); }}>Clear search</button>
+      {/if}
+    </p>
+  {/if}
+
   <div class="filters" role="group" aria-label="Show">
     <button type="button" class="chip" aria-pressed={types.length === 0} onclick={() => (types = [])}>All</button>
     {#each presentTypes as t (t)}
@@ -739,7 +772,7 @@
   {/if}
 
   <div class="wall" bind:clientWidth={wallWidth}>
-  {#each groups as g (g.key)}
+  {#each searching ? groups.filter((x) => x.list.length) : groups as g (g.key)}
     {@const id = shelfId(g.key)}
     {@const th = themeFor(id)}
     {@const pieces = layout.shelves[id] ?? []}
@@ -1014,6 +1047,50 @@
     flex-wrap: wrap;
     gap: var(--space-2);
     margin: var(--space-4) 0 var(--space-3);
+  }
+
+  .search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin-top: var(--space-4);
+  }
+
+  .glass {
+    position: absolute;
+    left: var(--space-3);
+    color: var(--text-muted);
+    font-size: 1.25rem;
+    pointer-events: none;
+  }
+
+  .search input {
+    width: 100%;
+    min-height: var(--target);
+    padding: var(--space-2) var(--target) var(--space-2) calc(var(--space-3) + 1.5rem);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+  }
+
+  .search input::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  .clear {
+    position: absolute;
+    right: 0;
+    width: var(--target);
+    height: var(--target);
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: transparent;
+    color: var(--text-muted);
+  }
+
+  .found {
+    margin: var(--space-2) 0 0;
+    color: var(--text-muted);
   }
 
   .chip {
