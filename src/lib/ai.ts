@@ -1,7 +1,9 @@
 /**
  * Optional AI sorting into categories, with Gemma. OFF by default.
  *
- * Two ways to run it:
+ * Three ways to run it:
+ *   - Built into the app (the default): this app's server asks Gemma with
+ *     its own key (GEMINI_API_KEY), so there is nothing to set up.
  *   - Google AI Studio (generativelanguage.googleapis.com) with the user's
  *     own API key. Titles, authors and types are sent to Google.
  *   - Ollama on this computer (localhost:11434). Nothing leaves the device.
@@ -14,7 +16,7 @@ import { GENRES, canonicalGenre } from './genres';
 import type { Item } from './model';
 import { TYPE_LABELS } from './model';
 
-export type AIProvider = 'off' | 'google' | 'ollama';
+export type AIProvider = 'off' | 'app' | 'google' | 'ollama';
 
 export interface AISettings {
   provider: AIProvider;
@@ -25,6 +27,7 @@ export interface AISettings {
 
 const KEY = 'consumed:ai';
 export const DEFAULT_MODELS: Record<Exclude<AIProvider, 'off'>, string> = {
+  app: 'gemma-3-27b-it',
   google: 'gemma-3-27b-it',
   ollama: 'gemma3',
 };
@@ -34,13 +37,14 @@ const KEY_RE = /^[A-Za-z0-9_-]{20,100}$/;
 const BATCH = 40;
 const TIMEOUT_MS = 60_000;
 
-export const blankAI = (): AISettings => ({ provider: 'off', key: '', model: '' });
+/** Nothing chosen yet: Gemma built into the app. */
+export const blankAI = (): AISettings => ({ provider: 'app', key: '', model: '' });
 
 export function loadAI(): AISettings {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Partial<AISettings> | null;
     if (!raw || typeof raw !== 'object') return blankAI();
-    const provider = raw.provider === 'google' || raw.provider === 'ollama' ? raw.provider : 'off';
+    const provider = raw.provider === 'google' || raw.provider === 'ollama' || raw.provider === 'off' ? raw.provider : 'app';
     return {
       provider,
       key: typeof raw.key === 'string' && KEY_RE.test(raw.key) ? raw.key : '',
@@ -53,7 +57,7 @@ export function loadAI(): AISettings {
 
 export function saveAI(s: AISettings): void {
   try {
-    if (s.provider === 'off' && !s.key) localStorage.removeItem(KEY);
+    if (s.provider === 'app' && !s.key && !s.model) localStorage.removeItem(KEY);
     else localStorage.setItem(KEY, JSON.stringify(s));
   } catch {
     /* storage unavailable */
@@ -65,7 +69,7 @@ export const isValidModel = (m: string) => MODEL_RE.test(m.trim());
 
 export function isReady(s: AISettings): boolean {
   if (s.provider === 'google') return isValidKey(s.key);
-  return s.provider === 'ollama';
+  return s.provider === 'ollama' || s.provider === 'app';
 }
 
 export class AIError extends Error {}
@@ -138,6 +142,28 @@ async function post(url: string, body: unknown, headers: Record<string, string>,
 }
 
 export async function ask(s: AISettings, prompt: string, f: Fetch = fetch): Promise<string> {
+  if (s.provider === 'app') {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS + 5_000);
+    try {
+      const res = await f('/api/ai', {
+        method: 'POST',
+        signal: ctrl.signal,
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt }),
+      });
+      const data = (await res.json().catch(() => null)) as { text?: unknown; error?: unknown } | null;
+      if (res.status === 503 || res.status === 404) throw new AIError('Gemma isn’t built into this copy of the app yet (GEMINI_API_KEY isn’t set on the server). You can use your own key under Settings → AI categories.');
+      if (!res.ok) throw new AIError(typeof data?.error === 'string' ? data.error : 'Gemma had a problem. Try again later.');
+      return typeof data?.text === 'string' ? data.text : '';
+    } catch (e) {
+      if (e instanceof AIError) throw e;
+      throw new AIError("Couldn't reach Gemma. Check your connection and try again.");
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   if (s.provider === 'google') {
     const model = isValidModel(s.model) ? s.model.trim() : DEFAULT_MODELS.google;
     const data = await post(

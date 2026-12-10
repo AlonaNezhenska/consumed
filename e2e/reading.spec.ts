@@ -159,10 +159,11 @@ test('shelf filters by type and AI setup is explained', async ({ page }) => {
   await expect(shelf.getByRole('link')).toHaveCount(3);
 
   await page.getByRole('button', { name: 'Sort into categories with AI' }).click();
-  await expect(page.getByText(/Set up Gemma in/)).toBeVisible();
+  // Gemma is built in, so there's nothing to set up first.
+  await expect(page.getByText('Everything here already has a category.')).toBeVisible();
 
   await page.goto('/#/settings');
-  await page.getByText('Gemma on Google AI Studio').click();
+  await page.getByText('Gemma with your own key').click();
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText(/doesn’t look like an API key/)).toBeVisible();
   await noViolations(page, 'AI settings');

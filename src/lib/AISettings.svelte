@@ -6,9 +6,10 @@
   let message = $state('');
 
   const PROVIDERS: { value: AIProvider; label: string; hint: string }[] = [
-    { value: 'off', label: 'Off', hint: 'Nothing is sent. You can still pick categories yourself.' },
-    { value: 'google', label: 'Gemma on Google AI Studio', hint: 'Needs a free API key from aistudio.google.com. Titles go to Google.' },
+    { value: 'app', label: 'Gemma, built in', hint: 'Nothing to set up. Titles go to Google through this app.' },
+    { value: 'google', label: 'Gemma with your own key', hint: 'A free API key from aistudio.google.com, for your own limits. Titles go to Google.' },
     { value: 'ollama', label: 'Gemma on this computer (Ollama)', hint: 'Runs locally. Nothing leaves your device.' },
+    { value: 'off', label: 'Off', hint: 'Nothing is sent. You can still fill things in yourself.' },
   ];
 
   function save() {
@@ -63,14 +64,16 @@
       </p>
     {/if}
 
-    {#if s.provider !== 'off'}
+    {#if s.provider === 'google' || s.provider === 'ollama'}
       <div class="field">
         <label for="ai-model">Model <span class="opt">(optional)</span></label>
         <input id="ai-model" bind:value={s.model} placeholder={DEFAULT_MODELS[s.provider]} autocomplete="off" spellcheck="false" />
       </div>
+    {/if}
+    {#if s.provider !== 'off'}
       <ul class="facts">
         <li><strong>What's sent:</strong> type, title and author or director of the items you sort. Never notes, quotes, ratings or dates.</li>
-        <li><strong>When:</strong> only when you tap “Sort into categories” on your shelf, and you see every suggestion before anything changes.</li>
+        <li><strong>When:</strong> only when you tap “Sort into categories” or “Ask Gemma”, and you see every suggestion before anything changes.</li>
       </ul>
     {/if}
 

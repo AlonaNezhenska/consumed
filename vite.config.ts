@@ -93,8 +93,30 @@ const searchApi = (): Plugin => {
   let env: Record<string, string> = {};
   const middleware: Connect.NextHandleFunction = (req, res, next) => {
     if (!req.url?.startsWith('/api/')) return next();
-    const request = new Request(`http://${req.headers.host ?? 'localhost'}${req.url}`, { method: req.method });
-    handleApi(request, {
+    void (async () => {
+    // POST /api/ai needs its body and headers; anything else is a plain GET.
+    let body: Buffer | undefined;
+    if (req.method === 'POST') {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      for await (const c of req) {
+        size += (c as Buffer).length;
+        if (size > 100_000) {
+          res.statusCode = 413;
+          res.end();
+          return;
+        }
+        chunks.push(c as Buffer);
+      }
+      body = Buffer.concat(chunks);
+    }
+    const headers = new Headers();
+    for (const h of ['content-type', 'origin']) {
+      const v = req.headers[h];
+      if (typeof v === 'string') headers.set(h, v);
+    }
+    const request = new Request(`http://${req.headers.host ?? 'localhost'}${req.url}`, { method: req.method, headers, ...(body ? { body } : {}) });
+    await handleApi(request, {
       env,
       client: req.socket.remoteAddress,
       // A name that points inside a private network is never fetched.
@@ -117,6 +139,10 @@ const searchApi = (): Plugin => {
         res.statusCode = 502;
         res.end();
       });
+    })().catch(() => {
+      res.statusCode = 400;
+      res.end();
+    });
   };
   return {
     name: 'consumed-search-api',

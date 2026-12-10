@@ -47,8 +47,9 @@ npm run e2e      # browser tests + accessibility checks (first time: npx playwri
 - **Collections and Universes:** Collections lists your groups, and you can make new ones there. Universes gathers everything joined by links (sequels, seasons, spin-offs, adaptations) in release order, with how much you've finished.
 - **Search keys:** TMDB, IGDB, Google Books and Listen Notes switch on when their keys are added on the server (see `.env.example`; `npm run keys` checks them). Settings → Lookup shows which sources are on.
 - **Groups:** things that belong together (a show and its spin-offs, a book series) can stand as one stack on your shelf. Tap **Group things**, choose them, and name the group. Hover a stack to fan it out; open it to see everything spread out, then rename it, give it a cover (your own image or one of its members'), reorder it, divide it into a new group, combine it with another, add more, or ungroup. Linked items can also be grouped from an item's Connections.
-- **Categories with AI (optional, off by default):** Settings → AI categories. Pick one:
-  - **Gemma on Google AI Studio:** get a free API key at aistudio.google.com and paste it in. The default model is `gemma-3-27b-it`. Titles, authors and types are sent to Google.
+- **Gemma fills in what's missing:** categories, word counts, episodes, lengths and the Animated mark, each one approved before it's saved. Only type, title and creator are sent, and only when you press the button. Settings → AI categories:
+  - **Gemma, built in (default):** the app's server asks Gemma with its own key. Put `GEMINI_API_KEY` (free from aistudio.google.com/apikey) in `.env`, or in the host's environment; it never reaches the browser. The server only passes on this app's own two questions, from its own pages, a few a minute per visitor.
+  - **Gemma with your own key:** paste a Google AI Studio key in the app instead. The default model is `gemma-3-27b-it`. Titles, authors and types are sent to Google.
   - **Gemma on your computer:** install [Ollama](https://ollama.com), run `ollama pull gemma3`, and start Ollama with `OLLAMA_ORIGINS` set to the app's address. Nothing leaves your device.
 
   Then tap “Sort into categories with AI” on your shelf. You see every suggestion and can change it before anything is saved.
