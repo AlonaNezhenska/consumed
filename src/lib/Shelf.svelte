@@ -17,7 +17,7 @@
   import DecorLayer from './decor/DecorLayer.svelte';
   import DecorPanel from './decor/DecorPanel.svelte';
   import GroupView from './GroupView.svelte';
-  import { addToGroup, createGroup } from './db';
+  import { addToGroup, combineGroups, createGroup } from './db';
   import { groupIndex, suggestName, type Group } from './groups';
 
   /** Everything finished, shown as covers on shelves. */
@@ -291,30 +291,126 @@
   }
 
   // --- Moving books, films and everything else along the shelves ---
-  let bookDrag = $state<{ id: string; shelf: string; pointer: number; sx: number; sy: number; dx: number; dy: number; moved: boolean } | null>(null);
+  /**
+   * Dragging a book. While decorating it moves it along the shelves; otherwise
+   * ('join') it can be dropped onto a collection's stack to go into it.
+   * On touch, 'join' starts only after holding still a moment, so the page still scrolls.
+   */
+  let bookDrag = $state<{ id: string; shelf: string; pointer: number; sx: number; sy: number; dx: number; dy: number; moved: boolean; mode: 'decor' | 'join'; armed: boolean } | null>(null);
+  /** The collection under a dragged book, lit up as the place it would go. */
+  let dropGroup = $state<string | null>(null);
+  let joinMessage = $state('');
+  let joinTimer: ReturnType<typeof setTimeout> | null = null;
+  let holdTimer: ReturnType<typeof setTimeout> | null = null;
+  let justDragged = false;
+
+  function say(m: string) {
+    joinMessage = m;
+    if (joinTimer) clearTimeout(joinTimer);
+    joinTimer = setTimeout(() => (joinMessage = ''), 3500);
+  }
+
+  function groupUnder(x: number, y: number, self: string): string | null {
+    const el = document.elementsFromPoint(x, y).map((n) => (n as HTMLElement).closest<HTMLElement>('[data-group]')).find(Boolean);
+    const g = el?.dataset.group ?? null;
+    return g && g !== stackAt.get(self)?.id ? g : null;
+  }
+
+  function cancelBookDrag() {
+    if (holdTimer) clearTimeout(holdTimer);
+    holdTimer = null;
+    bookDrag = null;
+    dropGroup = null;
+  }
+
+  // While a touch drag is under way the page mustn't scroll beneath it.
+  $effect(() => {
+    const stop = (ev: TouchEvent) => {
+      if (bookDrag?.mode === 'join' && bookDrag.armed) ev.preventDefault();
+    };
+    window.addEventListener('touchmove', stop, { passive: false });
+    return () => window.removeEventListener('touchmove', stop);
+  });
+
+  async function joinGroup(dragged: string, into: string) {
+    const target = stacks.find((g) => g.id === into);
+    if (!target) return;
+    const own = stackAt.get(dragged);
+    try {
+      if (own) await combineGroups(into, own.id);
+      else await addToGroup(into, [dragged]);
+      say(own ? `Put “${own.name}” into “${target.name}”.` : `Added “${itemById.get(dragged)?.title ?? 'it'}” to “${target.name}”.`);
+      onchanged();
+    } catch {
+      say("Couldn't add that. Try again.");
+    }
+  }
   let moveMessage = $state('');
 
   function bookDown(e: PointerEvent, item: Item, shelf: string) {
-    if (!decorating || e.button !== 0) return;
-    e.preventDefault();
-    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    bookDrag = { id: item.id, shelf, pointer: e.pointerId, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, moved: false };
-    selected = null;
+    if (e.button !== 0 || selecting) return;
+    const el = e.currentTarget as HTMLElement;
+    if (decorating) {
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      bookDrag = { id: item.id, shelf, pointer: e.pointerId, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, moved: false, mode: 'decor', armed: true };
+      selected = null;
+      return;
+    }
+    if (!stacks.some((g) => !g.deletedAt)) return; // nothing to drop into
+    const touch = e.pointerType === 'touch';
+    bookDrag = { id: item.id, shelf, pointer: e.pointerId, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, moved: false, mode: 'join', armed: !touch };
+    if (touch) {
+      holdTimer = setTimeout(() => {
+        if (!bookDrag || bookDrag.id !== item.id) return;
+        bookDrag.armed = true;
+        bookDrag.moved = true;
+        el.setPointerCapture(e.pointerId);
+        navigator.vibrate?.(10);
+      }, 300);
+    }
   }
 
   function bookMove(e: PointerEvent) {
     if (!bookDrag || bookDrag.pointer !== e.pointerId) return;
     bookDrag.dx = e.clientX - bookDrag.sx;
     bookDrag.dy = e.clientY - bookDrag.sy;
-    if (Math.hypot(bookDrag.dx, bookDrag.dy) > 5) bookDrag.moved = true;
+    const far = Math.hypot(bookDrag.dx, bookDrag.dy) > 6;
+    if (bookDrag.mode === 'join') {
+      // A touch that moves before the hold is a scroll.
+      if (!bookDrag.armed) {
+        if (far) cancelBookDrag();
+        return;
+      }
+      if (!bookDrag.moved && far) {
+        bookDrag.moved = true;
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      }
+      if (bookDrag.moved) dropGroup = groupUnder(e.clientX, e.clientY, bookDrag.id);
+      return;
+    }
+    if (far) bookDrag.moved = true;
   }
 
   /** Where a dropped thing lands: the nearest spot on the board under the pointer. */
   function bookUp(e: PointerEvent) {
     if (!bookDrag || bookDrag.pointer !== e.pointerId) return;
     const d = bookDrag;
-    bookDrag = null;
+    const into = dropGroup;
+    cancelBookDrag();
     if (!d.moved) return;
+    // Whatever the drag, it wasn't a tap: don't open the thing on release.
+    justDragged = true;
+    setTimeout(() => (justDragged = false), 0);
+    if (d.mode === 'join') {
+      if (into) void joinGroup(d.id, into);
+      return;
+    }
+    const intoGroup = groupUnder(e.clientX, e.clientY, d.id);
+    if (intoGroup) {
+      void joinGroup(d.id, intoGroup);
+      return;
+    }
     const rowEl = document
       .elementsFromPoint(e.clientX, e.clientY)
       .map((el) => (el as HTMLElement).closest<HTMLElement>('.shelf-row'))
@@ -789,13 +885,17 @@
                       type="button"
                       class="book stack-btn"
                       class:chosen={isChosen}
+                      class:drop-here={dropGroup === stack.id}
+                      data-group={stack.id}
                       aria-pressed={selecting ? isChosen : undefined}
                       style:--c={`var(--type-${(coverOf ?? item).type})`}
-                      onclick={(e) => { if (selecting) choose(item.id); else if (!decorating) void showGroup(stack, e.currentTarget); }}
+                      onclick={(e) => { if (justDragged) return; if (selecting) choose(item.id); else if (!decorating) void showGroup(stack, e.currentTarget); }}
+                      oncontextmenu={(e) => { if (bookDrag) e.preventDefault(); }}
+                    ondragstart={(e) => e.preventDefault()}
                       onpointerdown={(e) => bookDown(e, item, id)}
                       onpointermove={bookMove}
                       onpointerup={bookUp}
-                      onpointercancel={() => (bookDrag = null)}
+                      onpointercancel={cancelBookDrag}
                       onkeydown={(e) => bookKey(e, item, id, ordered)}
                     >
                       <span class="stack" aria-hidden="true">
@@ -822,11 +922,13 @@
                     style:--c={`var(--type-${item.type})`}
                     draggable="false"
                           class:chosen={isChosen}
-                    onclick={(e) => { e.preventDefault(); if (selecting) choose(item.id); else if (!decorating) onopen(item); }}
+                    onclick={(e) => { e.preventDefault(); if (justDragged) return; if (selecting) choose(item.id); else if (!decorating) onopen(item); }}
+                    oncontextmenu={(e) => { if (bookDrag) e.preventDefault(); }}
+                    ondragstart={(e) => e.preventDefault()}
                     onpointerdown={(e) => bookDown(e, item, id)}
                     onpointermove={bookMove}
                     onpointerup={bookUp}
-                    onpointercancel={() => (bookDrag = null)}
+                    onpointercancel={cancelBookDrag}
                     onkeydown={(e) => bookKey(e, item, id, ordered)}
                   >
                     {#if item.type !== 'book'}
@@ -877,6 +979,7 @@
     </form>
   {/if}
   <p class="visually-hidden" role="status">{moveMessage}</p>
+  <p class="join-toast" class:show={!!joinMessage} role="status">{joinMessage}</p>
   {#if groupMessage}<p class="hint" role="status">{groupMessage}</p>{/if}
 
   {#if selecting}
@@ -1241,6 +1344,52 @@
     transform: translate(var(--dx, 0), var(--dy, 0)) scale(1.06);
     filter: drop-shadow(0 12px 14px rgb(0 0 0 / 0.35));
     pointer-events: none;
+  }
+
+  .book {
+    -webkit-touch-callout: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  /* The browser's own image dragging would cancel ours. */
+  .book :global(img) {
+    -webkit-user-drag: none;
+  }
+
+  /* The collection a dragged book would go into. */
+  .stack-btn.drop-here {
+    outline: 3px dashed var(--accent);
+    outline-offset: 6px;
+    border-radius: 6px;
+    transform: scale(1.06);
+    transition: transform 0.15s ease;
+  }
+
+  .join-toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
+    z-index: 30;
+    max-width: min(30rem, calc(100vw - 2rem));
+    padding: var(--space-2) var(--space-4);
+    border-radius: var(--radius-pill);
+    background: var(--text);
+    color: var(--bg);
+    font-size: var(--text-sm);
+    transform: translate(-50%, 1rem);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease, transform 0.2s ease;
+  }
+
+  .join-toast.show {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .join-toast, .stack-btn.drop-here { transition: none; }
   }
 
   .shelf-box.decorating .book {
