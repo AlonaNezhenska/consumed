@@ -1777,15 +1777,27 @@
     filter: brightness(0.92);
   }
 
-  .count-badge {
+  /* How many are in a collection: a ribbon bookmark tucked into the top of the stack. */
+  .badge.count-badge {
     left: auto;
-    right: -0.3rem;
-    top: -0.4rem;
+    right: 14%;
+    top: -0.55rem;
     z-index: 3;
-    min-width: 1.4rem;
-    text-align: center;
-    font-weight: 700;
-    box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    min-width: 1.35rem;
+    height: 2.3rem;
+    padding: 0.3rem 0.2rem 0;
+    border-radius: 2px 2px 0 0;
+    background: linear-gradient(90deg, #a3202c, #d23a44 45%, #b0242f);
+    color: #fff;
+    font-size: 0.75rem;
+    font-weight: 800;
+    line-height: 1;
+    text-shadow: 0 1px 1px rgb(0 0 0 / 0.35);
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
+    filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.3));
   }
 
   /* On hover, what's inside rises out of the stack in a fan. */
