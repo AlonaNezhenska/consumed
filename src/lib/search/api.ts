@@ -9,11 +9,13 @@
  *   GET /api/link?u=…                 title, author and summary from a page
  *   GET /api/image?u=…                a cover, from allowlisted image hosts only
  *   GET /api/sources                  which sources are switched on
+ *   POST /api/ai                      asks Gemma with the app's key (see aiRoute.ts)
  */
 import { PROVIDER_IDS, SearchError, type Context, type MediaResult, type ProviderId } from './types';
 import { Limiter, PROVIDERS, available, cleanQuery, details, search } from './service';
 import { importLink, isPublicHost } from './providers/url';
 import { ITEM_TYPES, type ItemType } from '../model';
+import { DEFAULT_SERVER_MODEL, handleAI, serverAIKey } from './aiRoute';
 
 /** Image hosts covers may come from. */
 export const IMAGE_HOSTS: readonly RegExp[] = [
@@ -62,6 +64,7 @@ export interface ApiOptions {
 
 export async function handleApi(req: Request, opts: ApiOptions): Promise<Response> {
   const url = new URL(req.url);
+  if (url.pathname.replace(/\/$/, '') === '/api/ai') return handleAI(req, opts.env, opts.client ?? 'anyone', opts.fetch ?? fetch);
   if (req.method !== 'GET') return fail('Not allowed.', 405);
   if (!perClient.take(opts.client ?? 'anyone')) return fail('Too many searches at once. Try again in a minute.', 429);
   const ctx: Context = {
@@ -80,6 +83,8 @@ export async function handleApi(req: Request, opts: ApiOptions): Promise<Respons
           // Which sources wait for a key: names only, never the keys themselves.
           waiting: PROVIDERS.filter((x) => x.needs?.length && !available(x, ctx, 'server')).map((x) => ({ id: x.id, name: x.name, categories: x.categories, needs: x.needs })),
           link: true,
+          // Whether Gemma is built in (the key itself never leaves the server).
+          ai: serverAIKey(opts.env) ? { model: (opts.env.GEMMA_MODEL ?? '').trim() || DEFAULT_SERVER_MODEL } : null,
         }, 200, 'private, max-age=300');
       case 'search': {
         const q = cleanQuery(p.get('q'), p.get('type'));

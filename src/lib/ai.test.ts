@@ -17,10 +17,12 @@ describe('AI sorting', () => {
     });
   });
 
-  it('is off by default and ignores bad stored settings', () => {
-    expect(loadAI().provider).toBe('off');
+  it('is built in by default and ignores bad stored settings', () => {
+    expect(loadAI().provider).toBe('app');
     localStorage.setItem('consumed:ai', JSON.stringify({ provider: 'evil', key: '<script>', model: '../x' }));
-    expect(loadAI()).toEqual({ provider: 'off', key: '', model: '' });
+    expect(loadAI()).toEqual({ provider: 'app', key: '', model: '' });
+    localStorage.setItem('consumed:ai', JSON.stringify({ provider: 'off', key: '', model: '' }));
+    expect(loadAI().provider).toBe('off');
   });
 
   it('sends only type, title and creator', () => {
