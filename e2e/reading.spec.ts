@@ -166,9 +166,8 @@ test('shelf filters by type and AI setup is explained', async ({ page }) => {
   await page.getByRole('button', { name: 'All' }).click();
   await expect(shelf.getByRole('link')).toHaveCount(3);
 
-  await page.getByRole('button', { name: 'Sort into categories with AI' }).click();
-  // Gemma is built in, so there's nothing to set up first.
-  await expect(page.getByText('Everything here already has a category.')).toBeVisible();
+  // AI sorting lives in Settings → Missing details now, not on the shelf.
+  await expect(page.getByRole('button', { name: /Sort into categories/ })).toHaveCount(0);
 
   await page.goto('/#/settings');
   await page.getByText('Gemma with your own key').click();
