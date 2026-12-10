@@ -1,11 +1,11 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { allGroups, importItems, listGroups, putGroups } from './db';
+  import { allGroups, fillEmpty, importItems, listGroups, putGroups } from './db';
   import type { Group } from './groups';
   import type { Item } from './model';
   import {
     MAX_IMPORT_BYTES, describePreview, exportFileName, previewImport, toCSV, toExportWithCovers,
-    type ImportItem,
+    type Fill, type ImportItem,
   } from './portability';
   import { loadBackupPrefs, saveBackupPrefs } from './backup';
   import { showToast } from './toasts.svelte';
@@ -20,7 +20,7 @@
   const active = $derived(all.filter((i) => i.deletedAt === undefined));
 
   let fileInput: HTMLInputElement;
-  let preview = $state<{ fresh: ImportItem[]; duplicates: number; invalid: number; groups: Group[] } | null>(null);
+  let preview = $state<{ fresh: ImportItem[]; duplicates: number; invalid: number; groups: Group[]; fills: Fill[] } | null>(null);
   let importError = $state('');
   let importing = $state(false);
   let previewBox = $state<HTMLElement>();
@@ -93,12 +93,13 @@
     importing = true;
     try {
       const n = await importItems(preview.fresh);
+      const filled = await fillEmpty(preview.fills);
       // Groups from the file that aren't here yet; existing ones are left as they are.
       const have = new Set((await allGroups()).map((g) => g.id));
       await putGroups(preview.groups.filter((g) => !have.has(g.id) && !g.deletedAt));
       preview = null;
       onimported();
-      showToast(`Imported ${n} ${n === 1 ? 'item' : 'items'}`);
+      showToast(`Imported ${n} ${n === 1 ? 'item' : 'items'}${filled ? `, filled in details on ${filled}` : ''}`);
     } catch {
       importError = "Couldn't import. Nothing was changed.";
     } finally {
@@ -144,10 +145,10 @@
     {#if preview}
       <div class="preview" tabindex="-1" bind:this={previewBox} role="region" aria-labelledby="preview-title">
         <p id="preview-title"><strong>{describePreview(preview)}.</strong></p>
-        {#if preview.fresh.length > 0}
+        {#if preview.fresh.length > 0 || preview.fills.length > 0}
           <div class="row">
             <button type="button" class="primary" onclick={confirmImport} disabled={importing}>
-              Import {preview.fresh.length} {preview.fresh.length === 1 ? 'item' : 'items'}
+              {#if preview.fresh.length}Import {preview.fresh.length} {preview.fresh.length === 1 ? 'item' : 'items'}{preview.fills.length ? ` and fill in ${preview.fills.length}` : ''}{:else}Fill in details on {preview.fills.length}{/if}
             </button>
             <button type="button" class="secondary" onclick={() => (preview = null)}>Cancel</button>
           </div>

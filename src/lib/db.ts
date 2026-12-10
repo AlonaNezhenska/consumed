@@ -361,6 +361,25 @@ export async function importItems(items: Omit<Item, 'deletedAt'>[], database: Co
   return checked.length;
 }
 
+/** Fills empty details on things already here (from an import). What's set is never changed. */
+export async function fillEmpty(fills: readonly { id: string; patch: Partial<Item> }[], database: ConsumedDB = db): Promise<number> {
+  let n = 0;
+  await database.transaction('rw', database.items, async () => {
+    for (const { id, patch } of fills) {
+      const mine = await database.items.get(id);
+      if (!mine || mine.deletedAt) continue;
+      const add = Object.fromEntries(Object.entries(patch).filter(([k, v]) => v !== undefined && (mine[k as keyof Item] === undefined || mine[k as keyof Item] === '')));
+      if (!Object.keys(add).length) continue;
+      const next = { ...mine, ...add, updatedAt: Date.now() } as Item;
+      const ok = validateItem(next);
+      if (!ok.ok) continue;
+      await database.items.put(next);
+      n++;
+    }
+  });
+  return n;
+}
+
 /**
  * Applies merged items from a two-way sync in a single transaction.
  * Unlike importItems, this can update existing items and sync soft-deletes.

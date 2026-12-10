@@ -18,6 +18,8 @@
   let reviewBy = $state<'problem' | 'thing'>('problem');
   let opened = $state<string | null>(null);
   let thingsShown = $state(20);
+  /** Problems you've asked to see in full. */
+  let full = $state<string[]>([]);
   const SHORT: Record<string, string> = {
     'book-length': 'word count', words: 'word count', 'film-length': 'running time', episodes: 'episodes',
     'episode-length': 'episode length', animated: 'animated or not', category: 'category', cover: 'cover',
@@ -50,7 +52,7 @@
                 </div>
                 {#if opened === l.key}
                   <ul class="mn-items">
-                    {#each l.ids.slice(0, 30) as id (id)}
+                    {#each full.includes(l.key) ? l.ids : l.ids.slice(0, 30) as id (id)}
                       {@const it = itemById.get(id)}
                       {#if it}
                         <li>
@@ -59,7 +61,7 @@
                         </li>
                       {/if}
                     {/each}
-                    {#if l.ids.length > 30}<li class="more">and {l.ids.length - 30} more</li>{/if}
+                    {#if l.ids.length > 30 && !full.includes(l.key)}<li><button type="button" class="more" onclick={() => (full = [...full, l.key])}>and {l.ids.length - 30} more</button></li>{/if}
                   </ul>
                   {#if !l.ignored}
                     <button type="button" class="mn-toggle wide" aria-label={`Ignore all: ${l.text}`} onclick={() => { setIgnored(l.key, true); opened = null; }}>Ignore all {l.count}</button>
@@ -233,6 +235,15 @@
   .mn-items a {
     color: var(--link, var(--accent));
   }
+  .mn-items button.more {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
   .mn-items .more {
     color: var(--text-muted);
   }

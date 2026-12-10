@@ -133,7 +133,15 @@ export type ImportItem = Omit<Item, 'deletedAt'>;
 
 export type ImportPreview =
   | { ok: false; message: string }
-  | { ok: true; fresh: ImportItem[]; duplicates: number; invalid: number; groups: Group[] };
+  | { ok: true; fresh: ImportItem[]; duplicates: number; invalid: number; groups: Group[]; fills: Fill[] };
+
+/** Details a file has for something already in your library where yours is empty. */
+export interface Fill {
+  id: string;
+  patch: Partial<Pick<Item, FillKey>>;
+}
+type FillKey = 'words' | 'pages' | 'minutes' | 'episodes' | 'genre' | 'creator' | 'cover' | 'animated';
+const FILL_KEYS: FillKey[] = ['words', 'pages', 'minutes', 'episodes', 'genre', 'creator', 'cover', 'animated'];
 
 const dupKey = (i: { type: string; title: string; dateFinished: string }) =>
   `${i.type}|${fold(i.title)}|${i.dateFinished}`;
@@ -167,6 +175,9 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
 
   const ids = new Set(existing.map((i) => i.id));
   const keys = new Set(existing.filter((i) => i.deletedAt === undefined).map(dupKey));
+  const byId = new Map(existing.map((i) => [i.id, i]));
+  const byKey = new Map(existing.filter((i) => i.deletedAt === undefined).map((i) => [dupKey(i), i]));
+  const fills: Fill[] = [];
   const fresh: ImportItem[] = [];
   let duplicates = 0;
   let invalid = 0;
@@ -201,6 +212,18 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
     const key = dupKey(check.value);
     if ((id && ids.has(id)) || keys.has(key)) {
       duplicates++;
+      // Already here: only fill what's empty on yours, never change what you've set.
+      const mine = (id && byId.get(id)) || byKey.get(key);
+      if (mine && !mine.deletedAt) {
+        const theirs: Partial<Item> = { ...check.value, ...(cover ? { cover } : {}) };
+        const patch: Fill['patch'] = {};
+        for (const k of FILL_KEYS) {
+          const v = theirs[k];
+          const empty = mine[k] === undefined || mine[k] === '' || (k === 'genre' && !mine.genre);
+          if (empty && v !== undefined && v !== '') (patch as Record<string, unknown>)[k] = v;
+        }
+        if (Object.keys(patch).length) fills.push({ id: mine.id, patch });
+      }
       continue;
     }
     const finalId = id ?? newId();
@@ -217,12 +240,13 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
     });
   }
 
-  return { ok: true, fresh, duplicates, invalid, groups: groupsFromFile(file.groups, now) };
+  return { ok: true, fresh, duplicates, invalid, groups: groupsFromFile(file.groups, now), fills };
 }
 
-export function describePreview(p: { fresh: unknown[]; duplicates: number; invalid: number }): string {
+export function describePreview(p: { fresh: unknown[]; duplicates: number; invalid: number; fills?: unknown[] }): string {
   const parts = [`${p.fresh.length} new`];
   if (p.duplicates) parts.push(`${p.duplicates} already in your library`);
+  if (p.fills?.length) parts.push(`missing details filled in on ${p.fills.length}`);
   if (p.invalid) parts.push(`${p.invalid} couldn't be read (skipped)`);
   return parts.join(', ');
 }

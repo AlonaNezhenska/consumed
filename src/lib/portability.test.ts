@@ -162,3 +162,19 @@ describe('import (untrusted file)', () => {
     expect(p.ok && p.fresh[0]!.id).toMatch(/^[0-9a-f-]{36}$/);
   });
 });
+
+describe('import fills empty details on things already here', () => {
+  it('fills only what is empty, and never overwrites', async () => {
+    const { previewImport } = await import('./portability');
+    const mine = {
+      id: '11111111-1111-4111-8111-111111111111', type: 'fanfiction', title: 'Riot', status: 'finished', dateFinished: '2026-12-10',
+      tags: [], createdAt: 1, updatedAt: 1, genre: 'Romance',
+    } as unknown as Parameters<typeof previewImport>[1][number];
+    const file = JSON.stringify({ app: 'consumed', schemaVersion: 1, exportedAt: '2026-12-10', items: [
+      { id: mine.id, type: 'fanfiction', title: 'Riot', status: 'finished', dateFinished: '2026-12-10', tags: [], genre: 'Drama', words: 12000, creator: 'someone' },
+    ] });
+    const p = previewImport(file, [mine]);
+    expect(p.ok && p.fresh.length).toBe(0);
+    expect(p.ok && p.fills).toEqual([{ id: mine.id, patch: { words: 12000, creator: 'someone' } }]);
+  });
+});
