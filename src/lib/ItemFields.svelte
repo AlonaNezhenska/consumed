@@ -21,7 +21,7 @@
   import CoverCropper from './CoverCropper.svelte';
   import { GENRES, OWN_GENRE_SWATCHES, addCustomGenre, genreColor, genrePillsFor, loadCustomGenreList, loadCustomGenres } from './genres';
   import { tick } from 'svelte';
-  import { LENGTH_FIELDS, WORDS_PER_PAGE, type ItemType } from './model';
+  import { LENGTH_FIELDS, WORDS_PER_PAGE, isManga, type ItemType } from './model';
   import { ImageError, prepareCover } from './image';
 
   /**
@@ -215,6 +215,24 @@
   const futureWarning = $derived(form.dateFinished > today() ? 'This date is in the future.' : '');
   /** What the cover stands as (a manga volume, a DVD…) follows the form as you fill it in. */
   const looks = $derived({ type: (form.type || 'other') as ItemType, genre: form.genre, tags: form.tags.split(',').map((t) => t.trim()) });
+
+  // Manga is a book tagged manga; the picker offers it as its own choice.
+  const MANGA_TAG = /^man(ga|hwa|hua)$/i;
+  const pickedType = $derived(isManga(looks) ? 'manga' : form.type);
+  const pickTypes = ITEM_TYPES.flatMap((t) => (t === 'book' ? (['book', 'manga'] as const) : [t]));
+  function pickType(t: ItemType | 'manga') {
+    const tags = form.tags.split(',').map((x) => x.trim()).filter(Boolean);
+    if (t === 'manga') {
+      form.type = 'book';
+      if (!isManga(looks)) form.tags = ['manga', ...tags].join(', ');
+      return;
+    }
+    if (isManga(looks)) {
+      form.tags = tags.filter((x) => !MANGA_TAG.test(x)).join(', ');
+      if (MANGA_TAG.test(form.genre.trim())) form.genre = '';
+    }
+    form.type = t;
+  }
 </script>
 
 {#snippet more()}
@@ -389,11 +407,11 @@
 <fieldset class="field" data-field="type" tabindex="-1">
   <legend>Type</legend>
   <div class="chips">
-    {#each ITEM_TYPES as t (t)}
-      <label class="chip" style:--chip={`var(--type-${t})`}>
-        <input type="radio" name={id('type')} value={t} bind:group={form.type} />
-        <span aria-hidden="true">{TYPE_ICONS[t]}</span>
-        {TYPE_LABELS[t]}
+    {#each pickTypes as t (t)}
+      <label class="chip" style:--chip={`var(--type-${t === 'manga' ? 'book' : t})`}>
+        <input type="radio" name={id('type')} value={t} checked={pickedType === t} onchange={() => pickType(t)} />
+        <span aria-hidden="true">{t === 'manga' ? '🍥' : TYPE_ICONS[t]}</span>
+        {t === 'manga' ? 'Manga' : TYPE_LABELS[t]}
       </label>
     {/each}
   </div>
