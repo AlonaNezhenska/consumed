@@ -13,14 +13,14 @@ type Genre = (typeof GENRES)[number];
 
 /** The quick-pick genres shown for each type, most likely first. */
 const PILLS_BY_TYPE: Record<string, readonly Genre[]> = {
-  book: ['Fantasy', 'Romantasy', 'Romance', 'Dark romance', 'Science fiction', 'Mystery', 'Thriller', 'Literary fiction', 'Historical fiction', 'Classics', 'Young adult', 'Biography'],
+  book: ['Fantasy', 'Romantasy', 'Romance', 'Dark romance', 'Science fiction', 'Mystery', 'Thriller', 'Action', 'Literary fiction', 'Historical fiction', 'Classics', 'Young adult', 'Biography'],
   fanfiction: ['Romance', 'Dark romance', 'Romantasy', 'Fantasy', 'Drama', 'Comedy', 'Action', 'Science fiction', 'Horror', 'Young adult'],
   movie: ['Drama', 'Comedy', 'Action', 'Thriller', 'Horror', 'Science fiction', 'Romance', 'Fantasy', 'Documentary', 'Crime'],
-  series: ['Drama', 'Comedy', 'Crime', 'Thriller', 'Science fiction', 'Fantasy', 'Documentary', 'Romance', 'Horror', 'Mystery'],
+  series: ['Drama', 'Comedy', 'Action', 'Crime', 'Thriller', 'Science fiction', 'Fantasy', 'Documentary', 'Romance', 'Horror', 'Mystery'],
   game: ['Action', 'Fantasy', 'Science fiction', 'Horror', 'Mystery', 'Comedy', 'Drama'],
-  podcast: ['Comedy', 'Crime', 'History', 'Science', 'Politics', 'Business', 'Self-help', 'Philosophy'],
-  article: ['Science', 'Politics', 'Business', 'History', 'Philosophy', 'Self-help', 'Travel', 'Biography'],
-  course: ['Science', 'Business', 'History', 'Philosophy', 'Self-help', 'Politics'],
+  podcast: ['Comedy', 'Crime', 'History', 'Science', 'Politics', 'Business', 'Self-help', 'Philosophy', 'Action'],
+  article: ['Science', 'Politics', 'Business', 'History', 'Philosophy', 'Self-help', 'Travel', 'Biography', 'Action'],
+  course: ['Science', 'Business', 'History', 'Philosophy', 'Self-help', 'Politics', 'Action'],
 };
 
 /** Genres to offer as pills for a type (all types share the same list of names). */
@@ -164,12 +164,27 @@ const RULES: [RegExp, string][] = [
 /** Animated (cartoons, anime, stop-motion…) is how it's made, not a genre: it's a mark of its own. */
 export const isAnimated = (names: readonly string[]) => names.some((n) => /\banimat(ed|ion)\b|\banime\b|\bcartoons?\b|stop[- ]motion/i.test(n));
 
-/** Picks a category from subject or genre names, e.g. Open Library subjects. */
+const ruleFor = (s: string) => RULES.find(([re]) => re.test(s))?.[1];
+
+/**
+ * Picks the main category from subject or genre names.
+ * A short list (TMDB, IGDB, iTunes: a handful of genres, main one first) keeps its order,
+ * so Heat (Action, Crime, Drama, Thriller) is Action. A long subject list (Open Library)
+ * has no order, so the most telling category wins, e.g. Romantasy over Romance.
+ */
 export function guessGenre(subjects: string[]): string | undefined {
   const text = subjects.slice(0, 30).map((s) => s.toLowerCase());
+  if (text.length <= SHORT_LIST) {
+    for (const s of text) {
+      const g = ruleFor(s);
+      if (g) return g;
+    }
+    return undefined;
+  }
   for (const [re, genre] of RULES) if (text.some((s) => re.test(s))) return genre;
   return undefined;
 }
+const SHORT_LIST = 6;
 
 /** Matches a suggested name to the list (any case), so "sci-fi" style drift is caught. */
 export function canonicalGenre(name: string, extra: string[] = []): string | undefined {
