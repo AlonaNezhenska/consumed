@@ -166,7 +166,8 @@
     // Test server only (never in the built app): /?test-import loads public/my-books.json.
     if (import.meta.env.DEV && new URLSearchParams(location.search).has('test-import')) void testImport();
     const launch = parseLaunch(location.search);
-    if (location.search) history.replaceState(history.state, '', location.pathname + location.hash);
+    // A sign-in link's ?code= is left for the account code, which removes it once signed in.
+    if (location.search && !new URLSearchParams(location.search).has('code')) history.replaceState(history.state, '', location.pathname + location.hash);
     if (launch) {
       void tick().then(() => sheet.open({
         ...(launch.type ? { type: launch.type } : {}),

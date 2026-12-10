@@ -13,7 +13,7 @@ const KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim
 
 export const accountsAvailable = /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(URL_) && KEY.length > 20;
 
-export const account = $state<{ ready: boolean; email: string | null; userId: string | null }>({ ready: !accountsAvailable, email: null, userId: null });
+export const account = $state<{ ready: boolean; email: string | null; userId: string | null; linkFailed: boolean }>({ ready: !accountsAvailable, email: null, userId: null, linkFailed: false });
 
 let client: Promise<SupabaseClient> | null = null;
 
@@ -41,9 +41,13 @@ export function startAccounts(): void {
   if (!accountsAvailable) return;
   const arriving = new URLSearchParams(location.search).has('code');
   const before = Object.keys(localStorage).some((k) => k.startsWith('sb-') && k.endsWith('-auth-token'));
-  if (arriving || before) void supabase().then(() => {
-    // The one-time code has done its job; keep the address clean.
-    if (arriving) history.replaceState(history.state, '', location.pathname + location.hash);
+  if (arriving || before) void supabase().then(async (c) => {
+    // Supabase swaps the one-time code for a session while it starts up; only
+    // once that's finished may the code leave the address bar.
+    const { data } = await c.auth.getSession();
+    if (!arriving) return;
+    history.replaceState(history.state, '', location.pathname + location.hash);
+    if (!data.session) account.linkFailed = true;
   });
   else account.ready = true;
 }

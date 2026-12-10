@@ -87,6 +87,9 @@
       <p>Check <strong>{sent}</strong> for a link to sign in. Open it on this device, in this browser.</p>
       <button type="button" class="ghost" onclick={() => (sent = '')}>Use a different email</button>
     {:else}
+      {#if account.linkFailed}
+        <p class="warn" role="alert">That sign-in link didn’t work. Links work once, for about an hour, and only in the browser where you asked for them. Ask for a new one here and open it in this browser.</p>
+      {/if}
       <p class="note">Optional. Sign in to keep a private online copy and use the same library on your phone and computer. No password: we email you a link.</p>
       <form class="row" onsubmit={send}>
         <label class="visually-hidden" for="acct-email">Email</label>
@@ -118,6 +121,13 @@
 
   .note {
     color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  .warn {
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2, rgba(179, 38, 30, 0.08));
     font-size: var(--text-sm);
   }
 
@@ -153,7 +163,7 @@
   .primary {
     border: 0;
     background: var(--accent);
-    color: var(--on-accent, #fff);
+    color: var(--accent-text);
   }
 
   .ghost {
@@ -164,8 +174,8 @@
 
   .danger {
     border: 0;
-    background: var(--danger, #b3261e);
-    color: #fff;
+    background: var(--danger);
+    color: var(--surface);
   }
 
   summary {
