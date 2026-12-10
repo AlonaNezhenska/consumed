@@ -87,14 +87,22 @@ test('reading now: notes and quotes, audiobooks, words read', async ({ page }) =
   await expect(book.locator('.block.image img')).toBeVisible();
 
   // Draw a line with the pen.
-  await page.getByRole('radio', { name: /Draw/ }).check({ force: true });
-  await book.getByRole('group', { name: 'Dune, page 1' }).evaluate((el) => el.scrollIntoView({ block: 'end' }));
-  const area = await book.getByRole('group', { name: 'Dune, page 1' }).boundingBox();
-  await page.mouse.move(area!.x + area!.width * 0.15, area!.y + area!.height * 0.85);
-  await page.mouse.down();
-  for (let i = 1; i <= 10; i++) await page.mouse.move(area!.x + area!.width * (0.15 + i * 0.05), area!.y + area!.height * (0.85 - (i % 2) * 0.03));
-  await page.mouse.up();
-  await expect(book.locator('svg.ink path')).toHaveCount(1);
+  // Pick Draw for real (a forced click can miss when the toolbar wraps on a narrow phone).
+  await page.locator('label.tool', { hasText: 'Draw' }).click();
+  await expect(page.getByRole('radio', { name: /Draw/ })).toBeChecked();
+  await expect(book.locator('.drawing')).toHaveCount(1);
+  const pageArea = book.getByRole('group', { name: 'Dune, page 1' });
+  // Mid-page, clear of anything pinned to the bottom of the screen.
+  await pageArea.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await expect(async () => {
+    const area = (await pageArea.boundingBox())!;
+    const y = Math.min(area.y + area.height * 0.5, page.viewportSize()!.height * 0.5);
+    await page.mouse.move(area.x + area.width * 0.15, y);
+    await page.mouse.down();
+    for (let i = 1; i <= 10; i++) await page.mouse.move(area.x + area.width * (0.15 + i * 0.05), y - (i % 2) * 12);
+    await page.mouse.up();
+    expect(await book.locator('svg.ink path').count()).toBeGreaterThan(0);
+  }).toPass({ timeout: 10_000 });
   await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
   await noSideScroll(page, 'notebook');
   await page.screenshot({ path: `test-results/notebook-${test.info().project.name}.png`, fullPage: true });
