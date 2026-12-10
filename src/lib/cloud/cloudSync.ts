@@ -32,8 +32,20 @@ export function lastCloudSync(): number | null {
 
 /** A short fingerprint of a cover, so unchanged covers aren't sent again. */
 export async function coverRev(blob: Blob): Promise<string> {
-  const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
-  return [...new Uint8Array(hash).slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  // crypto.subtle only exists on https and localhost; over plain Wi-Fi http, a simple
+  // fingerprint does the same job here (it only spots changes, it guards nothing).
+  if (globalThis.crypto?.subtle) {
+    const hash = await crypto.subtle.digest('SHA-256', bytes);
+    return [...new Uint8Array(hash).slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  let a = 0x811c9dc5;
+  let b = 0x01000193;
+  for (let i = 0; i < bytes.length; i++) {
+    a = Math.imul(a ^ bytes[i]!, 0x01000193) >>> 0;
+    b = Math.imul(b ^ bytes[bytes.length - 1 - i]!, 0x811c9dc5) >>> 0;
+  }
+  return `f${bytes.length.toString(16)}-${a.toString(16)}-${b.toString(16)}`;
 }
 
 async function readAll<T>(c: SupabaseClient, table: string, columns: string): Promise<T[]> {
