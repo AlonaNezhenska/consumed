@@ -167,3 +167,26 @@ test('want to try waits in the pile, off the shelf and home, and moves on in one
   await page.getByRole('group', { name: 'Rate it' }).getByRole('button', { name: '4 of 5' }).click();
   await expect(page.getByText('4 of 5 stars')).toBeAttached();
 });
+
+test('a picked cover opens the cropper with a preview of the item page', async ({ page }) => {
+  await page.goto('/#/library');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add' });
+  await sheet.getByLabel('Title').fill('Desperate Housewives');
+  // A 40 x 20 red picture, wider than a cover, so cropping matters.
+  const png = await page.evaluate(async () => {
+    const c = document.createElement('canvas');
+    c.width = 40;
+    c.height = 20;
+    c.getContext('2d')!.fillStyle = '#c00';
+    c.getContext('2d')!.fillRect(0, 0, 40, 20);
+    return c.toDataURL('image/png').split(',')[1]!;
+  });
+  await sheet.locator('input[type=file][accept="image/*"]').setInputFiles({ name: 'dh.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  const crop = page.getByRole('dialog', { name: 'Crop the cover' });
+  await expect(crop.getByRole('img', { name: 'Preview on the item page' })).toContainText('Desperate Housewives');
+  await crop.getByRole('button', { name: 'Save' }).click();
+  await expect(crop).toBeHidden();
+  await expect(sheet.getByRole('button', { name: 'Crop cover' })).toBeVisible();
+  await expect(sheet.getByRole('status').filter({ hasText: 'Cover cropped' })).toBeVisible();
+});
