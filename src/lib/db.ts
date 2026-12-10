@@ -1,6 +1,6 @@
 import { Dexie, type EntityTable } from 'dexie';
 import { isExpired } from './library';
-import { LENGTH_FIELDS, LIMITS, SCHEMA_VERSION, newId, validateItem, type Item, type ItemInput, type FieldError } from './model';
+import { LENGTH_FIELDS, LIMITS, SCHEMA_VERSION, isRenameOf, newId, validateItem, type Item, type ItemInput, type FieldError } from './model';
 import { INVERSE, cleanLinks, cleanMeta, type ItemLink } from './meta';
 import type { LinkKind } from './search/types';
 import { validatePages, type Page } from './notebook/page';
@@ -368,7 +368,8 @@ export async function fillEmpty(fills: readonly { id: string; patch: Partial<Ite
     for (const { id, patch } of fills) {
       const mine = await database.items.get(id);
       if (!mine || mine.deletedAt) continue;
-      const add = Object.fromEntries(Object.entries(patch).filter(([k, v]) => v !== undefined && (mine[k as keyof Item] === undefined || mine[k as keyof Item] === '')));
+      const add = Object.fromEntries(Object.entries(patch).filter(([k, v]) => v !== undefined
+        && (k === 'title' ? typeof v === 'string' && isRenameOf(v, mine.title) : mine[k as keyof Item] === undefined || mine[k as keyof Item] === '')));
       if (!Object.keys(add).length) continue;
       const next = { ...mine, ...add, updatedAt: Date.now() } as Item;
       const ok = validateItem(next);
