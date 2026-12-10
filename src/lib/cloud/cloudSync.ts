@@ -10,7 +10,7 @@ import { mergeGroups } from '../groups';
 import { groupsToFile } from '../portability';
 import { SCHEMA_VERSION, type Item } from '../model';
 import { mergeLibraries, parseSyncFile, toSyncFile, type SyncMergeResult } from '../sync';
-import { account, supabase } from './account.svelte';
+import { account, cloudStatus, supabase } from './account.svelte';
 
 const PREFS_KEY = 'consumed.cloud.v1';
 const PAGE = 500;
@@ -62,7 +62,14 @@ let running: Promise<CloudOutcome> | null = null;
 
 /** One sync at a time; a second call while one runs gets the same result. */
 export function cloudSync(): Promise<CloudOutcome> {
-  running ??= run().finally(() => (running = null));
+  if (!running) cloudStatus.state = 'syncing';
+  running ??= run()
+    .then((r) => {
+      cloudStatus.state = r.ok ? 'ok' : 'error';
+      if (r.ok) cloudStatus.at = r.syncedAt;
+      return r;
+    })
+    .finally(() => (running = null));
   return running;
 }
 
@@ -149,6 +156,17 @@ async function run(): Promise<CloudOutcome> {
     return { ok: true, result: { ...result, pushed: up.length }, syncedAt };
   } catch {
     return { ok: false, message: navigator.onLine ? 'Sync had a problem. Your library here is safe; try again.' : 'You’re offline. It’ll sync when you’re back.' };
+  }
+}
+
+/** How many items (not in Recently deleted) are stored online for this account. */
+export async function onlineCount(): Promise<number | null> {
+  try {
+    const c = await supabase();
+    const { count, error } = await c.from('items').select('id', { count: 'exact', head: true }).is('deleted_at', null);
+    return error ? null : (count ?? 0);
+  } catch {
+    return null;
   }
 }
 

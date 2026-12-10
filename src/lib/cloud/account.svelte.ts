@@ -13,7 +13,10 @@ const KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim
 
 export const accountsAvailable = /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(URL_) && KEY.length > 20;
 
-export const account = $state<{ ready: boolean; email: string | null; userId: string | null; linkFailed: boolean }>({ ready: !accountsAvailable, email: null, userId: null, linkFailed: false });
+export const account = $state<{ ready: boolean; email: string | null; userId: string | null; createdAt: string | null; linkFailed: boolean }>({ ready: !accountsAvailable, email: null, userId: null, createdAt: null, linkFailed: false });
+
+/** What the last sync did, for the badge on the settings button. */
+export const cloudStatus = $state<{ state: 'idle' | 'syncing' | 'ok' | 'error'; at: number | null }>({ state: 'idle', at: null });
 
 let client: Promise<SupabaseClient> | null = null;
 
@@ -27,6 +30,7 @@ export function supabase(): Promise<SupabaseClient> {
     const apply = (s: Session | null) => {
       account.email = s?.user.email ?? null;
       account.userId = s?.user.id ?? null;
+      account.createdAt = s?.user.created_at ?? null;
       account.ready = true;
     };
     c.auth.onAuthStateChange((_e, s) => apply(s));

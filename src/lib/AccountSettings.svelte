@@ -1,6 +1,7 @@
 <script lang="ts">
   import { account, accountsAvailable, sendSignInLink, signOut, supabase } from './cloud/account.svelte';
-  import { cloudSync, deleteOnlineCopy, lastCloudSync } from './cloud/cloudSync';
+  import { cloudSync, deleteOnlineCopy, lastCloudSync, onlineCount } from './cloud/cloudSync';
+  import { cloudStatus } from './cloud/account.svelte';
   import { describeSync } from './sync';
 
   /** Optional: sign in with an email link to keep an online copy in step across devices. */
@@ -12,6 +13,16 @@
   let busy = $state(false);
   let last = $state(lastCloudSync());
   let confirmDelete = $state(false);
+  let online = $state<number | null>(null);
+
+  // Count what's stored online whenever a sync finishes.
+  $effect(() => {
+    void cloudStatus.at;
+    if (account.userId) void onlineCount().then((n) => (online = n));
+  });
+  $effect(() => {
+    if (cloudStatus.at) last = cloudStatus.at;
+  });
 
   $effect(() => {
     if (accountsAvailable) void supabase().catch(() => {});
@@ -64,7 +75,18 @@
     {:else if !account.ready}
       <p class="note">Checking…</p>
     {:else if account.email}
-      <p>Signed in as <strong>{account.email}</strong>.</p>
+      <div class="who" data-testid="account-card">
+        <span class="avatar" aria-hidden="true">{account.email.charAt(0).toUpperCase()}</span>
+        <dl>
+          <dt>Signed in as</dt>
+          <dd><strong>{account.email}</strong></dd>
+          {#if account.createdAt}<dt>Account linked</dt><dd>{when(Date.parse(account.createdAt))}</dd>{/if}
+          <dt>Account ID</dt>
+          <dd><code title={account.userId ?? ''}>{account.userId?.slice(0, 8)}</code></dd>
+          <dt>Stored online</dt>
+          <dd>{online === null ? '…' : `${online} ${online === 1 ? 'item' : 'items'}`}</dd>
+        </dl>
+      </div>
       <p class="note">Your library is kept in step with your other devices: when the app opens, after changes, and when you come back online.{#if last} Last synced {when(last)}.{/if}</p>
       <div class="row">
         <button type="button" class="primary" disabled={busy} onclick={syncNow}>Sync now</button>
@@ -129,6 +151,44 @@
     border-radius: var(--radius-sm);
     background: var(--surface-2, rgba(179, 38, 30, 0.08));
     font-size: var(--text-sm);
+  }
+
+  .who {
+    display: flex;
+    gap: var(--space-3);
+    align-items: flex-start;
+    margin-bottom: var(--space-2);
+  }
+
+  .avatar {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--accent-text);
+    font-size: 1.25rem;
+    font-weight: 800;
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
+    min-width: 0;
+  }
+
+  dt {
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+  }
+
+  dd {
+    margin: 0;
+    overflow-wrap: anywhere;
   }
 
   .note:empty {

@@ -38,6 +38,7 @@ const cloud = vi.hoisted(() => {
 
 vi.mock('./account.svelte', () => ({
   account: { ready: true, email: 'me@example.com', userId: 'user-1' },
+  cloudStatus: { state: 'idle', at: null },
   supabase: () => Promise.resolve(cloud.client),
 }));
 

@@ -30,7 +30,7 @@
   import { loadBackupPrefs, saveBackupPrefs, shouldRemind, snoozeMonth } from './lib/backup';
   import { postWidgetSnapshot } from './lib/widget';
   import { getSavedSyncHandle, loadSyncPrefs, syncWithHandle } from './lib/fileSync';
-  import { account, startAccounts } from './lib/cloud/account.svelte';
+  import { account, cloudStatus, startAccounts } from './lib/cloud/account.svelte';
   import { cloudSync } from './lib/cloud/cloudSync';
 
   let items = $state<Item[] | null>(null);
@@ -338,8 +338,11 @@
     <a class="icon-btn" href={routeHash.year} onclick={(e) => { e.preventDefault(); navigate(routeHash.year); }}>
       <span aria-hidden="true">▦</span><span class="visually-hidden">Your year</span>
     </a>
-    <a class="icon-btn" href={routeHash.settings} onclick={(e) => { e.preventDefault(); navigate(routeHash.settings); }}>
-      <span aria-hidden="true">⚙</span><span class="visually-hidden">Settings</span>
+    <a class="icon-btn" href={routeHash.settings} onclick={(e) => { e.preventDefault(); navigate(routeHash.settings); }} title={account.email ? `Signed in as ${account.email}` : undefined}>
+      <span aria-hidden="true">⚙</span><span class="visually-hidden">Settings{account.email ? ` (signed in as ${account.email})` : ''}</span>
+      {#if account.email}
+        <span class="who-badge" data-state={cloudStatus.state} aria-hidden="true" data-testid="account-badge">{account.email.charAt(0).toUpperCase()}</span>
+      {/if}
     </a>
   {:else}
     <h1 id="page-heading" tabindex="-1">{title}</h1>
@@ -591,6 +594,45 @@
     color: var(--text-muted);
     font-size: 1.4rem;
     text-decoration: none;
+  }
+
+  .icon-btn:has(.who-badge) {
+    position: relative;
+  }
+
+  .who-badge {
+    position: absolute;
+    right: 2px;
+    bottom: 2px;
+    display: grid;
+    place-items: center;
+    width: 1.15rem;
+    height: 1.15rem;
+    border: 2px solid var(--bg);
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--accent-text);
+    font-size: 0.65rem;
+    font-weight: 800;
+    line-height: 1;
+  }
+
+  /* A ring shows the sync: pulsing while it runs, red if it failed. */
+  .who-badge[data-state='syncing'] {
+    box-shadow: 0 0 0 2px var(--accent);
+    animation: who-pulse 1.2s ease-in-out infinite;
+  }
+
+  .who-badge[data-state='error'] {
+    box-shadow: 0 0 0 2px var(--danger);
+  }
+
+  @keyframes who-pulse {
+    50% { box-shadow: 0 0 0 4px transparent; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .who-badge[data-state='syncing'] { animation: none; }
   }
 
   button.icon-btn {
