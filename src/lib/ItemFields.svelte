@@ -17,7 +17,7 @@
   import type { Draft } from './draft';
   import { LOOKUP_TYPES, LookupError, fetchCover, lookup, lookupService, lookupWikidata, type LookupResult } from './lookup';
   import { lookupSetting, setLookup } from './lookupSetting.svelte';
-  import Cover from './Cover.svelte';
+  import MediaObject from './MediaObject.svelte';
   import CoverCropper from './CoverCropper.svelte';
   import { GENRES, OWN_GENRE_SWATCHES, addCustomGenre, genreColor, genrePillsFor, loadCustomGenreList, loadCustomGenres } from './genres';
   import { tick } from 'svelte';
@@ -306,7 +306,7 @@
     aria-label={cover ? 'Change cover' : 'Add a cover image'}
   >
     {#if cover}
-      <Cover {cover} type={form.type as never} alt="" />
+      <MediaObject type={(form.type || 'other') as ItemType} title={form.title} {cover} flat />
     {:else}
       <span class="tile-icon" aria-hidden="true">{TYPE_ICONS[(form.type || 'other') as ItemType]}</span>
       <span class="tile-plus" aria-hidden="true">+</span>
@@ -345,7 +345,7 @@
 {#if cropping}
   <CoverCropper
     image={cropping.image}
-    preview={{ title: form.title, creator: form.creator, kind: TYPE_LABELS[(form.type || 'other') as ItemType], color: `var(--type-${form.type || 'other'})` }}
+    preview={{ title: form.title, creator: form.creator, kind: TYPE_LABELS[(form.type || 'other') as ItemType], type: (form.type || 'other') as ItemType }}
     onsave={(blob) => { cover = blob; cropping = null; coverMessage = 'Cover cropped.'; }}
     oncancel={() => { if (cropping?.fresh) { cover = cropping.image; coverMessage = 'Cover changed.'; } cropping = null; }}
   />
@@ -795,15 +795,14 @@
     transition: transform 160ms ease;
   }
 
+  /* With a cover it's the same object as on the shelf: a tape, a box set, a book… */
   .cover-tile.has-cover {
+    display: flex;
+    align-items: flex-end;
+    overflow: visible;
     border: 0;
-    box-shadow: 0 6px 16px rgb(0 0 0 / 0.18);
-  }
-
-  .cover-tile :global(img) {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
+    border-radius: 0;
+    background: none;
   }
 
   .cover-tile:active {
@@ -1243,6 +1242,6 @@
   /* Once a cover is picked, show it big: it's the reward. */
   .cover-tile.has-cover {
     width: 6.5rem;
-    height: 9rem;
+    height: auto;
   }
 </style>

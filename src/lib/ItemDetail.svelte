@@ -4,7 +4,7 @@
   import { STATUS_LABELS, TYPE_LABELS, validateItem, type FieldError, type Item } from './model';
   import { draftFromItem, draftToInput, formErrors, type Draft } from './draft';
   import ItemFields from './ItemFields.svelte';
-  import Cover from './Cover.svelte';
+  import MediaObject from './MediaObject.svelte';
   import { setCover } from './db';
   import { navigate, routeHash } from './router.svelte';
   import { quotesOf } from './notebook/page';
@@ -141,7 +141,7 @@
     </form>
   {:else}
     <div class="hero" style:--c={`var(--type-${item.type})`}>
-      <span class="icon"><Cover cover={item.cover} type={item.type} alt={`Cover of ${item.title}`} /></span>
+      <span class="icon" role="img" aria-label={item.cover ? `Cover of ${item.title}` : TYPE_LABELS[item.type]}><MediaObject type={item.type} title={item.title} cover={item.cover} audiobook={item.audiobook} flat /></span>
       <div>
         <p class="kind">{TYPE_LABELS[item.type]}{#if item.status !== 'finished'}{' · '}{STATUS_LABELS[item.status]}{/if}</p>
         <h2 class="title" tabindex="-1">{item.title}</h2>
@@ -374,17 +374,12 @@
     margin-bottom: var(--space-5);
   }
 
+  /* The same object that stands on the shelf: a tape, a box set, a book… */
   .icon {
     flex: none;
-    display: grid;
-    place-items: center;
-    width: 4rem;
-    height: 5.5rem;
-    border-radius: var(--radius-sm);
-    background: var(--surface-2);
-    border-left: 6px solid var(--c);
-    font-size: 2rem;
-    overflow: hidden;
+    display: flex;
+    align-items: flex-end;
+    width: 6rem;
   }
 
   .hero > div {

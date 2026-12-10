@@ -18,8 +18,12 @@
     audiobook?: boolean;
     /** For a slight, stable tilt. */
     seed?: string;
+    /** Stands straight (headers and lists), no tilt. */
+    flat?: boolean;
+    /** Too small to read: leave the hand-written label blank (the title is next to it anyway). */
+    quiet?: boolean;
   }
-  let { type, title, cover, src, audiobook = false, seed = title }: Props = $props();
+  let { type, title, cover, src, audiobook = false, seed = title, flat = false, quiet = false }: Props = $props();
 
   let url = $state<string | null>(null);
   $effect(() => {
@@ -50,10 +54,10 @@
     : type === 'course' ? 'binder'
     : 'floppy',
   );
-  const tilt = $derived(`${((seed.charCodeAt(0) || 0) % 5) - 2}deg`);
+  const tilt = $derived(flat ? '0deg' : `${((seed.charCodeAt(0) || 0) % 5) - 2}deg`);
 </script>
 
-<span class="obj {kind}" aria-hidden="true" style:--tilt={tilt} style:--c={`var(--type-${type})`}>
+<span class="obj {kind}" class:quiet aria-hidden="true" style:--tilt={tilt} style:--c={`var(--type-${type})`}>
   {#if kind === 'book'}
     <span class="face">
       {#if url}<img src={url} alt="" decoding="async" />{:else}<span class="jacket"><span class="j-title">{title}</span></span>{/if}
@@ -142,6 +146,10 @@
     margin-top: auto;
     transform: rotate(var(--tilt, 0deg));
     transform-origin: 50% 100%;
+  }
+
+  .quiet :is(.hand, .j-title, .l-title, .clip-title, .masthead) {
+    visibility: hidden;
   }
 
   img {

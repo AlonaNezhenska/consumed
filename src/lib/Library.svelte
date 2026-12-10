@@ -2,7 +2,7 @@
   import { ITEM_STATUSES, ITEM_TYPES, STATUS_LABELS, TYPE_ICONS, TYPE_LABELS, type Item } from './model';
   import { applyFilters, emptyFilters, groupByMonth, isFiltering, yearsOf, type Filters } from './library';
   import Row from './Row.svelte';
-  import Cover from './Cover.svelte';
+  import MediaObject from './MediaObject.svelte';
   import { navigate, routeHash } from './router.svelte';
 
   interface Props {
@@ -78,7 +78,7 @@
       <ul class="cards">
         {#each current as item (item.id)}
           <li class="card" style:--c={`var(--type-${item.type})`}>
-            <span class="art"><Cover cover={item.cover} type={item.type} /></span>
+            <span class="art"><MediaObject type={item.type} title={item.title} cover={item.cover} audiobook={item.audiobook} flat quiet /></span>
             <div class="card-text">
               <span class="verb">{VERB[item.type] ?? 'In progress'}</span>
               <a class="card-title" href={`#/item/${item.id}`} onclick={(e) => { e.preventDefault(); onopen(item); }}>{item.title}</a>
@@ -226,11 +226,7 @@
     display: grid;
     place-items: center;
     width: 3.5rem;
-    aspect-ratio: 2 / 3;
-    border-radius: 3px;
-    overflow: hidden;
-    background: var(--surface-2);
-    font-size: 1.5rem;
+    align-self: end;
   }
 
   .card-text {
