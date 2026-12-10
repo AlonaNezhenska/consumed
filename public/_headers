@@ -1,0 +1,13 @@
+# Security headers for static hosts that read a _headers file
+# (Netlify, Cloudflare Pages). See docs/SECURITY.md for others.
+/*
+  Content-Security-Policy: default-src 'self'; img-src 'self' data: blob:; style-src 'self'; script-src 'self'; connect-src 'self' https://openlibrary.org https://covers.openlibrary.org https://archive.org https://*.archive.org https://www.wikidata.org https://itunes.apple.com https://*.mzstatic.com https://api.crossref.org https://api.openalex.org https://generativelanguage.googleapis.com https://*.supabase.co http://localhost:11434; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Strict-Transport-Security: max-age=63072000; includeSubDomains; preload
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()
+  Cross-Origin-Opener-Policy: same-origin
+
+# The service worker must never be served stale, or updates stall.
+/sw.js
+  Cache-Control: no-cache

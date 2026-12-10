@@ -29,6 +29,7 @@
 
   /* Type colors (always shown together with a text label) */
   --type-book: #8a4b26;
+  --type-fanfiction: #a0306b;
   --type-movie: #a3261b;
   --type-series: #7a3e8a;
   --type-podcast: #2f6b3a;
@@ -89,6 +90,7 @@
     --danger: #ff8a7a;
     --success: #8fd19e;
     --type-book: #e2a874;
+  --type-fanfiction: #f29ac4;
     --type-movie: #ff8a7a;
     --type-series: #d4a5e0;
     --type-podcast: #8fd19e;
@@ -116,6 +118,7 @@
   --danger: #ff8a7a;
   --success: #8fd19e;
   --type-book: #e2a874;
+  --type-fanfiction: #f29ac4;
   --type-movie: #ff8a7a;
   --type-series: #d4a5e0;
   --type-podcast: #8fd19e;

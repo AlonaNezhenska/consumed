@@ -10,12 +10,17 @@ Code: [src/lib/model.ts](../src/lib/model.ts) (types and validation) and [src/li
 | `type` | enum | yes | `book`, `movie`, `series`, `podcast`, `article`, `game`, `album`, `course`, `other` |
 | `title` | string | yes | Trimmed, 1–200 characters |
 | `creator` | string | no | Author, director, host. Up to 200 characters |
-| `status` | enum | yes | `finished` (default), `in_progress`, `abandoned`, `want` |
+| `status` | enum | yes | `finished` (default), `in_progress`, `abandoned`, `want`, `revisiting` (finished before and going through it again: counts as finished and as in progress) |
 | `dateFinished` | `YYYY-MM-DD` | yes | Defaults to today. A plain calendar date, so no time-zone shifts. Future dates are allowed with a warning |
 | `rating` | integer 1–5 | no | |
 | `note` | string | no | Up to 5000 characters |
 | `tags` | string[] | yes (may be empty) | Trimmed, each up to 40 characters, at most 20, duplicates removed ignoring case |
 | `cover` | Blob | no | Stored locally. Never a remote URL |
+| `meta` | object | no | From search: `source` (database and id), `also` (other databases' ids), `identifiers` (ISBN, DOI, IMDb, Wikidata…), `description`, `released`, `subcategory`, `altTitles`, `publisher`, `genres`, `original` (title and creator as found, kept through edits) and `dismissed` (related titles you turned down). Used to spot duplicates. See `src/lib/meta.ts` |
+| `animated` | boolean | no | Films and series: animated (cartoon, anime, stop-motion). A format, not a genre. Before schema 4, "Animation" was a genre; old items, backups and sync files are moved to this mark, keeping the source's real genre when it gives one |
+| `moods` | string[] | no | Up to 5 from a fixed list (`cozy`, `funny`, `dark`, … see `MOODS` in model.ts). Unknown ones are dropped |
+| `seasons` | `{n, name?, episodes, watched[]}[]` | no | Series and podcasts only. `n` 0 is specials; `watched` lists episode numbers seen. `episodes` on the item follows the number ticked |
+| `links` | `{to, kind}[]` | no | Links to other items: `part_of`, `has_part`, `sequel`, `prequel`, `adaptation_of`, `adapted_as`, `spinoff`, `same_universe`, `related`. Written on both items, the other side inverted (a season is `part_of` its show; the show `has_part` the season). Items are never merged |
 | `createdAt` | number (ms) | yes | Set once |
 | `updatedAt` | number (ms) | yes | Set on every change |
 | `deletedAt` | number (ms) | no | Present while the item is in Recently deleted |
@@ -42,3 +47,20 @@ Exports (M4) include `schemaVersion`, so imports from older versions can be migr
 ## Indexes
 
 `id` (primary key), `type`, `status`, `dateFinished`, `updatedAt`, `deletedAt`, and `*tags` (multi-entry, so filtering by tag is fast). Free text and blobs are not indexed.
+
+## Groups
+
+Things that stand together on the shelf as one stack, like *Adventure Time*, *Distant Lands* and *Fionna and Cake*. Stored in their own table (`groups`, since schema 3) and carried in backups and sync files. See `src/lib/groups.ts`.
+
+| Field | Type | Required | Notes |
+|---|---|---|---|
+| `id` | string | yes | |
+| `name` | string | yes | 1–120 characters |
+| `itemIds` | string[] | yes | Members in the order shown, at most 500. An item is in at most one group: adding it to one takes it out of another |
+| `cover` | Blob | no | The group's own image (JPEG, PNG or WebP, up to 2 MB) |
+| `coverFrom` | string | no | Or a member whose cover to use; otherwise the first member's |
+| `createdAt`, `updatedAt` | number | yes | Sync keeps the newer version of each group |
+| `deletedAt` | number | no | Ungrouped. A group left with nothing in it is removed |
+
+Grouping never changes the items themselves, and items are never merged.
+

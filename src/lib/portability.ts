@@ -1,0 +1,228 @@
+/**
+ * Export and import. An imported file is untrusted input: it is size-
+ * limited, parsed strictly, and every item goes through the same
+ * validation as the add form. Nothing is saved here; the caller shows a
+ * preview and saves only after the user confirms.
+ */
+import { SCHEMA_VERSION, newId, validateItem, type Item } from './model';
+import { mapImages, validatePages } from './notebook/page';
+import { fold } from './library';
+import { MAX_GROUPS, cleanGroup, type Group } from './groups';
+
+// Covers are included, at roughly 50 KB each, so 100 MB fits about 2,000 of them.
+export const MAX_IMPORT_BYTES = 100 * 1024 * 1024;
+const MAX_COVER_CHARS = Math.ceil((2 * 1024 * 1024 * 4) / 3) + 40;
+const COVER_RE = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
+export const MAX_IMPORT_ITEMS = 20_000;
+
+/** Fields an exported item may have. Anything else makes the item invalid. */
+const ALLOWED_KEYS = new Set([
+  'id', 'type', 'title', 'creator', 'status', 'dateFinished',
+  'rating', 'note', 'tags', 'createdAt', 'updatedAt',
+  'genre', 'audiobook', 'animated', 'pages', 'words', 'minutes', 'episodes', 'notebook', 'cover', 'meta', 'links', 'moods', 'seasons',
+]);
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface ExportFile {
+  app: 'consumed';
+  schemaVersion: number;
+  exportedAt: string;
+  items: (Omit<Item, 'cover' | 'deletedAt' | 'notebook'> & { cover?: string; notebook?: unknown[] })[];
+  /** Groups on the shelf (since schema 3). */
+  groups?: (Omit<Group, 'cover'> & { cover?: string })[];
+}
+
+/** Groups as stored in a file, covers as data URLs. */
+export async function groupsToFile(groups: readonly Group[], keepDeleted: boolean): Promise<NonNullable<ExportFile['groups']>> {
+  const out: NonNullable<ExportFile['groups']> = [];
+  for (const g of groups) {
+    if (g.deletedAt && !keepDeleted) continue;
+    const { cover, ...rest } = g;
+    out.push(cover ? { ...rest, cover: await blobToDataUrl(cover) } : { ...rest });
+  }
+  return out;
+}
+
+/** Groups from a file, each checked; anything odd is left out. */
+export function groupsFromFile(raw: unknown, now = Date.now()): Group[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, MAX_GROUPS).map((g) => cleanGroup(g, dataUrlToBlob, now)).filter((g): g is Group => !!g);
+}
+
+/** Active items only, without covers (see toExportWithCovers). */
+export function toExport(items: Item[], now = new Date()): ExportFile {
+  return {
+    app: 'consumed',
+    schemaVersion: SCHEMA_VERSION,
+    exportedAt: now.toISOString(),
+    items: items
+      .filter((i) => i.deletedAt === undefined)
+      .map(({ cover: _c, deletedAt: _d, notebook: _n, ...rest }) => rest),
+  };
+}
+
+/**
+ * Like toExport, with covers and notebook pages, images as base64 data
+ * URLs, so the file is a full backup.
+ */
+export async function toExportWithCovers(items: Item[], now = new Date(), groups: readonly Group[] = []): Promise<ExportFile> {
+  const out = toExport(items, now);
+  if (groups.some((g) => !g.deletedAt)) out.groups = await groupsToFile(groups, false);
+  const byId = new Map(items.map((i) => [i.id, i]));
+  for (const entry of out.items) {
+    const cover = byId.get(entry.id)?.cover;
+    if (cover) entry.cover = await blobToDataUrl(cover);
+    const notebook = byId.get(entry.id)?.notebook;
+    if (notebook?.length) entry.notebook = await mapImages(notebook, blobToDataUrl);
+  }
+  return out;
+}
+
+async function blobToDataUrl(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:${blob.type};base64,${btoa(bin)}`;
+}
+
+/** A checked data URL → image Blob, or null if it isn't a small JPEG/PNG/WebP. */
+export function dataUrlToBlob(v: unknown): Blob | null {
+  if (typeof v !== 'string' || v.length > MAX_COVER_CHARS) return null;
+  const m = COVER_RE.exec(v);
+  if (!m) return null;
+  try {
+    const bin = atob(m[2]!);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes.length ? new Blob([bytes], { type: `image/${m[1]}` }) : null;
+  } catch {
+    return null;
+  }
+}
+
+const CSV_COLUMNS = [
+  'type', 'title', 'creator', 'status', 'dateFinished', 'rating', 'genre', 'tags',
+  'audiobook', 'animated', 'pages', 'words', 'minutes', 'episodes', 'note',
+] as const;
+
+/**
+ * One CSV cell. Cells starting with = + - @ (or tab / carriage return) are
+ * run as formulas by Excel and Sheets, so they get a leading apostrophe.
+ */
+export function csvCell(value: unknown): string {
+  let s = value === undefined || value === null ? '' : String(value);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export function toCSV(items: Item[]): string {
+  const rows = items
+    .filter((i) => i.deletedAt === undefined)
+    .map((i) => CSV_COLUMNS.map((c) => csvCell(c === 'tags' ? i.tags.join(', ') : c === 'audiobook' || c === 'animated' ? (i[c] ? 'yes' : '') : i[c])).join(','));
+  // Byte-order mark so Excel reads accents correctly.
+  return '﻿' + [CSV_COLUMNS.join(','), ...rows].join('\r\n') + '\r\n';
+}
+
+export function exportFileName(ext: 'json' | 'csv', now = new Date()): string {
+  const d = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  return `consumed-${d}.${ext}`;
+}
+
+export type ImportItem = Omit<Item, 'deletedAt'>;
+
+export type ImportPreview =
+  | { ok: false; message: string }
+  | { ok: true; fresh: ImportItem[]; duplicates: number; invalid: number; groups: Group[] };
+
+const dupKey = (i: { type: string; title: string; dateFinished: string }) =>
+  `${i.type}|${fold(i.title)}|${i.dateFinished}`;
+
+/**
+ * Reads an export file and works out what importing it would do.
+ * Messages are fixed strings; nothing from the file is echoed back.
+ */
+export function previewImport(text: string, existing: Item[], now = Date.now()): ImportPreview {
+  if (text.length > MAX_IMPORT_BYTES) return { ok: false, message: 'That file is too big to import (100 MB at most).' };
+
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { ok: false, message: "That file isn't a consumed export." };
+  }
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    return { ok: false, message: "That file isn't a consumed export." };
+  }
+  const file = data as Record<string, unknown>;
+  if (file.app !== 'consumed' || !Array.isArray(file.items)) {
+    return { ok: false, message: "That file isn't a consumed export." };
+  }
+  if (typeof file.schemaVersion !== 'number' || file.schemaVersion > SCHEMA_VERSION) {
+    return { ok: false, message: 'That file is from a newer version of consumed. Update the app first.' };
+  }
+  if (file.items.length > MAX_IMPORT_ITEMS) {
+    return { ok: false, message: 'That file has too many items to import at once.' };
+  }
+
+  const ids = new Set(existing.map((i) => i.id));
+  const keys = new Set(existing.filter((i) => i.deletedAt === undefined).map(dupKey));
+  const fresh: ImportItem[] = [];
+  let duplicates = 0;
+  let invalid = 0;
+
+  for (const raw of file.items) {
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+      invalid++;
+      continue;
+    }
+    // Own keys only, and every key must be known. This also rejects
+    // "__proto__" and "constructor" tricks.
+    const keysOfRaw = Object.keys(raw);
+    if (keysOfRaw.some((k) => !ALLOWED_KEYS.has(k))) {
+      invalid++;
+      continue;
+    }
+    const r = raw as Record<string, unknown>;
+    const check = validateItem({
+      type: r.type, title: r.title, creator: r.creator, status: r.status,
+      dateFinished: r.dateFinished, rating: r.rating, note: r.note, tags: r.tags,
+      genre: r.genre, audiobook: r.audiobook, animated: r.animated, pages: r.pages, words: r.words, minutes: r.minutes, episodes: r.episodes, meta: r.meta, links: r.links, moods: r.moods, seasons: r.seasons,
+    });
+    const notebook = validatePages(r.notebook, dataUrlToBlob);
+    const cover = r.cover === undefined ? null : dataUrlToBlob(r.cover);
+    const timeOk = (v: unknown) => v === undefined || (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= now + 86_400_000);
+    if (!check.ok || !timeOk(r.createdAt) || !timeOk(r.updatedAt) || (r.dateFinished === undefined)
+      || notebook === null || (r.cover !== undefined && cover === null)) {
+      invalid++;
+      continue;
+    }
+    const id = typeof r.id === 'string' && UUID_RE.test(r.id) ? r.id.toLowerCase() : null;
+    const key = dupKey(check.value);
+    if ((id && ids.has(id)) || keys.has(key)) {
+      duplicates++;
+      continue;
+    }
+    const finalId = id ?? newId();
+    ids.add(finalId);
+    keys.add(key);
+    fresh.push({
+      ...check.value,
+      id: finalId,
+      createdAt: (r.createdAt as number | undefined) ?? now,
+      // Keep the file's times so export → import gives identical data.
+      updatedAt: (r.updatedAt as number | undefined) ?? (r.createdAt as number | undefined) ?? now,
+      ...(notebook.length ? { notebook } : {}),
+      ...(cover ? { cover } : {}),
+    });
+  }
+
+  return { ok: true, fresh, duplicates, invalid, groups: groupsFromFile(file.groups, now) };
+}
+
+export function describePreview(p: { fresh: unknown[]; duplicates: number; invalid: number }): string {
+  const parts = [`${p.fresh.length} new`];
+  if (p.duplicates) parts.push(`${p.duplicates} already in your library`);
+  if (p.invalid) parts.push(`${p.invalid} couldn't be read (skipped)`);
+  return parts.join(', ');
+}

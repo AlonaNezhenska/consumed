@@ -1,0 +1,143 @@
+import { expect, test } from '@playwright/test';
+import { addItem, pickGenre } from './helpers';
+
+test('revisiting and moods: picked in the form, shown on the item, filtered on the shelf', async ({ page }) => {
+  await page.goto('/#/library');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add' });
+  await sheet.getByLabel('Title').fill('Howl’s Moving Castle');
+  await sheet.getByRole('radio', { name: 'Movie', exact: true }).check({ force: true });
+  await sheet.getByText('More details').click();
+  await sheet.getByRole('radio', { name: 'Revisiting' }).check({ force: true });
+  await sheet.getByRole('checkbox', { name: 'cozy' }).check({ force: true });
+  await sheet.getByRole('checkbox', { name: 'heartwarming' }).check({ force: true });
+  await pickGenre(sheet);
+  await sheet.getByRole('button', { name: 'Add to shelf' }).click();
+  await expect(sheet).toBeHidden();
+  await addItem(page, 'Alien', 'Movie');
+
+  await page.getByRole('link', { name: /Howl/ }).first().click();
+  await expect(page.getByText('Revisiting').first()).toBeVisible();
+  await expect(page.locator('.tag.mood', { hasText: 'cozy' })).toBeVisible();
+
+  await page.goto('/#/shelf');
+  await expect(page.getByRole('link', { name: /Howl/ })).toBeVisible();
+  await page.getByRole('button', { name: /Filter/ }).click();
+  await page.getByRole('button', { name: 'cozy' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'shown' })).toContainText('1 of 2 shown');
+  await expect(page.getByRole('link', { name: /^Alien/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await page.getByLabel('Sort', { exact: true }).selectOption({ label: 'Title A–Z' });
+  const titles = await page.locator('.shelf a.book, .shelf .book').allInnerTexts();
+  expect(titles.join(' ').indexOf('Alien')).toBeLessThan(titles.join(' ').indexOf('Howl'));
+});
+
+test('a series can be followed episode by episode', async ({ page }) => {
+  await page.goto('/#/library');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add' });
+  await sheet.getByLabel('Title').fill('Avatar: The Last Airbender');
+  await sheet.getByRole('radio', { name: 'Series', exact: true }).check({ force: true });
+  await sheet.getByText('More details').click();
+  await sheet.getByRole('radio', { name: 'Want to try' }).check({ force: true });
+  await pickGenre(sheet);
+  await sheet.getByRole('button', { name: 'Add to shelf' }).click();
+  await expect(sheet).toBeHidden();
+  await page.getByRole('link', { name: /Avatar/ }).first().click();
+
+  const eps = page.getByRole('region', { name: 'Seasons and episodes' });
+  await eps.getByRole('button', { name: 'Add a season' }).click();
+  await eps.getByLabel('Episodes').fill('3');
+  await eps.getByLabel(/Name/).fill('Book One: Water');
+  await eps.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(eps.getByRole('list', { name: 'Book One: Water episodes' }).getByRole('button')).toHaveCount(3);
+
+  await eps.getByRole('button', { name: 'Episode 2' }).click();
+  await eps.getByRole('button', { name: /Mark everything before S1 E2/ }).click();
+  await expect(eps).toContainText('2 of 3 episodes seen');
+  await expect(eps.getByRole('button', { name: 'Episode 2' })).toHaveAttribute('aria-pressed', 'true');
+  // Starting it moved it out of Want to try.
+  await expect(page.getByText('In progress').first()).toBeVisible();
+  await eps.getByRole('button', { name: 'Seen S1 E3' }).click();
+  await eps.getByRole('button', { name: /Mark as finished/ }).click();
+  await expect(eps).toContainText('Marked as finished');
+});
+
+test('collections and universes pages', async ({ page }) => {
+  await page.goto('/#/library');
+  await addItem(page, 'Spirited Away', 'Movie');
+  await addItem(page, 'Dune', 'Book');
+  await addItem(page, 'Dune Messiah', 'Book');
+
+  await page.goto('/#/collections');
+  await page.getByRole('button', { name: /New collection/ }).click();
+  const form = page.getByRole('form', { name: 'New collection' });
+  await form.getByLabel('Name').fill('Ghibli nights');
+  await form.getByRole('checkbox', { name: /Spirited Away/ }).check();
+  await form.getByRole('button', { name: /Make it/ }).click();
+  await expect(page.getByRole('list', { name: 'Your collections' })).toContainText('Ghibli nights');
+  await page.getByRole('button', { name: /Ghibli nights/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Ghibli nights' })).toBeVisible();
+  await page.getByRole('dialog', { name: 'Ghibli nights' }).getByRole('button', { name: 'Close' }).click();
+
+  await page.goto('/#/universes');
+  await expect(page.getByText('No universes yet')).toBeVisible();
+  await page.goto('/#/library');
+  await page.getByRole('link', { name: /Dune Messiah/ }).click();
+  const conn = page.getByRole('region', { name: 'Connections' });
+  await conn.getByRole('button', { name: 'Link to something' }).click();
+  await conn.getByLabel('This one').selectOption({ label: 'follows' });
+  await conn.getByLabel('Item in your library').fill('dune');
+  await conn.getByRole('button', { name: /^Dune Book/ }).click();
+  await expect(conn.getByRole('button', { name: 'Group these on the shelf' })).toBeVisible();
+  await page.goto('/#/universes');
+  const list = page.getByRole('list', { name: 'Your universes' });
+  await expect(list.getByRole('heading', { name: 'Dune' })).toBeVisible();
+  await expect(list).toContainText('2 of 2 finished');
+  await list.getByRole('button', { name: 'Make a collection' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Made the collection' })).toBeVisible();
+});
+
+test('settings show which sources wait for a key', async ({ page }) => {
+  await page.goto('/#/settings');
+  await page.getByRole('checkbox', { name: 'Search for things to add' }).check();
+  const src = page.getByRole('region', { name: 'Sources' });
+  await expect(src).toContainText('Open Library');
+  await expect(src).toContainText(/TMDB\s*Waiting for a key|TMDB On/);
+});
+
+test('want to try waits in the pile, off the shelf and home, and moves on in one tap', async ({ page }) => {
+  await page.goto('/#/library');
+  await addItem(page, 'Dune', 'Book');
+  await page.getByRole('button', { name: 'Add', exact: true }).click();
+  const sheet = page.getByRole('dialog', { name: 'Add' });
+  await sheet.getByLabel('Title').fill('Piranesi');
+  await sheet.getByText('More details').click();
+  await sheet.getByRole('radio', { name: 'Want to try' }).check({ force: true });
+  await pickGenre(sheet);
+  await sheet.getByRole('button', { name: 'Add to shelf' }).click();
+  await expect(sheet).toBeHidden();
+
+  // Not on the home wall or the shelf…
+  await page.goto('/#/');
+  await expect(page.getByRole('link', { name: /Dune/ }).first()).toBeAttached();
+  await expect(page.getByRole('link', { name: /Piranesi/ })).toHaveCount(0);
+  await page.goto('/#/shelf');
+  await expect(page.getByRole('link', { name: /Piranesi/ })).toHaveCount(0);
+
+  // …but in the pile, where one tap starts it.
+  await page.getByRole('navigation', { name: 'Ways to see your things' }).getByRole('link', { name: /Pile/ }).click();
+  await expect(page.getByRole('heading', { name: /Book/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Start: Piranesi' }).click();
+  await expect(page.getByText('Your pile is empty')).toBeVisible();
+
+  // On its page, finishing and rating are one tap each.
+  await page.goto('/#/library');
+  await page.getByRole('link', { name: 'Piranesi', exact: true }).click();
+  const status = page.getByRole('radiogroup', { name: 'Status' });
+  await expect(status.getByRole('radio', { name: 'In progress' })).toHaveAttribute('aria-checked', 'true');
+  await status.getByRole('radio', { name: 'Finished' }).click();
+  await expect(status.getByRole('radio', { name: 'Finished' })).toHaveAttribute('aria-checked', 'true');
+  await page.getByRole('group', { name: 'Rate it' }).getByRole('button', { name: '4 of 5' }).click();
+  await expect(page.getByText('4 of 5 stars')).toBeAttached();
+});

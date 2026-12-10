@@ -1,0 +1,92 @@
+/* Notebook pages: always warm paper and ink, in light and dark mode. */
+.nb {
+  --paper: #fbf7ee;
+  --paper-edge: #ece4d3;
+  --rule: #e3dacb;
+  --ink: #2b2620;
+  --ink-faint: #8a8070;
+  --nb-focus: #3d6fd6;
+  --pen-ink: #2b2620;
+  --pen-red: #9e2a2b;
+  --pen-olive: #5f6b2a;
+  --pen-navy: #2c3e6b;
+  --pen-rose: #b0466f;
+  --pen-gold: #8a6a14;
+  --hl-pink: #f8c8d4;
+  --hl-peach: #fbd4b4;
+  --hl-butter: #f6e7a2;
+  --hl-mint: #c6ead4;
+  --hl-sky: #c7def3;
+  --hl-lilac: #ded1f3;
+  color: var(--ink);
+}
+
+.nb .hl-pink { --hl: var(--hl-pink); }
+.nb .hl-peach { --hl: var(--hl-peach); }
+.nb .hl-butter { --hl: var(--hl-butter); }
+.nb .hl-mint { --hl: var(--hl-mint); }
+.nb .hl-sky { --hl: var(--hl-sky); }
+.nb .hl-lilac { --hl: var(--hl-lilac); }
+
+/* Highlighter: a slightly uneven stroke behind the words. */
+.nb mark {
+  color: inherit;
+  background: none;
+  padding: 0 0.12em;
+  margin: 0 -0.06em;
+  border-radius: 0.35em 0.15em 0.4em 0.2em;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.nb mark[data-hl] {
+  background: linear-gradient(100deg, transparent 0.4%, var(--hl) 1.5%, var(--hl) 97%, transparent 99.5%);
+}
+
+.nb mark.quote {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-style: italic;
+  text-decoration: underline wavy #b49ad9;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.3em;
+}
+
+.nb mark.quote::before { content: '“'; }
+.nb mark.quote::after { content: '”'; }
+
+.nb .font-hand { font-family: 'Segoe Print', 'Bradley Hand', 'Noteworthy', 'Comic Sans MS', cursive; }
+.nb .font-script { font-family: 'Segoe Script', 'Snell Roundhand', 'Brush Script MT', 'Apple Chancery', cursive; }
+.nb .font-serif { font-family: Georgia, 'Iowan Old Style', 'Times New Roman', serif; }
+.nb .font-type { font-family: 'Courier New', 'American Typewriter', Courier, monospace; }
+.nb .font-sans { font-family: 'Avenir Next', 'Segoe UI', system-ui, sans-serif; font-weight: 500; }
+
+/* Sizes follow the page width, so a page looks the same on any screen. */
+.nb .size-1 { font-size: 2.6cqw; }
+.nb .size-2 { font-size: 3.4cqw; }
+.nb .size-3 { font-size: 4.6cqw; }
+.nb .size-4 { font-size: 6.4cqw; }
+.nb .size-5 { font-size: 9cqw; line-height: 1.1; }
+
+.nb .pen-ink { --ink: var(--pen-ink); }
+.nb .pen-red { --ink: var(--pen-red); }
+.nb .pen-olive { --ink: var(--pen-olive); }
+.nb .pen-navy { --ink: var(--pen-navy); }
+.nb .pen-rose { --ink: var(--pen-rose); }
+.nb .pen-gold { --ink: var(--pen-gold); }
+
+.nb .paper-grid {
+  background-image:
+    linear-gradient(var(--rule) 1px, transparent 1px),
+    linear-gradient(90deg, var(--rule) 1px, transparent 1px);
+  background-size: 5cqw 5cqw;
+}
+
+.nb .paper-dots {
+  background-image: radial-gradient(circle, #d3c8b4 0.18cqw, transparent 0.22cqw);
+  background-size: 4.5cqw 4.5cqw;
+}
+
+.nb .paper-lines {
+  background-image: repeating-linear-gradient(transparent 0 calc(5.4cqw - 1px), var(--rule) calc(5.4cqw - 1px) 5.4cqw);
+  background-position: 0 8cqw;
+}

@@ -1,0 +1,78 @@
+/**
+ * Optional accounts (Supabase). The app works fully without one; signing in
+ * only adds an online copy that keeps your devices in step.
+ *
+ * Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (both public by design:
+ * every row is guarded by row level security, see supabase/schema.sql).
+ * Without them, accounts simply don't appear.
+ */
+import type { Session, SupabaseClient } from '@supabase/supabase-js';
+
+const URL_ = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ?? '';
+const KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ?? '';
+
+export const accountsAvailable = /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(URL_) && KEY.length > 20;
+
+export const account = $state<{ ready: boolean; email: string | null; userId: string | null; createdAt: string | null; linkFailed: boolean }>({ ready: !accountsAvailable, email: null, userId: null, createdAt: null, linkFailed: false });
+
+/** What the last sync did, for the badge on the settings button. */
+export const cloudStatus = $state<{ state: 'idle' | 'syncing' | 'ok' | 'error'; at: number | null }>({ state: 'idle', at: null });
+
+let client: Promise<SupabaseClient> | null = null;
+
+/** The client, loaded only when accounts are set up and first needed. */
+export function supabase(): Promise<SupabaseClient> {
+  if (!accountsAvailable) return Promise.reject(new Error('Accounts are not set up'));
+  client ??= import('@supabase/supabase-js').then(({ createClient }) => {
+    const c = createClient(URL_, KEY, {
+      auth: { flowType: 'pkce', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+    });
+    const apply = (s: Session | null) => {
+      account.email = s?.user.email ?? null;
+      account.userId = s?.user.id ?? null;
+      account.createdAt = s?.user.created_at ?? null;
+      account.ready = true;
+    };
+    c.auth.onAuthStateChange((_e, s) => apply(s));
+    void c.auth.getSession().then(({ data }) => apply(data.session));
+    return c;
+  });
+  return client;
+}
+
+/** Starts accounts if this device signed in before, or is arriving from a sign-in link. */
+export function startAccounts(): void {
+  if (!accountsAvailable) return;
+  const arriving = new URLSearchParams(location.search).has('code');
+  const before = Object.keys(localStorage).some((k) => k.startsWith('sb-') && k.endsWith('-auth-token'));
+  if (arriving || before) void supabase().then(async (c) => {
+    // Supabase swaps the one-time code for a session while it starts up; only
+    // once that's finished may the code leave the address bar.
+    const { data } = await c.auth.getSession();
+    if (!arriving) return;
+    history.replaceState(history.state, '', location.pathname + location.hash);
+    if (!data.session) account.linkFailed = true;
+  });
+  else account.ready = true;
+}
+
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+
+/** Sends a sign-in link. No password: the email is the key. */
+export async function sendSignInLink(email: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  const e = email.trim();
+  if (!EMAIL_RE.test(e)) return { ok: false, message: 'That email address doesn’t look right.' };
+  try {
+    const c = await supabase();
+    const { error } = await c.auth.signInWithOtp({ email: e, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true } });
+    if (error) return { ok: false, message: error.status === 429 ? 'Too many links asked for. Wait a minute and try again.' : 'Couldn’t send the link. Try again.' };
+    return { ok: true };
+  } catch {
+    return { ok: false, message: 'Couldn’t reach the account service. Check your connection.' };
+  }
+}
+
+export async function signOut(): Promise<void> {
+  const c = await supabase();
+  await c.auth.signOut();
+}

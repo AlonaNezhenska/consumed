@@ -19,7 +19,7 @@ Calm and warm, like a personal bookshelf or a diary. Never like a productivity t
 
 ## Privacy
 
-Everything you log stays on your device, in your browser's local storage (IndexedDB). There is no account and no server. Optional features that would send anything off the device (like cover lookup, M5) are off by default and say exactly what they send.
+Everything you log stays on your device, in your browser's local storage (IndexedDB). An account is optional: signing in with an emailed link keeps a private online copy so your devices stay in step (see [docs/ACCOUNTS.md](docs/ACCOUNTS.md)). Without one, there is no server involved. Optional features that would send anything off the device (like cover lookup, M5) are off by default and say exactly what they send.
 
 ## Run it
 
@@ -31,10 +31,50 @@ npm run dev      # open the printed address; --host makes it reachable from your
 npm test         # unit tests
 npm run check    # type check
 npm run build    # production build in dist/ (adds a strict Content Security Policy)
+npm run e2e      # browser tests + accessibility checks (first time: npx playwright install chromium)
 ```
+
+## Reading, watching and your shelf
+
+- **On the go:** everything marked *In progress* sits at the top of the library, with a button to its notebook.
+- **Notebook:** every book, film or series has notebook pages you can fill freely, like a scrapbook: text boxes anywhere, photos (with washi tape, polaroid or clip frames), stickers, and a pen to draw over everything. Things can overlap; drag to move, use the corner handle to resize, rotate and layer from the toolbar. Select text to highlight it in pastel colours or save it as a quote; quotes also show on the item's page. Pages autosave.
+- **Leaf through it all (📔):** every notebook page, book after book, in a notebook that opens and turns its pages (two pages side by side on wide screens). Arrow keys and swiping turn pages. Animations are skipped if your device asks for reduced motion.
+- **Covers:** turn on Lookup in Settings to get covers and details from Open Library and Wikidata, or add your own image (“Add a cover image” / “Change cover”). Your photos are shrunk to 600 px and re-saved, which drops hidden data such as location.
+- **Your shelf (📚):** everything you've finished, as covers grouped by category, year or type, with filters (books only, books and films, and so on). It shows words read (pages × 250 when there's no word count) and hours of films and series. Audiobooks count as read unless you switch them off.
+- **Moods and Revisiting:** tag how something felt (up to five moods), and mark a re-read or rewatch as **Revisiting**; it stays on your shelf and in your totals.
+- **Episodes:** follow a series or podcast season by season. Tick episodes off, see what's next and how far along you are, catch up in one go, and fill in seasons from TMDB or Wikidata.
+- **Shelf sorting and filters:** sort by your own arrangement, finish date, title, creator, rating, length or when added; filter by mood, rating, status, audiobooks, year and tag.
+- **Collections and Universes:** Collections lists your groups, and you can make new ones there. Universes gathers everything joined by links (sequels, seasons, spin-offs, adaptations) in release order, with how much you've finished.
+- **Search keys:** TMDB, IGDB, Google Books and Listen Notes switch on when their keys are added on the server (see `.env.example`; `npm run keys` checks them). Settings → Lookup shows which sources are on.
+- **Groups:** things that belong together (a show and its spin-offs, a book series) can stand as one stack on your shelf. Tap **Group things**, choose them, and name the group. Hover a stack to fan it out; open it to see everything spread out, then rename it, give it a cover (your own image or one of its members'), reorder it, divide it into a new group, combine it with another, add more, or ungroup. Linked items can also be grouped from an item's Connections.
+- **Categories with AI (optional, off by default):** Settings → AI categories. Pick one:
+  - **Gemma on Google AI Studio:** get a free API key at aistudio.google.com and paste it in. The default model is `gemma-3-27b-it`. Titles, authors and types are sent to Google.
+  - **Gemma on your computer:** install [Ollama](https://ollama.com), run `ollama pull gemma3`, and start Ollama with `OLLAMA_ORIGINS` set to the app's address. Nothing leaves your device.
+
+  Then tap “Sort into categories with AI” on your shelf. You see every suggestion and can change it before anything is saved.
+- **Backups:** Settings → Your data → Back up (JSON) saves everything, covers and notes included. Import shows what will change before saving.
+
+## Keyboard
+
+| Key | Does |
+|---|---|
+| N | Add something |
+| / | Search |
+| Ctrl/⌘ + Enter | Save the form |
+| Esc | Close the form or menu, cancel editing |
+| Ctrl/⌘ + Z | Undo, while an Undo message is showing |
+| ? | Show all shortcuts |
+
+## Install it
+
+consumed is a Progressive Web App. Open it in a browser and choose "Install" (Chrome, Edge) or Share → "Add to Home Screen" (iPhone, iPad). It then works fully offline. On Android and desktop, long-press the icon for **Add book** and **Add movie**, and share a link from another app into consumed to start an entry.
+
+Icons are drawn by `node scripts/make-icons.mjs` (no dependencies).
 
 ## Docs
 
 - [ROADMAP.md](ROADMAP.md): the plan, milestone by milestone
 - [docs/DATA_MODEL.md](docs/DATA_MODEL.md): what an item looks like and how it's validated
+- [docs/SECURITY.md](docs/SECURITY.md): what's protected and how to host it safely
+- [docs/VOICE.md](docs/VOICE.md): how the app talks (labels, messages, words we use)
 - [src/styles/tokens.css](src/styles/tokens.css): colors, type and spacing (light and dark)

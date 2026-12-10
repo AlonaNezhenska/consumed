@@ -1,0 +1,117 @@
+/**
+ * Asks the AI model (Gemma by default) for details no database had: category,
+ * pages, word count, episodes, minutes. Nothing is saved here: the answers come
+ * back as suggestions for you to approve. Every value is checked first.
+ */
+import { AIError, ask, isReady, type AISettings } from './ai';
+import { GENRES, canonicalGenre } from './genres';
+import { vagueGenre } from './findCover';
+import { LENGTH_FIELDS, TYPE_LABELS, type Item } from './model';
+
+export type DetailField = 'genre' | 'pages' | 'words' | 'episodes' | 'minutes';
+export type DetailValues = Partial<{ genre: string; pages: number; words: number; episodes: number; minutes: number }>;
+export interface Suggestion {
+  item: Item;
+  values: DetailValues;
+}
+
+export const FIELD_LABELS: Record<DetailField, string> = {
+  genre: 'Category', pages: 'Pages', words: 'Words', episodes: 'Episodes', minutes: 'Minutes',
+};
+
+const BATCH = 20;
+
+/** What's missing on an item that a model could know. */
+export function missingFields(i: Item): DetailField[] {
+  if (i.deletedAt) return [];
+  const out: DetailField[] = [];
+  if (!i.genre || vagueGenre(i)) out.push('genre');
+  const len = LENGTH_FIELDS[i.type];
+  if (len.includes('pages') && !i.pages) out.push('pages');
+  if (len.includes('words') && !i.words) out.push('words');
+  // "Episodes" counts episodes watched: only finished ones (without the tracker) get the full count.
+  if (len.includes('episodes') && !i.episodes && !i.seasons && (i.status === 'finished' || i.status === 'revisiting')) out.push('episodes');
+  if (len.includes('minutes') && !i.minutes) out.push('minutes');
+  return out;
+}
+
+/** A sensible top for each number, by type, so a confused answer can't slip through. */
+function maxFor(field: Exclude<DetailField, 'genre'>, type: Item['type']): number {
+  if (field === 'pages') return 5_000;
+  if (field === 'words') return type === 'article' ? 200_000 : 5_000_000;
+  if (field === 'episodes') return 2_000;
+  return type === 'movie' ? 600 : 300; // minutes: a film, or one episode
+}
+
+/** The exact text sent: titles, types and creators only. */
+export function buildDetailsPrompt(batch: { item: Item; fields: DetailField[] }[], extra: string[] = []): string {
+  const cats = [...new Set([...GENRES, ...extra])].join(', ');
+  const lines = batch.map(({ item: i, fields }, n) =>
+    `${n + 1}. [${TYPE_LABELS[i.type]}] ${i.title.slice(0, 200)}${i.creator ? ` — ${i.creator.slice(0, 100)}` : ''} | needs: ${fields.join(', ')}`);
+  return [
+    'For each item below, give only the fields it needs.',
+    `genre: one of these categories: ${cats}.`,
+    'pages: printed page count. words: total word count. episodes: total number of episodes (for a season, that season only).',
+    'minutes: for a film its running time; for a series or podcast the usual length of one episode.',
+    'Numbers are plain integers. Leave out any field you are not fairly sure of.',
+    'Reply with JSON only, no other text, like {"1": {"genre": "Fantasy", "pages": 320}, "2": {"episodes": 10, "minutes": 22}}.',
+    '',
+    ...lines,
+  ].join('\n');
+}
+
+/** Reads the reply: only asked-for fields, only valid values. */
+export function parseDetailsReply(text: string, batch: { item: Item; fields: DetailField[] }[], extra: string[] = []): Map<number, DetailValues> {
+  const out = new Map<number, DetailValues>();
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end <= start || end - start > 100_000) return out;
+  let data: unknown;
+  try {
+    data = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    return out;
+  }
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return out;
+  for (const [k, raw] of Object.entries(data)) {
+    if (!/^\d{1,3}$/.test(k) || typeof raw !== 'object' || raw === null || Array.isArray(raw)) continue;
+    const n = Number(k) - 1;
+    const entry = batch[n];
+    if (!entry) continue;
+    const v: DetailValues = {};
+    for (const f of entry.fields) {
+      const x = (raw as Record<string, unknown>)[f];
+      if (f === 'genre') {
+        const g = typeof x === 'string' && x.length <= 60 ? canonicalGenre(x, extra) : undefined;
+        if (g) v.genre = g;
+      } else {
+        const num = typeof x === 'number' ? x : typeof x === 'string' && /^\d{1,8}$/.test(x.replace(/[ ,]/g, '')) ? Number(x.replace(/[ ,]/g, '')) : NaN;
+        if (Number.isFinite(num) && num >= 1 && num <= maxFor(f, entry.item.type)) v[f] = Math.round(num);
+      }
+    }
+    if (Object.keys(v).length) out.set(n, v);
+  }
+  return out;
+}
+
+/** Asks in batches; returns suggestions for you to look over. */
+export async function suggestDetails(
+  s: AISettings,
+  items: readonly Item[],
+  extra: string[] = [],
+  onProgress?: (done: number, total: number) => void,
+  signal?: AbortSignal,
+  f: typeof fetch = fetch,
+): Promise<Suggestion[]> {
+  if (!isReady(s)) throw new AIError('Set up AI categories in Settings first.');
+  const todo = items.map((item) => ({ item, fields: missingFields(item) })).filter((x) => x.fields.length);
+  const out: Suggestion[] = [];
+  for (let i = 0; i < todo.length; i += BATCH) {
+    if (signal?.aborted) break;
+    const batch = todo.slice(i, i + BATCH);
+    const reply = await ask(s, buildDetailsPrompt(batch, extra), f);
+    for (const [n, values] of parseDetailsReply(reply, batch, extra)) out.push({ item: batch[n]!.item, values });
+    onProgress?.(Math.min(i + BATCH, todo.length), todo.length);
+  }
+  return out;
+}
