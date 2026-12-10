@@ -171,6 +171,13 @@
   const visible = $derived(shown.filter((i) => !byItem.has(i.id) || stackAt.has(i.id)));
   const itemById = $derived(new Map(items.map((i) => [i.id, i])));
   const membersOf = (g: Group) => g.itemIds.map((id) => itemById.get(id)).filter((i): i is Item => !!i && !i.deletedAt);
+  /** Books on a shelf, counting each one inside a collection's stack (only those the filters show). */
+  const shownIdSet = $derived(new Set(shown.map((i) => i.id)));
+  const bookCount = (list: Item[]) =>
+    list.reduce((n, i) => {
+      const g = stackAt.get(i.id);
+      return n + (g ? g.itemIds.filter((id) => shownIdSet.has(id)).length : 1);
+    }, 0);
 
   let openGroupId = $state<string | null>(null);
   let openOrigin = $state<DOMRect | null>(null);
@@ -232,7 +239,7 @@
     const entries = [...map.entries()];
     if (groupBy === 'year') entries.sort((a, b) => b[0].localeCompare(a[0]));
     else if (groupBy === 'type') entries.sort((a, b) => ITEM_TYPES.indexOf(a[0] as ItemType) - ITEM_TYPES.indexOf(b[0] as ItemType));
-    else entries.sort((a, b) => (a[0] === '' ? 1 : b[0] === '' ? -1 : b[1].length - a[1].length || a[0].localeCompare(b[0])));
+    else entries.sort((a, b) => (a[0] === '' ? 1 : b[0] === '' ? -1 : bookCount(b[1]) - bookCount(a[1]) || a[0].localeCompare(b[0])));
     return entries.map(([key, list]) => ({
       key,
       label: groupBy === 'type' ? TYPE_LABELS[key as ItemType] : key || 'No category yet',
@@ -274,7 +281,7 @@
   // --- Rows: as many as fit across the screen, each standing on its own board ---
   let wallWidth = $state(0);
   const slot = $derived(wallWidth < 600 ? 92 : 116);
-  const GAP = 14;
+  const GAP = 28;
   const cols = $derived(Math.max(2, Math.floor((wallWidth - 24 + GAP) / (slot + GAP)) || 2));
 
   function rowsOf<T>(list: T[]): T[][] {
@@ -710,7 +717,7 @@
             <button type="submit" class="here">Save</button>
           </form>
         {:else}
-          <h2 id={`sh-${g.key || 'none'}`}>{g.label} <span class="count">{g.list.length}</span></h2>
+          <h2 id={`sh-${g.key || 'none'}`}>{g.label} <span class="count">{bookCount(g.list)}</span></h2>
         {/if}
         <span class="head-tools">
           {#if groupBy === 'own' && decorating}
@@ -1222,7 +1229,7 @@
     display: grid;
     grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
     align-items: end;
-    gap: 0 14px;
+    gap: 0 28px;
     min-height: 6rem;
     margin: 0;
     padding: 0 0 0.35rem;
@@ -1463,7 +1470,7 @@
     z-index: calc(2 - var(--k));
     display: flex;
     align-items: flex-end;
-    transform: translate(calc(var(--k) * 9%), calc(var(--k) * -6%)) rotate(calc(var(--k) * 4deg)) scale(calc(1 - var(--k) * 0.05));
+    transform: translate(calc(var(--k) * 7%), calc(var(--k) * -5%)) rotate(calc(var(--k) * 3deg)) scale(calc(1 - var(--k) * 0.05));
     transform-origin: 50% 100%;
     filter: brightness(0.92);
   }

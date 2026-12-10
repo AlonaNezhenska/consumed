@@ -21,6 +21,8 @@ test('group things on the shelf, open the group, divide it, combine it and ungro
   const stack = page.getByRole('button', { name: /a group of 3/ });
   await expect(stack).toBeVisible();
   await expect(page.getByRole('link', { name: /Distant Lands/ })).toHaveCount(0);
+  // The shelf still counts the three series, not one stack.
+  await expect(page.locator('h2 .count')).toHaveText(['3']);
 
   await stack.click();
   const view = page.getByRole('dialog', { name: 'Adventure Time' });
