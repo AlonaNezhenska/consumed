@@ -110,10 +110,29 @@ export const missingDetails = (items: readonly Item[]) =>
   items.filter((i) => (!i.cover || needsGenre(i) || needsMinutes(i)) && i.deletedAt === undefined).sort((a, b) => b.createdAt - a.createdAt);
 
 /** Looks things up one at a time (gently on the sources) and fills only what's empty. */
+/** Closest kin first: a season's show, a sequel's first part, the same world; then anything linked. */
+const KIN_ORDER = ['part_of', 'has_part', 'sequel', 'prequel', 'spinoff', 'same_universe', 'adaptation_of', 'adapted_as'];
+
+/** The genre of something this item is linked to, for when no source knows its own. */
+export function genreFromLinks(i: Item, library: readonly Item[]): string | undefined {
+  const byId = new Map(library.map((x) => [x.id, x]));
+  const links = [...(i.links ?? [])].sort((a, b) => {
+    const ra = KIN_ORDER.indexOf(a.kind);
+    const rb = KIN_ORDER.indexOf(b.kind);
+    return (ra < 0 ? 99 : ra) - (rb < 0 ? 99 : rb);
+  });
+  for (const l of links) {
+    const other = byId.get(l.to);
+    if (other?.genre && !other.deletedAt) return other.genre;
+  }
+  return undefined;
+}
+
 export async function fillDetails(
   items: readonly Item[],
   onProgress: (done: number, covers: number, genres: number) => void,
   signal?: AbortSignal,
+  library: readonly Item[] = items,
 ): Promise<{ covers: number; genres: number; lengths: number }> {
   let covers = 0;
   let genres = 0;
@@ -129,6 +148,11 @@ export async function fillDetails(
       } catch {
         /* not an image we can keep */
       }
+    }
+    // Nothing found anywhere: take the genre of what it's linked to (a season gets its show's).
+    if (!r.genre && !i.genre) {
+      const kin = genreFromLinks(i, library);
+      if (kin) r.genre = kin;
     }
     const newGenre = r.genre && needsGenre(i) && r.genre !== i.genre;
     const newMinutes = r.minutes && needsMinutes(i) ? r.minutes : undefined;

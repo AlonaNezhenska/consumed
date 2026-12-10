@@ -24,7 +24,8 @@
     filling = true;
     stop = new AbortController();
     const total = missing.length;
-    const got = await fillDetails(missing, (done, c, g) => (progress = `Looked at ${done} of ${total}. Found ${c} ${c === 1 ? 'cover' : 'covers'} and ${g} ${g === 1 ? 'category' : 'categories'}.`), stop.signal);
+    const library = await listItems();
+    const got = await fillDetails(missing, (done, c, g) => (progress = `Looked at ${done} of ${total}. Found ${c} ${c === 1 ? 'cover' : 'covers'} and ${g} ${g === 1 ? 'category' : 'categories'}.`), stop.signal, library);
     const lengths = got.lengths ? ` and ${got.lengths} ${got.lengths === 1 ? 'length' : 'lengths'}` : '';
     filling = false;
     progress = `Found ${got.covers} ${got.covers === 1 ? 'cover' : 'covers'}, ${got.genres} ${got.genres === 1 ? 'category' : 'categories'}${lengths}. Anything still missing can be set by hand on its page.`;
