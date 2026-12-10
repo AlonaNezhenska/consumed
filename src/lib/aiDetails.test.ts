@@ -12,8 +12,9 @@ describe('what the AI is asked for', () => {
     expect(missingFields(item({ type: 'movie', genre: 'Drama' }))).toEqual(['minutes', 'animated']);
     expect(missingFields(item({ type: 'movie', genre: 'Drama', minutes: 90, animated: false }))).toEqual([]);
     expect(missingFields(item({ type: 'series', genre: 'Comedy', animated: true }))).toEqual(['episodes', 'minutes']);
-    // Not finished: episodes watched isn't the whole count, so it isn't asked.
-    expect(missingFields(item({ type: 'series', genre: 'Comedy', status: 'want', animated: false }))).toEqual(['minutes']);
+    // Any status: a series on the Pile or being watched gets its episode count too.
+    expect(missingFields(item({ type: 'series', genre: 'Comedy', status: 'want', animated: false }))).toEqual(['episodes', 'minutes']);
+    expect(missingFields(item({ type: 'series', genre: 'Comedy', status: 'in_progress', animated: false, minutes: 23 }))).toEqual(['episodes']);
     // Audiobook is yours to set: never asked.
     expect(missingFields(item({ type: 'book', genre: 'Fantasy', words: 90000 }))).toEqual([]);
     expect(missingFields(item({ type: 'game', genre: 'Action' }))).toEqual([]);

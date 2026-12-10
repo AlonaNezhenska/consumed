@@ -16,7 +16,7 @@ export function missingSummary(items: readonly Item[]): { lines: MissingLine[]; 
     ['book-length', (i) => i.type === 'book' && !i.words, (k) => `${n(k, 'book', 'books')} without a word count`],
     ['words', (i) => (i.type === 'fanfiction' || i.type === 'article') && !i.words, (k) => `${n(k, 'story or article', 'stories and articles')} without a word count`],
     ['film-length', (i) => i.type === 'movie' && !i.minutes, (k) => `${n(k, 'film', 'films')} without a running time`],
-    ['episodes', needsEpisodes, (k) => `${n(k, 'finished series', 'finished series')} without the number of episodes`],
+    ['episodes', needsEpisodes, (k) => `${n(k, 'series', 'series')} without the number of episodes`],
     ['episode-length', (i) => i.type === 'series' && !i.minutes, (k) => `${n(k, 'series', 'series')} without an episode length`],
     ['animated', needsAnimated, (k) => `${n(k, 'film or series', 'films and series')} not marked animated or not`],
     ['category', (i) => !i.genre || vagueGenre(i), (k) => `${n(k, 'thing', 'things')} without a category`],

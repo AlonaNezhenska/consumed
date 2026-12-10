@@ -5,7 +5,7 @@
  */
 import { AIError, ask, isReady, type AISettings } from './ai';
 import { GENRES, canonicalGenre } from './genres';
-import { needsAnimated, vagueGenre } from './findCover';
+import { needsAnimated, needsEpisodes, vagueGenre } from './findCover';
 import { LENGTH_FIELDS, TYPE_LABELS, type Item } from './model';
 
 export type DetailField = 'genre' | 'pages' | 'words' | 'episodes' | 'minutes' | 'animated';
@@ -32,7 +32,7 @@ export function missingFields(i: Item): DetailField[] {
   if (len.includes('pages') && !i.pages && !i.words) out.push('pages');
   if (len.includes('words') && !i.words) out.push('words');
   // "Episodes" counts episodes watched: only finished ones (without the tracker) get the full count.
-  if (len.includes('episodes') && !i.episodes && !i.seasons && (i.status === 'finished' || i.status === 'revisiting')) out.push('episodes');
+  if (len.includes('episodes') && needsEpisodes(i)) out.push('episodes');
   if (len.includes('minutes') && !i.minutes) out.push('minutes');
   if (needsAnimated(i)) out.push('animated');
   return out;
