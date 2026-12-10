@@ -11,12 +11,15 @@
   import { lookupSetting } from './lookupSetting.svelte';
   import { GOTO_KEY, missingSummary } from './missing';
   import { missingIgnore, setIgnored } from './missingIgnore.svelte';
+  import MissingReview from './MissingReview.svelte';
+  import { navigate, routeHash } from './router.svelte';
   import type { Item } from './model';
 
   let { all, onchanged = () => {} }: { all: Item[]; onchanged?: () => void } = $props();
 
   const summary = $derived(missingSummary(all, missingIgnore.keys, missingIgnore.items));
   const ignoredLines = $derived(summary.lines.filter((l) => l.ignored));
+  let reviewing = $state(false);
   const ai = loadAI();
   const aiReady = isReady(ai);
   const aiName = ai.model || (ai.provider === 'ollama' ? DEFAULT_MODELS.ollama : DEFAULT_MODELS.google);
@@ -61,6 +64,8 @@
         <li><span class="dot" aria-hidden="true">⚠</span> {l.text}</li>
       {/each}
     </ul>
+    <button type="button" class="ghost review" aria-expanded={reviewing} onclick={() => (reviewing = !reviewing)}>{reviewing ? 'Close review' : 'Review them'}</button>
+    {#if reviewing}<MissingReview items={all} onopen={(i) => navigate(routeHash.item(i.id))} />{/if}
     <p class="note">Only empty fields are ever filled; anything you've set stays as it is.</p>
 
     <div class="actions">
@@ -88,6 +93,10 @@
       </div>
     </div>
   {/if}
+  {#if summary.total === 0 && (ignoredLines.length || summary.ignoredItems.length)}
+    <button type="button" class="ghost review" aria-expanded={reviewing} onclick={() => (reviewing = !reviewing)}>{reviewing ? 'Close review' : 'Review what you ignored'}</button>
+    {#if reviewing}<MissingReview items={all} onopen={(i) => navigate(routeHash.item(i.id))} />{/if}
+  {/if}
   {#if ignoredLines.length}
     <p class="ignored">
       Ignored:
@@ -97,6 +106,10 @@
 </section>
 
 <style>
+  .review {
+    margin: var(--space-1) 0 var(--space-3);
+  }
+
   .tiny {
     margin-left: var(--space-2);
     padding: 0 var(--space-2);
