@@ -47,7 +47,7 @@
     asking = true;
     suggestions = null;
     stop = new AbortController();
-    progress = `Asking ${name} about ${missing.length}…`;
+    progress = `Asking ${name}: 0 of ${missing.length}… (10 at a time, up to a minute each)`;
     try {
       const got = await suggestDetails(ai, missing, loadCustomGenres(), (d, t) => (progress = `Asking ${name}: ${d} of ${t}…`), stop.signal);
       suggestions = got;

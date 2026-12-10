@@ -20,6 +20,7 @@ export const FIELD_LABELS: Record<DetailField, string> = {
 };
 
 const BATCH = 10;
+const PARALLEL = 3;
 
 /** What's missing on an item that a model could know. */
 export function missingFields(i: Item): DetailField[] {
@@ -111,13 +112,30 @@ export async function suggestDetails(
 ): Promise<Suggestion[]> {
   if (!isReady(s)) throw new AIError('Set up AI categories in Settings first.');
   const todo = items.map((item) => ({ item, fields: missingFields(item) })).filter((x) => x.fields.length);
-  const out: Suggestion[] = [];
-  for (let i = 0; i < todo.length; i += BATCH) {
-    if (signal?.aborted) break;
-    const batch = todo.slice(i, i + BATCH);
-    const reply = await ask(s, buildDetailsPrompt(batch, extra), f);
-    for (const [n, values] of parseDetailsReply(reply, batch, extra)) out.push({ item: batch[n]!.item, values });
-    onProgress?.(Math.min(i + BATCH, todo.length), todo.length);
-  }
+  const batches: (typeof todo)[] = [];
+  for (let i = 0; i < todo.length; i += BATCH) batches.push(todo.slice(i, i + BATCH));
+  const results: Suggestion[][] = batches.map(() => []);
+  let next = 0;
+  let done = 0;
+  let firstError: unknown = null;
+  // A few batches at once: each can take Gemma half a minute.
+  const worker = async () => {
+    while (next < batches.length && !signal?.aborted) {
+      const k = next++;
+      const batch = batches[k]!;
+      try {
+        const reply = await ask(s, buildDetailsPrompt(batch, extra), f);
+        for (const [n, values] of parseDetailsReply(reply, batch, extra)) results[k]!.push({ item: batch[n]!.item, values });
+      } catch (e) {
+        firstError ??= e;
+      }
+      done += batch.length;
+      onProgress?.(done, todo.length);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, batches.length) }, worker));
+  const out = results.flat();
+  // Keep what came back; only fail outright if nothing did.
+  if (!out.length && firstError) throw firstError;
   return out;
 }

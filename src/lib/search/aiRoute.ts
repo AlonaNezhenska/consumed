@@ -8,6 +8,8 @@
 import { Limiter } from './service';
 
 export const DEFAULT_SERVER_MODEL = 'gemma-4-31b-it';
+/** Used when Gemma is busy or slow: same key, answers in seconds. */
+export const FALLBACK_MODEL = 'gemini-flash-lite-latest';
 const MAX_PROMPT = 24_000;
 const ALLOWED_STARTS = ['Sort each item below into one category.', 'For each item below, give only the fields it needs.'];
 const perClient = new Limiter(() => 12);
@@ -28,7 +30,7 @@ const reply = (body: unknown, status = 200) =>
     headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' },
   });
 
-export async function handleAI(req: Request, env: Record<string, string | undefined>, client: string, f: typeof fetch = fetch, retryWaits: readonly number[] = [3_000, 10_000]): Promise<Response> {
+export async function handleAI(req: Request, env: Record<string, string | undefined>, client: string, f: typeof fetch = fetch, retryWaits: readonly number[] = [0, 3_000], gemmaWaitMs = 40_000): Promise<Response> {
   if (req.method !== 'POST') return reply({ error: 'Not allowed.' }, 405);
   const key = serverAIKey(env);
   if (!key) return reply({ error: 'Gemma isn’t set up on this server.' }, 503);
@@ -47,35 +49,45 @@ export async function handleAI(req: Request, env: Record<string, string | undefi
   }
   if (!prompt || prompt.length > MAX_PROMPT || !ALLOWED_STARTS.some((s) => prompt.startsWith(s))) return reply({ error: 'Not a question this app asks.' }, 400);
 
-  const ctrl = new AbortController();
-  // Gemma 4 thinks before answering: a batch can take a minute or two.
-  const timer = setTimeout(() => ctrl.abort(), 170_000);
-  try {
-    const call = () =>
-      f(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelOf(env))}:generateContent`, {
+  const ask = async (model: string, ms: number, thinking: boolean): Promise<{ status: number; text?: string }> => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), ms);
+    try {
+      const res = await f(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
         signal: ctrl.signal,
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0 } }),
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0, ...(thinking ? { thinkingConfig: { thinkingLevel: 'minimal' } } : {}) },
+        }),
       });
-    // "High demand" (503) spikes are usually brief: try again a couple of times first.
-    let res = await call();
-    for (const wait of retryWaits) {
-      if (res.status !== 503 && res.status !== 500) break;
-      await new Promise((r) => setTimeout(r, wait));
-      res = await call();
+      if (!res.ok) return { status: res.status };
+      const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: unknown; thought?: unknown }[] } }[] };
+      const parts = data?.candidates?.[0]?.content?.parts;
+      // Only the answer, not the model's thinking notes.
+      const text = Array.isArray(parts) ? parts.map((p) => (typeof p?.text === 'string' && p.thought !== true ? p.text : '')).join('') : '';
+      return { status: 200, text };
+    } catch {
+      return { status: 504 };
+    } finally {
+      clearTimeout(timer);
     }
-    if (res.status === 503 || res.status === 500) return reply({ error: 'Gemma is very busy at Google right now. Try again in a few minutes.' }, 503);
-    if (res.status === 429) return reply({ error: 'Gemma is busy for now. Try again in a minute.' }, 429);
-    if (!res.ok) return reply({ error: 'Gemma had a problem. Try again later.' }, 502);
-    const data = (await res.json()) as { candidates?: { content?: { parts?: { text?: unknown; thought?: unknown }[] } }[] };
-    const parts = data?.candidates?.[0]?.content?.parts;
-    // Only the answer, not the model's thinking notes.
-    const text = Array.isArray(parts) ? parts.map((p) => (typeof p?.text === 'string' && p.thought !== true ? p.text : '')).join('') : '';
-    return reply({ text: text.slice(0, 200_000) });
-  } catch {
-    return reply({ error: 'Couldn’t reach Gemma. Try again later.' }, 502);
-  } finally {
-    clearTimeout(timer);
+  };
+
+  const main = modelOf(env);
+  const gemma = main.startsWith('gemma-4');
+  let got = await ask(main, gemmaWaitMs, gemma);
+  // Gemma busy at Google, or too slow: the same question goes to a fast model instead.
+  if (got.status !== 200 && got.status !== 400 && got.status !== 403 && main !== FALLBACK_MODEL) {
+    for (const wait of retryWaits) {
+      if (got.status === 200) break;
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      got = await ask(FALLBACK_MODEL, 60_000, false);
+    }
   }
+  if (got.status === 200) return reply({ text: (got.text ?? '').slice(0, 200_000) });
+  if (got.status === 429) return reply({ error: 'Too many questions to Google for now. Try again in a minute.' }, 429);
+  if (got.status === 503 || got.status === 500 || got.status === 504) return reply({ error: 'Google’s AI is very busy right now. Try again in a few minutes.' }, 503);
+  return reply({ error: 'The AI had a problem. Try again later.' }, 502);
 }

@@ -30,11 +30,14 @@ describe('POST /api/ai', () => {
     expect(f).not.toHaveBeenCalled();
   });
 
-  it('tries again when Google is busy', async () => {
-    let n = 0;
-    const f = vi.fn(async () => (++n < 3 ? new Response('{}', { status: 503 }) : new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'hmm', thought: true }, { text: '{}' }] } }] }), { status: 200 })));
-    const res = await handleAI(post({ prompt: 'For each item below, give only the fields it needs.' }), env, 'e', f as typeof fetch, [0, 0]);
-    expect(f).toHaveBeenCalledTimes(3);
+  it('uses the fast model when Gemma is busy', async () => {
+    const models: string[] = [];
+    const f = vi.fn(async (url: string) => {
+      models.push(url.split('/models/')[1]!.split(':')[0]!);
+      return models.length === 1 ? new Response('{}', { status: 503 }) : new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'hmm', thought: true }, { text: '{}' }] } }] }), { status: 200 });
+    });
+    const res = await handleAI(post({ prompt: 'For each item below, give only the fields it needs.' }), env, 'e', f as unknown as typeof fetch, [0, 0]);
+    expect(models).toEqual(['gemma-4-31b-it', 'gemini-flash-lite-latest']);
     expect(await res.json()).toEqual({ text: '{}' });
   });
 
