@@ -17,8 +17,14 @@ export interface MissingLine {
 const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
 
 /** Lines you've chosen to ignore aren't counted in `total` (things missing something that matters). */
-export function missingSummary(items: readonly Item[], ignored: readonly MissingKey[] = []): { lines: MissingLine[]; total: number } {
-  const live = items.filter((i) => !i.deletedAt);
+export function missingSummary(
+  items: readonly Item[],
+  ignored: readonly MissingKey[] = [],
+  ignoredIds: readonly string[] = [],
+): { lines: MissingLine[]; total: number; ignoredItems: string[] } {
+  const skip = new Set(ignoredIds);
+  const all = items.filter((i) => !i.deletedAt);
+  const live = all.filter((i) => !skip.has(i.id));
   const rules: [MissingLine['key'], (i: Item) => boolean, (k: number) => string][] = [
     ['book-length', (i) => i.type === 'book' && !i.words, (k) => `${n(k, 'book', 'books')} without a word count`],
     ['words', (i) => (i.type === 'fanfiction' || i.type === 'article') && !i.words, (k) => `${n(k, 'story or article', 'stories and articles')} without a word count`],
@@ -37,7 +43,9 @@ export function missingSummary(items: readonly Item[], ignored: readonly Missing
     if (!off) hit.forEach((i) => any.add(i.id));
     if (hit.length) lines.push({ key, count: hit.length, text: text(hit.length), ids: hit.map((i) => i.id), ignored: off });
   }
-  return { lines, total: any.size };
+  // Single things you've set aside that still miss something.
+  const ignoredItems = all.filter((i) => skip.has(i.id) && rules.some(([, test]) => test(i))).map((i) => i.id);
+  return { lines, total: any.size, ignoredItems };
 }
 
 const DISMISS_KEY = 'consumed:missing-dismissed';

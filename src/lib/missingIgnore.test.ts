@@ -21,4 +21,11 @@ describe('missing details, with reasons you can ignore', () => {
     expect(s.lines.find((l) => l.key === 'cover')?.ignored).toBe(true);
     expect(missingSummary(items, ['cover', 'book-length']).total).toBe(0);
   });
+
+  it('leaves out single things you set aside, and lists them so you can bring them back', () => {
+    const s = missingSummary(items, [], ['C']);
+    expect(s.total).toBe(2);
+    expect(s.lines.find((l) => l.key === 'cover')?.ids).toEqual(['B']);
+    expect(s.ignoredItems).toEqual(['C']);
+  });
 });
