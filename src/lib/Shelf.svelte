@@ -17,6 +17,7 @@
   import { addToGroup, combineGroups, createGroup } from './db';
   import { groupIndex, suggestName, type Group } from './groups';
   import { GOTO_KEY, dismissNotice, missingSummary, noticeDismissedAt } from './missing';
+  import { missingIgnore, setIgnored } from './missingIgnore.svelte';
   import { fold, matchesQuery } from './library';
 
   /** Everything finished, shown as covers on shelves. */
@@ -30,7 +31,10 @@
   let { items, onopen, onchanged, stacks = [] }: Props = $props();
 
   // --- "Missing details" notice: Fix it (go to Settings) or Ignore (until more go missing) ---
-  const missing = $derived(missingSummary(items));
+  const missing = $derived(missingSummary(items, missingIgnore.keys));
+  let whyOpen = $state(false);
+  let whyShown = $state<string | null>(null);
+  const counted = $derived(missing.lines.filter((l) => !l.ignored));
   let dismissedAt = $state(noticeDismissedAt());
   $effect(() => {
     // Fixed some since ignoring? Then only *new* gaps bring the notice back.
@@ -649,16 +653,49 @@
 
 </script>
 
-{#if missing.total > dismissedAt}
+{#if missing.total > dismissedAt || whyOpen}
   <aside class="missing-notice" aria-label="Missing details">
     <p>
-      <strong>⚠ {missing.total} {missing.total === 1 ? 'thing is' : 'things are'} missing details</strong>
-      <span class="mn-lines">{missing.lines.slice(0, 3).map((l) => l.text).join(' · ')}{missing.lines.length > 3 ? ' · …' : ''}</span>
+      {#if missing.total}
+        <strong>⚠ {missing.total} {missing.total === 1 ? 'thing is' : 'things are'} missing details</strong>
+        <span class="mn-lines">{counted.slice(0, 3).map((l) => l.text).join(' · ')}{counted.length > 3 ? ' · …' : ''}</span>
+      {:else}
+        <strong>✓ Nothing missing that you care about</strong>
+        <span class="mn-lines">The rest is ignored. You can change that below.</span>
+      {/if}
     </p>
     <span class="mn-actions">
-      <button type="button" class="mn-fix" onclick={fixMissing}>Fix it</button>
-      <button type="button" class="mn-ignore" onclick={() => { dismissNotice(missing.total); dismissedAt = missing.total; }}>Ignore</button>
+      <button type="button" class="mn-why" aria-expanded={whyOpen} aria-controls="mn-why" onclick={() => (whyOpen = !whyOpen)}>{whyOpen ? 'Hide' : 'Why?'}</button>
+      {#if missing.total}
+        <button type="button" class="mn-fix" onclick={fixMissing}>Fix it</button>
+        <button type="button" class="mn-ignore" onclick={() => { dismissNotice(missing.total); dismissedAt = missing.total; whyOpen = false; }}>Ignore</button>
+      {/if}
     </span>
+    {#if whyOpen}
+      <ul class="mn-why" id="mn-why" aria-label="Why details are missing">
+        {#each missing.lines as l (l.key)}
+          <li class:off={l.ignored}>
+            <div class="mn-row">
+              <button type="button" class="mn-which" aria-expanded={whyShown === l.key} onclick={() => (whyShown = whyShown === l.key ? null : l.key)}>
+                <span aria-hidden="true">{whyShown === l.key ? '▾' : '▸'}</span> {l.text}{l.ignored ? ' (ignored)' : ''}
+              </button>
+              <button type="button" class="mn-toggle" aria-pressed={l.ignored} aria-label={`${l.ignored ? "Don't ignore" : 'Ignore'}: ${l.text}`} onclick={() => setIgnored(l.key, !l.ignored)}>
+                {l.ignored ? "Don't ignore" : 'Ignore'}
+              </button>
+            </div>
+            {#if whyShown === l.key}
+              <ul class="mn-items">
+                {#each l.ids.slice(0, 12) as id (id)}
+                  {@const it = itemById.get(id)}
+                  {#if it}<li><a href={routeHash.item(id)} onclick={(e) => { e.preventDefault(); onopen(it); }}>{it.title}</a></li>{/if}
+                {/each}
+                {#if l.ids.length > 12}<li class="more">and {l.ids.length - 12} more</li>{/if}
+              </ul>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    {/if}
   </aside>
 {/if}
 
@@ -1448,6 +1485,7 @@
     gap: var(--space-2);
   }
 
+  .mn-why:is(button),
   .mn-fix,
   .mn-ignore {
     min-height: var(--target);
@@ -1463,10 +1501,84 @@
     color: var(--accent-text);
   }
 
-  .mn-ignore {
+  .mn-ignore,
+  .mn-why:is(button) {
     border: 1px solid var(--border);
     background: var(--surface);
     color: var(--text);
+  }
+
+  .mn-why:is(button) {
+    padding: 0 var(--space-3);
+    font-weight: 600;
+  }
+
+  ul.mn-why {
+    display: grid;
+    gap: var(--space-1);
+    flex-basis: 100%;
+    margin: 0;
+    padding: var(--space-2) 0 0;
+    border-top: 1px solid color-mix(in srgb, #c98a1a 40%, var(--border));
+    list-style: none;
+  }
+
+  .mn-row {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .mn-which {
+    flex: 1;
+    min-height: var(--target);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .off .mn-which {
+    color: var(--text-muted);
+    text-decoration: line-through;
+  }
+
+  .mn-toggle {
+    flex: none;
+    min-height: 2rem;
+    padding: 0 var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--text);
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+
+  .mn-toggle[aria-pressed='true'] {
+    border-color: var(--accent);
+    font-weight: 700;
+  }
+
+  .mn-items {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+    margin: 0 0 var(--space-2) 1.2rem;
+    padding: 0;
+    list-style: none;
+    font-size: var(--text-sm);
+  }
+
+  .mn-items a {
+    color: var(--link, var(--accent));
+  }
+
+  .mn-items .more {
+    color: var(--text-muted);
   }
 
   .book {

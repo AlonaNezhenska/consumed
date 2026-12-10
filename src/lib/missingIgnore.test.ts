@@ -1,0 +1,24 @@
+import { describe, expect, it } from 'vitest';
+import { missingSummary } from './missing';
+import type { Item } from './model';
+
+const item = (over: Partial<Item>): Item =>
+  ({ id: over.title, type: 'book', title: '', status: 'finished', dateFinished: '2026-01-01', tags: [], createdAt: 1, updatedAt: 1, genre: 'Romance', cover: new Blob(), words: 1000, ...over }) as Item;
+
+describe('missing details, with reasons you can ignore', () => {
+  const items = [item({ title: 'A', words: undefined }), item({ title: 'B', cover: undefined }), item({ title: 'C', cover: undefined, words: undefined })];
+
+  it('lists each reason with the things it is about', () => {
+    const s = missingSummary(items);
+    expect(s.total).toBe(3);
+    expect(s.lines.find((l) => l.key === 'book-length')?.ids).toEqual(['A', 'C']);
+    expect(s.lines.find((l) => l.key === 'cover')?.ids).toEqual(['B', 'C']);
+  });
+
+  it('keeps an ignored reason listed but stops counting it', () => {
+    const s = missingSummary(items, ['cover']);
+    expect(s.total).toBe(2); // A and C still lack a word count; B only lacked a cover
+    expect(s.lines.find((l) => l.key === 'cover')?.ignored).toBe(true);
+    expect(missingSummary(items, ['cover', 'book-length']).total).toBe(0);
+  });
+});

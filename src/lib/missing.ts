@@ -2,15 +2,22 @@
 import { needsAnimated, needsEpisodes, vagueGenre } from './findCover';
 import type { Item } from './model';
 
+export type MissingKey = 'cover' | 'category' | 'book-length' | 'words' | 'film-length' | 'episodes' | 'episode-length' | 'animated';
+
 export interface MissingLine {
-  key: 'cover' | 'category' | 'book-length' | 'words' | 'film-length' | 'episodes' | 'episode-length' | 'animated';
+  key: MissingKey;
   count: number;
   text: string;
+  /** Which things this is about, so they can be listed. */
+  ids: string[];
+  /** You've said this one doesn't matter: it stays listed but doesn't count. */
+  ignored: boolean;
 }
 
 const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
 
-export function missingSummary(items: readonly Item[]): { lines: MissingLine[]; total: number } {
+/** Lines you've chosen to ignore aren't counted in `total` (things missing something that matters). */
+export function missingSummary(items: readonly Item[], ignored: readonly MissingKey[] = []): { lines: MissingLine[]; total: number } {
   const live = items.filter((i) => !i.deletedAt);
   const rules: [MissingLine['key'], (i: Item) => boolean, (k: number) => string][] = [
     ['book-length', (i) => i.type === 'book' && !i.words, (k) => `${n(k, 'book', 'books')} without a word count`],
@@ -26,8 +33,9 @@ export function missingSummary(items: readonly Item[]): { lines: MissingLine[]; 
   const lines: MissingLine[] = [];
   for (const [key, test, text] of rules) {
     const hit = live.filter(test);
-    hit.forEach((i) => any.add(i.id));
-    if (hit.length) lines.push({ key, count: hit.length, text: text(hit.length) });
+    const off = ignored.includes(key);
+    if (!off) hit.forEach((i) => any.add(i.id));
+    if (hit.length) lines.push({ key, count: hit.length, text: text(hit.length), ids: hit.map((i) => i.id), ignored: off });
   }
   return { lines, total: any.size };
 }
