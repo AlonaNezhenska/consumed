@@ -18,6 +18,7 @@
   import { LOOKUP_TYPES, LookupError, fetchCover, lookup, lookupService, lookupWikidata, type LookupResult } from './lookup';
   import { lookupSetting, setLookup } from './lookupSetting.svelte';
   import Cover from './Cover.svelte';
+  import CoverCropper from './CoverCropper.svelte';
   import { GENRES, OWN_GENRE_SWATCHES, addCustomGenre, genreColor, genrePillsFor, loadCustomGenreList, loadCustomGenres } from './genres';
   import { tick } from 'svelte';
   import { LENGTH_FIELDS, WORDS_PER_PAGE, type ItemType } from './model';
@@ -144,6 +145,8 @@
   // --- Own cover image ---
   let fileInput = $state<HTMLInputElement>();
   let coverMessage = $state('');
+  /** The picture being cropped; a fresh pick is kept whole if cropping is cancelled. */
+  let cropping = $state<{ image: Blob; fresh: boolean } | null>(null);
   async function pickImage(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
@@ -151,8 +154,8 @@
     if (!file) return;
     coverMessage = '';
     try {
-      cover = await prepareCover(file);
-      coverMessage = 'Cover changed.';
+      // Straight to cropping: Cancel keeps the whole picture.
+      cropping = { image: await prepareCover(file), fresh: true };
     } catch (err) {
       coverMessage = err instanceof ImageError ? err.message : 'That image couldn’t be opened.';
     }
@@ -332,10 +335,21 @@
     />
     {#if busy}<span class="spinner" aria-hidden="true"></span>{/if}
     {#if cover}
-      <button type="button" class="tiny-link" onclick={() => { cover = null; coverMessage = 'Cover removed.'; }}>Remove cover</button>
+      <span class="cover-links">
+        <button type="button" class="tiny-link" onclick={() => (cropping = { image: cover!, fresh: false })}>Crop cover</button>
+        <button type="button" class="tiny-link" onclick={() => { cover = null; coverMessage = 'Cover removed.'; }}>Remove cover</button>
+      </span>
     {/if}
   </div>
 </div>
+{#if cropping}
+  <CoverCropper
+    image={cropping.image}
+    preview={{ title: form.title, creator: form.creator, kind: TYPE_LABELS[(form.type || 'other') as ItemType], color: `var(--type-${form.type || 'other'})` }}
+    onsave={(blob) => { cover = blob; cropping = null; coverMessage = 'Cover cropped.'; }}
+    oncancel={() => { if (cropping?.fresh) { cover = cropping.image; coverMessage = 'Cover changed.'; } cropping = null; }}
+  />
+{/if}
 {#if errorFor('title')}<p class="error" id={id('e-title')}>{errorFor('title')}</p>{/if}
 
 {#if results && results.length > 0 && titleFocused}
@@ -757,6 +771,12 @@
     align-items: flex-end;
     gap: var(--space-3);
     margin-bottom: var(--space-2);
+  }
+
+  .cover-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-3);
   }
 
   .cover-tile {

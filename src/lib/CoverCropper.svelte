@@ -9,9 +9,18 @@
     image,
     ratio = 0.72,
     title = 'Crop the cover',
+    preview,
     onsave,
     oncancel,
-  }: { image: Blob; ratio?: number; title?: string; onsave: (cropped: Blob) => void | Promise<void>; oncancel: () => void } = $props();
+  }: {
+    image: Blob;
+    ratio?: number;
+    title?: string;
+    /** Shows the crop as it will look at the top of the item's page. */
+    preview?: { title: string; creator?: string; kind: string; color: string };
+    onsave: (cropped: Blob) => void | Promise<void>;
+    oncancel: () => void;
+  } = $props();
 
   const OUT_H = 900;
   let dialog = $state<HTMLDialogElement>();
@@ -29,6 +38,17 @@
     url = URL.createObjectURL(image);
     dialog?.showModal();
     return () => URL.revokeObjectURL(url);
+  });
+
+  // The item page shows the cover in a box of its own shape, filled edge to edge:
+  // the crop is scaled to cover that box, and anything outside is trimmed.
+  let pvBox = $state({ w: 0, h: 0 });
+  const pv = $derived.by(() => {
+    if (!pvBox.w || !frameSize.w) return null;
+    const w = Math.max(pvBox.w, pvBox.h * ratio);
+    const h = w / ratio;
+    const k = w / frameSize.w;
+    return { w, h, k };
   });
 
   const baseScale = $derived(natural.w && frameSize.w ? Math.max(frameSize.w / natural.w, frameSize.h / natural.h) : 1);
@@ -148,6 +168,28 @@
       />
     {/if}
   </div>
+  {#if preview && url}
+    <div class="pv" aria-label="Preview on the item page" role="img">
+      <span class="pv-icon" style:--c={preview.color} bind:clientWidth={pvBox.w} bind:clientHeight={pvBox.h}>
+        {#if pv}
+          <span class="pv-crop" style:width={`${pv.w}px`} style:height={`${pv.h}px`}>
+            <img
+              src={url}
+              alt=""
+              style:width={`${shown.w * pv.k}px`}
+              style:height={`${shown.h * pv.k}px`}
+              style:transform={`translate(calc(-50% + ${off.x * pv.k}px), calc(-50% + ${off.y * pv.k}px))`}
+            />
+          </span>
+        {/if}
+      </span>
+      <div class="pv-text">
+        <p class="pv-kind">{preview.kind}</p>
+        <p class="pv-title">{preview.title || 'Untitled'}</p>
+        {#if preview.creator}<p class="pv-creator">{preview.creator}</p>{/if}
+      </div>
+    </div>
+  {/if}
   <label class="zoom">
     <span>Zoom</span>
     <input type="range" min="1" max="5" step="0.01" bind:value={zoom} />
@@ -213,6 +255,65 @@
     left: 50%;
     max-width: none;
     pointer-events: none;
+  }
+
+  .pv {
+    display: flex;
+    gap: var(--space-3);
+    align-items: flex-start;
+    margin-top: var(--space-3);
+    padding: var(--space-3);
+    border-radius: var(--radius-sm);
+    background: var(--bg, var(--surface-2));
+  }
+
+  /* Same box as the cover at the top of an item's page. */
+  .pv-icon {
+    position: relative;
+    flex: none;
+    width: 4rem;
+    height: 5.5rem;
+    overflow: hidden;
+    border-left: 6px solid var(--c);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+  }
+
+  .pv-crop {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    overflow: hidden;
+    transform: translate(-50%, -50%);
+  }
+
+  .pv-text {
+    min-width: 0;
+  }
+
+  .pv-text p {
+    margin: 0;
+  }
+
+  .pv-kind {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .pv-title {
+    margin: var(--space-1) 0 !important;
+    font-family: var(--font-display);
+    font-size: var(--text-xl, 1.5rem);
+    font-weight: 700;
+    line-height: 1.1;
+    overflow-wrap: anywhere;
+  }
+
+  .pv-creator {
+    color: var(--text-muted);
   }
 
   .zoom {
