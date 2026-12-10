@@ -27,7 +27,7 @@ test('reading now: notes and quotes, audiobooks, words read', async ({ page }) =
   await sheet.locator('label.switch').click();
   await expect(sheet.getByRole('switch', { name: /Audiobook/ })).toBeChecked();
   await sheet.getByText('More details').click();
-  await sheet.getByRole('radio', { name: 'In progress' }).check({ force: true });
+  await sheet.getByRole('radio', { name: 'In progress' }).dispatchEvent('click');
   await sheet.getByLabel('Pages').fill('412');
   await expect(sheet.getByText('About 103,000 words')).toBeVisible();
   await sheet.getByLabel('Category').fill('Science fiction');
@@ -125,7 +125,7 @@ test('reading now: notes and quotes, audiobooks, words read', async ({ page }) =
   // Finish it; notes survive editing.
   await page.getByRole('button', { name: 'Edit' }).click();
   const edit = page.getByRole('form', { name: 'Edit' });
-  await edit.getByRole('radio', { name: 'Finished' }).check({ force: true });
+  await edit.getByRole('radio', { name: 'Finished' }).dispatchEvent('click');
   await edit.getByRole('button', { name: 'Save' }).click();
   await expect(page.locator('.quotes blockquote')).toHaveText('Fear is the mind-killer.');
 
@@ -152,7 +152,7 @@ test('shelf filters by type and AI setup is explained', async ({ page }) => {
     await page.getByRole('button', { name: 'Add', exact: true }).click();
     const sheet = page.getByRole('dialog', { name: 'Add' });
     await sheet.getByLabel('Title').fill(title);
-    await sheet.getByRole('radio', { name: type, exact: true }).check({ force: true });
+    await sheet.getByRole('radio', { name: type, exact: true }).dispatchEvent('click');
     await pickGenre(sheet);
     await sheet.getByRole('button', { name: 'Add to shelf' }).click();
     await expect(sheet).toBeHidden();

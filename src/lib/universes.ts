@@ -88,3 +88,34 @@ export function findUniverses(items: readonly Item[], names: Record<string, stri
   }
   return out.sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name));
 }
+
+/** The id a universe gets once its members change (the smallest member id). */
+export const universeIdOf = (ids: readonly string[]): string | undefined => [...ids].sort()[0];
+
+/** Keeps a name you gave a universe when its id changes because members came or went. */
+export function moveName(from: string, to: string | undefined): Record<string, string> {
+  const names = readNames();
+  if (!to || from === to || !names[from]) return names;
+  const name = names[from]!;
+  saveName(from, '');
+  return saveName(to, name);
+}
+
+/** Members of the universe this item is directly joined to (the links to undo to take it out). */
+export function joinedTo(item: Item, members: readonly Item[]): string[] {
+  const ids = new Set(members.map((m) => m.id));
+  const mine = (item.links ?? []).filter((l) => JOINS.includes(l.kind) && ids.has(l.to)).map((l) => l.to);
+  const theirs = members.filter((m) => m.id !== item.id && (m.links ?? []).some((l) => l.to === item.id && JOINS.includes(l.kind))).map((m) => m.id);
+  return [...new Set([...mine, ...theirs])];
+}
+
+/** Things that could join: not deleted, not already in it. Title, creator or tag match, at most `max`. */
+export function candidates(items: readonly Item[], exclude: ReadonlySet<string>, query: string, max = 8): Item[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [];
+  return items
+    .filter((i) => i.deletedAt === undefined && !exclude.has(i.id))
+    .filter((i) => [i.title, i.creator ?? '', ...i.tags].some((s) => s.toLowerCase().includes(q)))
+    .sort((a, b) => Number(!a.title.toLowerCase().startsWith(q)) - Number(!b.title.toLowerCase().startsWith(q)) || a.title.localeCompare(b.title))
+    .slice(0, max);
+}

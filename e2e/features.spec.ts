@@ -6,11 +6,11 @@ test('revisiting and moods: picked in the form, shown on the item, filtered on t
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Add' });
   await sheet.getByLabel('Title').fill('Howl’s Moving Castle');
-  await sheet.getByRole('radio', { name: 'Movie', exact: true }).check({ force: true });
+  await sheet.getByRole('radio', { name: 'Movie', exact: true }).dispatchEvent('click');
   await sheet.getByText('More details').click();
-  await sheet.getByRole('radio', { name: 'Revisiting' }).check({ force: true });
-  await sheet.getByRole('checkbox', { name: 'cozy' }).check({ force: true });
-  await sheet.getByRole('checkbox', { name: 'heartwarming' }).check({ force: true });
+  await sheet.getByRole('radio', { name: 'Revisiting' }).dispatchEvent('click');
+  await sheet.getByRole('checkbox', { name: 'cozy' }).dispatchEvent('click');
+  await sheet.getByRole('checkbox', { name: 'heartwarming' }).dispatchEvent('click');
   await pickGenre(sheet);
   await sheet.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(sheet).toBeHidden();
@@ -37,9 +37,9 @@ test('a series can be followed episode by episode', async ({ page }) => {
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Add' });
   await sheet.getByLabel('Title').fill('Avatar: The Last Airbender');
-  await sheet.getByRole('radio', { name: 'Series', exact: true }).check({ force: true });
+  await sheet.getByRole('radio', { name: 'Series', exact: true }).dispatchEvent('click');
   await sheet.getByText('More details').click();
-  await sheet.getByRole('radio', { name: 'Want to try' }).check({ force: true });
+  await sheet.getByRole('radio', { name: 'Want to try' }).dispatchEvent('click');
   await pickGenre(sheet);
   await sheet.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(sheet).toBeHidden();
@@ -96,6 +96,32 @@ test('collections and universes pages', async ({ page }) => {
   await expect(list).toContainText('2 of 2 finished');
   await list.getByRole('button', { name: 'Make a collection' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Made the collection' })).toBeVisible();
+
+  // Edit: add Spirited Away, rename, then take it out again.
+  await list.getByRole('button', { name: 'Edit' }).click();
+  await list.getByLabel('Universe name').fill('Arrakis');
+  await list.getByLabel(/^Add to/).fill('spirited');
+  await list.getByRole('button', { name: /Spirited Away/ }).click();
+  await expect(list).toContainText('3 things');
+  await expect(list.getByLabel('Universe name')).toHaveValue('Arrakis');
+  await list.getByRole('button', { name: 'Take Spirited Away out of Arrakis' }).click();
+  await expect(list).toContainText('2 things');
+  await list.getByRole('button', { name: 'Done' }).click();
+  await expect(list.getByRole('heading', { name: 'Arrakis' })).toBeVisible();
+
+  // A new one from two things.
+  await page.goto('/#/library');
+  await addItem(page, 'Howl', 'Movie');
+  await page.goto('/#/universes');
+  await page.getByRole('button', { name: /New universe/ }).click();
+  const maker = page.getByRole('form', { name: 'New universe' });
+  await maker.getByLabel(/^Name/).fill('Ghibli');
+  await maker.getByLabel('Add something from your library').fill('spirited');
+  await maker.getByRole('button', { name: /Spirited Away/ }).click();
+  await maker.getByLabel('Add something from your library').fill('howl');
+  await maker.getByRole('button', { name: /Howl/ }).click();
+  await maker.getByRole('button', { name: 'Make universe' }).click();
+  await expect(page.getByRole('list', { name: 'Your universes' }).getByRole('heading', { name: 'Ghibli' })).toBeVisible();
 });
 
 test('settings show which sources wait for a key', async ({ page }) => {
@@ -113,7 +139,7 @@ test('want to try waits in the pile, off the shelf and home, and moves on in one
   const sheet = page.getByRole('dialog', { name: 'Add' });
   await sheet.getByLabel('Title').fill('Piranesi');
   await sheet.getByText('More details').click();
-  await sheet.getByRole('radio', { name: 'Want to try' }).check({ force: true });
+  await sheet.getByRole('radio', { name: 'Want to try' }).dispatchEvent('click');
   await pickGenre(sheet);
   await sheet.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(sheet).toBeHidden();

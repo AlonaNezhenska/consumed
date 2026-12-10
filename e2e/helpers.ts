@@ -12,7 +12,7 @@ export async function addItem(page: Page, title: string, type = 'Book') {
   const sheet = page.getByRole('dialog', { name: 'Add' });
   await sheet.getByLabel('Title').fill(title);
   // The radio itself is visually hidden behind its chip, so check it directly.
-  await sheet.getByRole('radio', { name: type, exact: true }).check({ force: true });
+  await sheet.getByRole('radio', { name: type, exact: true }).dispatchEvent('click');
   await pickGenre(sheet);
   await sheet.getByRole('button', { name: 'Add to shelf' }).click();
   await expect(sheet).toBeHidden();
