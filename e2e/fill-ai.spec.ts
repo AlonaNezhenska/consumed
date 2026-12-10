@@ -27,10 +27,10 @@ test('Gemma suggests missing details and only approved ones are saved', async ({
   await page.reload();
 
   // Nothing is saved by asking.
-  await page.getByRole('button', { name: 'Ask gemma-3-27b-it' }).click();
+  await page.getByRole('button', { name: 'Ask gemma-4-31b-it' }).click();
   const review = page.getByRole('list', { name: 'Suggestions to approve' });
   await expect(review).toContainText('Obscure Cartoon Thing');
-  expect(asked).toContain('models/gemma-3-27b-it:generateContent');
+  expect(asked).toContain('models/gemma-4-31b-it:generateContent');
   expect(asked).toContain('needs: genre, episodes, minutes');
 
   // Untick the episode count; keep the rest.

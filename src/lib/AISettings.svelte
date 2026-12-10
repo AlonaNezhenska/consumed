@@ -20,7 +20,7 @@
       return;
     }
     if (modelBad) {
-      message = 'Use a model name like gemma-3-27b-it.';
+      message = 'Use a model name like gemma-4-31b-it.';
       return;
     }
     saveAI({ provider: s.provider, key: s.key.trim(), model: s.model.trim() });

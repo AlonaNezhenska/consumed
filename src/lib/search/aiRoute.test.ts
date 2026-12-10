@@ -17,7 +17,7 @@ describe('POST /api/ai', () => {
     expect(JSON.parse(raw)).toEqual({ text: '{"1": "Fantasy"}' });
     expect(raw).not.toContain(KEY);
     const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toContain('/models/gemma-3-27b-it:generateContent');
+    expect(url).toContain('/models/gemma-4-31b-it:generateContent');
     expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe(KEY);
   });
 
@@ -28,6 +28,14 @@ describe('POST /api/ai', () => {
     expect((await handleAI(post({ prompt: 'Sort each item below into one category.' }, { Origin: 'https://evil.example' }), env, 'b', f as typeof fetch)).status).toBe(403);
     expect((await handleAI(new Request('http://app.test/api/ai'), env, 'b', f as typeof fetch)).status).toBe(405);
     expect(f).not.toHaveBeenCalled();
+  });
+
+  it('tries again when Google is busy', async () => {
+    let n = 0;
+    const f = vi.fn(async () => (++n < 3 ? new Response('{}', { status: 503 }) : new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'hmm', thought: true }, { text: '{}' }] } }] }), { status: 200 })));
+    const res = await handleAI(post({ prompt: 'For each item below, give only the fields it needs.' }), env, 'e', f as typeof fetch, [0, 0]);
+    expect(f).toHaveBeenCalledTimes(3);
+    expect(await res.json()).toEqual({ text: '{}' });
   });
 
   it('says when no key is set', async () => {

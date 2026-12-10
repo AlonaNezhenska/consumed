@@ -48,7 +48,7 @@ describe('AI sorting', () => {
     const out = await suggestGenres(loadAI(), [item('a', 'The Hobbit')], [], undefined, f as unknown as typeof fetch);
     expect(out.get('a')).toBe('Fantasy');
     const [url, init] = f.mock.calls[0]!;
-    expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemma-3-27b-it:generateContent');
+    expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemma-4-31b-it:generateContent');
     expect(url).not.toContain('AAAA');
     expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe('A'.repeat(39));
     expect(init.credentials).toBe('omit');

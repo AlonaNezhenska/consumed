@@ -19,7 +19,7 @@ export const FIELD_LABELS: Record<DetailField, string> = {
   genre: 'Category', pages: 'Pages', words: 'Words', episodes: 'Episodes', minutes: 'Minutes', animated: 'Animated',
 };
 
-const BATCH = 20;
+const BATCH = 10;
 
 /** What's missing on an item that a model could know. */
 export function missingFields(i: Item): DetailField[] {
