@@ -29,3 +29,18 @@ describe('missing details, with reasons you can ignore', () => {
     expect(s.ignoredItems).toEqual(['C']);
   });
 });
+
+describe('filling empty details from an import', () => {
+  it('adds what is empty and leaves what is set', async () => {
+    const { ConsumedDB, addItem, fillEmpty } = await import('./db');
+    const d = new ConsumedDB(`fill-${Date.now()}`);
+    const a = await addItem({ type: 'fanfiction', title: 'Хороший дракон', dateFinished: '2026-12-10', genre: 'Romance' }, d);
+    const n = await fillEmpty([{ id: a.id, patch: { words: 13711, creator: 'NoyaJt', genre: 'Fantasy' } }], d);
+    const got = await d.items.get(a.id);
+    expect(n).toBe(1);
+    expect(got?.words).toBe(13711);
+    expect(got?.creator).toBe('NoyaJt');
+    expect(got?.genre).toBe('Romance');
+    await d.delete();
+  });
+});
