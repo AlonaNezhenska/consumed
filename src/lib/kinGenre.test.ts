@@ -22,3 +22,21 @@ describe('genre from linked things', () => {
     expect(genreFromLinks(item('alone'), [])).toBeUndefined();
   });
 });
+
+describe('episode counts', () => {
+  it('fills the count only for finished series with no tracker and no count yet', async () => {
+    const { needsEpisodes } = await import('./findCover');
+    const { addItem, fillBlanks, db } = await import('./db');
+    expect(needsEpisodes(item('a', { status: 'finished' }))).toBe(true);
+    expect(needsEpisodes(item('b', { status: 'want' }))).toBe(false);
+    expect(needsEpisodes(item('c', { status: 'in_progress' }))).toBe(false);
+    expect(needsEpisodes(item('d', { status: 'finished', episodes: 5 }))).toBe(false);
+    expect(needsEpisodes(item('e', { type: 'movie', status: 'finished' }))).toBe(false);
+
+    const s = await addItem({ type: 'series', title: 'Show', status: 'finished', dateFinished: '2026-01-01' });
+    await fillBlanks(s.id, { episodes: 11 });
+    expect((await db.items.get(s.id))?.episodes).toBe(11);
+    await fillBlanks(s.id, { episodes: 40 });
+    expect((await db.items.get(s.id))?.episodes).toBe(11); // never overwrites
+  });
+});

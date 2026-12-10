@@ -423,7 +423,7 @@ export async function saveNotebook(id: string, pages: Page[], database: Consumed
 
 /** Sets categories for many items at once (from AI or lookup suggestions). */
 /** Fills a category or creator only where it's empty; never overwrites what you typed. */
-export async function fillBlanks(id: string, v: { genre?: string; creator?: string; animated?: boolean; minutes?: number }, replaceVagueGenre = false, database: ConsumedDB = db): Promise<void> {
+export async function fillBlanks(id: string, v: { genre?: string; creator?: string; animated?: boolean; minutes?: number; episodes?: number }, replaceVagueGenre = false, database: ConsumedDB = db): Promise<void> {
   await database.items.where('id').equals(id).modify((item) => {
     let changed = false;
     if (v.genre && (!item.genre || (replaceVagueGenre && item.genre === 'Literary fiction')) && v.genre.length <= LIMITS.genre) {
@@ -436,6 +436,10 @@ export async function fillBlanks(id: string, v: { genre?: string; creator?: stri
     }
     if (v.minutes && !item.minutes && (item.type === 'movie' || item.type === 'series') && Number.isInteger(v.minutes) && v.minutes > 0 && v.minutes <= 100_000) {
       item.minutes = v.minutes;
+      changed = true;
+    }
+    if (v.episodes && !item.episodes && !item.seasons && item.type === 'series' && Number.isInteger(v.episodes) && v.episodes > 0 && v.episodes <= 10_000) {
+      item.episodes = v.episodes;
       changed = true;
     }
     if (v.creator && !item.creator && v.creator.trim().length <= LIMITS.creator) {

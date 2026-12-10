@@ -4,7 +4,7 @@
   import { fillBlanks, listItems } from './db';
   import { AIError, DEFAULT_MODELS, isReady, loadAI, suggestGenres } from './ai';
   import { loadCustomGenres } from './genres';
-  import { fillDetails, missingDetails, needsMinutes, vagueGenre } from './findCover';
+  import { fillDetails, missingDetails, needsEpisodes, needsMinutes, vagueGenre } from './findCover';
   import { sourceStatus, type SourceStatus } from './search/client';
 
   let { onchanged = () => {} }: { onchanged?: () => void } = $props();
@@ -105,7 +105,7 @@
     <div class="card sources">
       <h3>Missing covers and categories</h3>
       <p class="note">
-        {missing.filter((i) => !i.cover).length} without a cover, {missing.filter((i) => !i.genre || vagueGenre(i)).length} without a clear category, {missing.filter(needsMinutes).length} films or series without a length, such as related titles added before these were looked up.
+        {missing.filter((i) => !i.cover).length} without a cover, {missing.filter((i) => !i.genre || vagueGenre(i)).length} without a clear category, {missing.filter((i) => needsMinutes(i) || needsEpisodes(i)).length} films or series without a length or episode count, such as related titles added before these were looked up.
         Look them up by title? Only empty fields are filled; nothing you've set changes.
       </p>
       {#if aiReady}
