@@ -27,15 +27,15 @@ export interface AISettings {
 
 const KEY = 'consumed:ai';
 export const DEFAULT_MODELS: Record<Exclude<AIProvider, 'off'>, string> = {
-  app: 'gemma-3-27b-it',
-  google: 'gemma-3-27b-it',
+  app: 'gemma-4-31b-it',
+  google: 'gemma-4-31b-it',
   ollama: 'gemma3',
 };
 export const OLLAMA_URL = 'http://localhost:11434';
 const MODEL_RE = /^[a-z0-9][a-z0-9._:-]{0,79}$/i;
-const KEY_RE = /^[A-Za-z0-9_-]{20,100}$/;
-const BATCH = 40;
-const TIMEOUT_MS = 60_000;
+const KEY_RE = /^[A-Za-z0-9_.-]{20,200}$/;
+const BATCH = 20;
+const TIMEOUT_MS = 180_000;
 
 /** Nothing chosen yet: Gemma built into the app. */
 export const blankAI = (): AISettings => ({ provider: 'app', key: '', model: '' });
@@ -172,8 +172,8 @@ export async function ask(s: AISettings, prompt: string, f: Fetch = fetch): Prom
       { 'x-goog-api-key': s.key.trim() },
       f,
     );
-    const parts = (data as { candidates?: { content?: { parts?: { text?: unknown }[] } }[] })?.candidates?.[0]?.content?.parts;
-    return Array.isArray(parts) ? parts.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('') : '';
+    const parts = (data as { candidates?: { content?: { parts?: { text?: unknown; thought?: unknown }[] } }[] })?.candidates?.[0]?.content?.parts;
+    return Array.isArray(parts) ? parts.map((p) => (typeof p?.text === 'string' && p.thought !== true ? p.text : '')).join('') : '';
   }
   if (s.provider === 'ollama') {
     const model = isValidModel(s.model) ? s.model.trim() : DEFAULT_MODELS.ollama;
