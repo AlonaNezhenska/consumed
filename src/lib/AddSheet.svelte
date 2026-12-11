@@ -126,6 +126,7 @@
     for (const f of ['pages', 'words', 'minutes', 'episodes'] as const) if (r[f]) set(f, String(r[f]));
     if (r.audiobook && !onlyEmpty) form.audiobook = true;
     if (r.animated && (!onlyEmpty || !form.animated)) form.animated = true;
+    if (r.tags?.length && !form.tags.trim()) form.tags = r.tags.join(', ');
   }
 
   async function pick(r: MediaResult) {

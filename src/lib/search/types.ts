@@ -96,6 +96,8 @@ export interface MediaResult {
   audiobook?: boolean;
   /** Films and series: the source calls it animation. */
   animated?: boolean;
+  /** Tags to start the item with ("anime", "manhwa"). */
+  tags?: string[];
   relations?: RelationHint[];
 }
 
@@ -105,6 +107,8 @@ export interface Query {
   category?: ItemType;
   /** Books that are manga, manhwa or manhua only. */
   manga?: boolean;
+  /** Anime films and series only. */
+  anime?: boolean;
   limit?: number;
 }
 

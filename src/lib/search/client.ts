@@ -72,12 +72,12 @@ export async function sourceStatus(): Promise<SourceStatus> {
 
 export const linkImportAvailable = () => mode !== 'browser';
 
-export async function searchAll(text: string, category: ItemType | 'manga' | null, signal?: AbortSignal): Promise<SearchAnswer> {
+export async function searchAll(text: string, category: ItemType | 'manga' | 'anime' | null, signal?: AbortSignal): Promise<SearchAnswer> {
   guard();
   const qs = new URLSearchParams({ q: text, ...(category ? { type: category } : {}) });
   const viaServer = await api<SearchAnswer>(`/api/search?${qs}`, signal);
   if (viaServer) return viaServer;
-  const cat = category === 'manga' ? { category: 'book' as const, manga: true } : category ? { category } : {};
+  const cat = category === 'manga' ? { category: 'book' as const, manga: true } : category === 'anime' ? { anime: true } : category ? { category } : {};
   return search({ text: text.trim().slice(0, 200), ...cat, limit: 8 }, browserCtx(signal), 'browser');
 }
 
