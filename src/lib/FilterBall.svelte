@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Item, ItemType } from './model';
+  import { kindOf, type Item, type Kind } from './model';
   import { genreColor, loadCustomGenreList } from './genres';
   import {
     FILTER_BUBBLES,
@@ -12,11 +12,11 @@
 
   interface Props {
     items: Item[];
-    selectedTypes: ItemType[];
+    selectedTypes: Kind[];
     selectedGenre: string | null;
     selectedTag?: string | null;
     /** `tag` left out keeps the current tag. */
-    onchange: (types: ItemType[], genre: string | null, tag?: string | null) => void;
+    onchange: (types: Kind[], genre: string | null, tag?: string | null) => void;
     /** Open shows the big ball and its ring; closed, only a small ball sits in the corner. */
     open?: boolean;
   }
@@ -59,7 +59,7 @@
       (b) =>
         b.id === 'all' ||
         selectedTypes.includes(b.id) ||
-        items.some((i) => i.deletedAt === undefined && i.type === b.id),
+        items.some((i) => i.deletedAt === undefined && kindOf(i) === b.id),
     ),
   );
   const len = $derived(bubbles.length);

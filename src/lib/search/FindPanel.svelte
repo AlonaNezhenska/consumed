@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
-  import { ITEM_TYPES, TYPE_LABELS, type ItemType } from '../model';
+  import { KINDS, KIND_LABELS, TYPE_LABELS, type ItemType, type Kind } from '../model';
   import MediaObject from '../MediaObject.svelte';
   import { coverFor, importFromLink, linkImportAvailable, searchAll } from './client';
   import { SearchError, type MediaResult } from './types';
@@ -26,7 +26,7 @@
 
   // svelte-ignore state_referenced_locally
   let text = $state(initial);
-  let scope = $state<ItemType | null>(null);
+  let scope = $state<Kind | null>(null);
   let results = $state<MediaResult[]>([]);
   let used = $state<{ id: string; name: string; attribution?: string }[]>([]);
   let unavailable = $state<string[]>([]);
@@ -158,8 +158,8 @@
 
   <div class="chips" role="group" aria-label="What kind">
     <button type="button" class="chip" aria-pressed={scope === null} onclick={() => (scope = null)}>Everything</button>
-    {#each ITEM_TYPES as t (t)}
-      <button type="button" class="chip" aria-pressed={scope === t} onclick={() => (scope = scope === t ? null : t)}>{TYPE_LABELS[t]}</button>
+    {#each KINDS as t (t)}
+      <button type="button" class="chip" aria-pressed={scope === t} onclick={() => (scope = scope === t ? null : t)}>{KIND_LABELS[t]}</button>
     {/each}
   </div>
 
@@ -201,7 +201,7 @@
 
   <div class="manual">
     <p>{results.length ? "Not what you're looking for?" : 'Nothing to search? Not online?'}</p>
-    <button type="button" class="soft" onclick={() => onmanual(looksLikeLink ? '' : text.trim(), scope)}>Add it yourself</button>
+    <button type="button" class="soft" onclick={() => onmanual(looksLikeLink ? '' : text.trim(), scope === 'manga' ? 'book' : scope)}>Add it yourself</button>
   </div>
 
   {#if used.length}

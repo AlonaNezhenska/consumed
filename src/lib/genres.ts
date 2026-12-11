@@ -5,7 +5,7 @@
 export const GENRES = [
   'Fantasy', 'Romantasy', 'Science fiction', 'Mystery', 'Thriller', 'Crime', 'Horror', 'Romance', 'Dark romance',
   'Historical fiction', 'Literary fiction', 'Classics', 'Young adult', "Children's",
-  'Comics', 'Manga', 'Poetry', 'Biography', 'History', 'Science', 'Philosophy', 'Self-help',
+  'Manga', 'Poetry', 'Biography', 'History', 'Science', 'Philosophy', 'Self-help',
   'Business', 'Politics', 'Travel', 'Comedy', 'Drama', 'Action', 'Documentary',
 ] as const;
 
@@ -44,7 +44,6 @@ export const GENRE_COLORS: Record<Genre, string> = {
   Classics: '#d4a017',
   'Young adult': '#65c828',
   "Children's": '#f5c842',
-  Comics: '#f97316',
   Manga: '#f472b6',
   Poetry: '#a78bfa',
   Biography: '#f4a261',
@@ -142,7 +141,7 @@ const RULES: [RegExp, string][] = [
   [/romance|love stor/, 'Romance'],
   [/young adult|juvenile fiction|teen/, 'Young adult'],
   [/children|picture book|juvenile/, "Children's"],
-  [/comic|graphic novel|manga/, 'Comics'],
+  [/manga|manhwa|manhua/, 'Manga'],
   [/poetry|poems/, 'Poetry'],
   [/biograph|autobiograph|memoir/, 'Biography'],
   [/historical fiction|historical novel/, 'Historical fiction'],

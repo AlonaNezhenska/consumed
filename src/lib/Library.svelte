@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ITEM_STATUSES, ITEM_TYPES, STATUS_LABELS, TYPE_ICONS, TYPE_LABELS, type Item } from './model';
+  import { ITEM_STATUSES, KINDS, KIND_ICONS, KIND_LABELS, STATUS_LABELS, kindColor, kindOf, type Item } from './model';
   import { applyFilters, emptyFilters, groupByMonth, isFiltering, yearsOf, type Filters } from './library';
   import Row from './Row.svelte';
   import MediaObject from './MediaObject.svelte';
@@ -31,7 +31,7 @@
   const groups = $derived(groupByMonth(shown));
   const filtering = $derived(isFiltering(filters));
   // Only offer chips that would match something (plus any already active).
-  const types = $derived(ITEM_TYPES.filter((t) => filters.types.includes(t) || items.some((i) => i.type === t)));
+  const types = $derived(KINDS.filter((t) => filters.types.includes(t) || items.some((i) => kindOf(i) === t)));
   const statuses = $derived(ITEM_STATUSES.filter((s) => filters.statuses.includes(s) || items.some((i) => i.status === s)));
   const years = $derived([...new Set([...yearsOf(items), ...filters.years])].sort().reverse());
   const showChips = $derived(types.length > 1 || statuses.length > 1 || years.length > 1 || filtering);
@@ -123,8 +123,8 @@
     {#if showChips}
       <div class="filters" role="group" aria-label="Filters">
         {#each types as t (t)}
-          <button type="button" class="chip" style:--chip={`var(--type-${t})`} aria-pressed={filters.types.includes(t)} onclick={() => (filters.types = toggle(filters.types, t))}>
-            <span aria-hidden="true">{filters.types.includes(t) ? '✓' : TYPE_ICONS[t]}</span>{TYPE_LABELS[t]}
+          <button type="button" class="chip" style:--chip={kindColor(t)} aria-pressed={filters.types.includes(t)} onclick={() => (filters.types = toggle(filters.types, t))}>
+            <span aria-hidden="true">{filters.types.includes(t) ? '✓' : KIND_ICONS[t]}</span>{KIND_LABELS[t]}
           </button>
         {/each}
         {#if statuses.length > 1 || filters.statuses.length}

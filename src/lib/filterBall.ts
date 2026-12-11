@@ -1,11 +1,11 @@
 /**
  * M14: Filter ball — pure filtering, genre discovery, and bubble definitions.
  */
-import { TYPE_ICONS, type Item, type ItemType } from './model';
+import { KIND_ICONS, TYPE_ICONS, kindOf, type Item, type Kind } from './model';
 import { TYPE_ENERGY_COLORS } from './energy';
 
 export interface BubbleDef {
-  id: 'all' | ItemType;
+  id: 'all' | Kind;
   label: string;
   icon: string;
   color: string;
@@ -18,6 +18,7 @@ export interface BubbleDef {
 export const FILTER_BUBBLES: readonly BubbleDef[] = [
   { id: 'all', label: 'All content', icon: '✦', color: '#8a4b26' },
   { id: 'book', label: 'Literature', icon: TYPE_ICONS.book, color: TYPE_ENERGY_COLORS.book.hex },
+  { id: 'manga', label: 'Manga', icon: KIND_ICONS.manga, color: '#f472b6' },
   { id: 'movie', label: 'Films', icon: TYPE_ICONS.movie, color: TYPE_ENERGY_COLORS.movie.hex },
   { id: 'series', label: 'Series', icon: TYPE_ICONS.series, color: TYPE_ENERGY_COLORS.series.hex },
   { id: 'fanfiction', label: 'Fan fiction', icon: TYPE_ICONS.fanfiction, color: TYPE_ENERGY_COLORS.fanfiction.hex },
@@ -29,7 +30,7 @@ export const FILTER_BUBBLES: readonly BubbleDef[] = [
   { id: 'other', label: 'Other', icon: TYPE_ICONS.other, color: TYPE_ENERGY_COLORS.other.hex },
 ] as const;
 
-export function toggleTypeFilter(current: readonly ItemType[], type: ItemType): ItemType[] {
+export function toggleTypeFilter(current: readonly Kind[], type: Kind): Kind[] {
   return current.includes(type) ? current.filter((t) => t !== type) : [...current, type];
 }
 
@@ -39,7 +40,7 @@ export function toggleTypeFilter(current: readonly ItemType[], type: ItemType): 
  */
 export function filterHomeItems(
   items: readonly Item[],
-  types: readonly ItemType[],
+  types: readonly Kind[],
   genre: string | null,
   tag: string | null = null,
 ): Item[] {
@@ -47,7 +48,7 @@ export function filterHomeItems(
   const gLower = genre?.trim().toLowerCase() ?? null;
   const tLower = tag?.trim().toLowerCase() ?? null;
   return active.filter((item) => {
-    if (types.length > 0 && !types.includes(item.type)) return false;
+    if (types.length > 0 && !types.includes(kindOf(item))) return false;
     if (gLower && (item.genre?.trim().toLowerCase() ?? '') !== gLower) return false;
     if (tLower && !item.tags.some((t) => t.trim().toLowerCase() === tLower)) return false;
     return true;
@@ -58,11 +59,11 @@ export function filterHomeItems(
  * Returns sorted unique genres available for the given type filter
  * (or across all items when types is empty).
  */
-export function genresForSelection(items: readonly Item[], types: readonly ItemType[]): string[] {
+export function genresForSelection(items: readonly Item[], types: readonly Kind[]): string[] {
   const seen = new Map<string, string>();
   for (const item of items) {
     if (item.deletedAt !== undefined) continue;
-    if (types.length > 0 && !types.includes(item.type)) continue;
+    if (types.length > 0 && !types.includes(kindOf(item))) continue;
     const g = item.genre?.trim();
     if (!g) continue;
     const key = g.toLowerCase();
@@ -77,14 +78,14 @@ export function genresForSelection(items: readonly Item[], types: readonly ItemT
  */
 export function tagsForSelection(
   items: readonly Item[],
-  types: readonly ItemType[],
+  types: readonly Kind[],
   genre: string | null = null,
 ): string[] {
   const gLower = genre?.trim().toLowerCase() ?? null;
   const counts = new Map<string, { label: string; n: number }>();
   for (const item of items) {
     if (item.deletedAt !== undefined) continue;
-    if (types.length > 0 && !types.includes(item.type)) continue;
+    if (types.length > 0 && !types.includes(kindOf(item))) continue;
     if (gLower && (item.genre?.trim().toLowerCase() ?? '') !== gLower) continue;
     for (const raw of item.tags) {
       const t = raw.trim();
@@ -98,7 +99,7 @@ export function tagsForSelection(
   return [...counts.values()].sort((a, b) => b.n - a.n || a.label.localeCompare(b.label)).map((c) => c.label);
 }
 
-export function describeBallFace(types: readonly ItemType[], genre: string | null, tag: string | null = null): string {
+export function describeBallFace(types: readonly Kind[], genre: string | null, tag: string | null = null): string {
   if (tag) {
     const base = describeBallFace(types, genre);
     return base === 'All' ? `#${tag}` : `${base} · #${tag}`;

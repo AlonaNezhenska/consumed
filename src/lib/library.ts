@@ -2,7 +2,7 @@
  * Pure helpers for the library screen: grouping, search, filters and
  * match highlighting. No DOM, no storage, so they are easy to test.
  */
-import type { Item, ItemStatus, ItemType } from './model';
+import { kindOf, type Item, type ItemStatus, type Kind } from './model';
 
 export interface MonthGroup {
   /** YYYY-MM */
@@ -35,7 +35,7 @@ export function groupByMonth(items: Item[]): MonthGroup[] {
 
 export interface Filters {
   query: string;
-  types: ItemType[];
+  types: Kind[];
   statuses: ItemStatus[];
   years: string[];
 }
@@ -54,7 +54,8 @@ export function fold(text: string): string {
 export function matchesQuery(item: Item, query: string): boolean {
   const q = fold(query.trim());
   if (q === '') return true;
-  const fields = [item.title, item.creator ?? '', item.note ?? '', ...item.tags];
+  // Manhwa and manhua are found by "manga" too.
+  const fields = [item.title, item.creator ?? '', item.note ?? '', ...item.tags, ...(kindOf(item) === 'manga' ? ['manga'] : [])];
   return fields.some((f) => fold(f).includes(q));
 }
 
@@ -62,7 +63,7 @@ export function matchesQuery(item: Item, query: string): boolean {
 export function applyFilters(items: Item[], f: Filters): Item[] {
   return items.filter(
     (item) =>
-      (f.types.length === 0 || f.types.includes(item.type)) &&
+      (f.types.length === 0 || f.types.includes(kindOf(item))) &&
       (f.statuses.length === 0 || f.statuses.includes(item.status)) &&
       (f.years.length === 0 || f.years.includes(item.dateFinished.slice(0, 4))) &&
       matchesQuery(item, f.query),
