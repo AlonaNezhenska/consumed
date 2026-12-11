@@ -7,6 +7,7 @@ import { AIError, ask, isReady, type AISettings } from './ai';
 import { GENRES, canonicalGenre } from './genres';
 import { needsAnimated, needsEpisodes, vagueGenre } from './findCover';
 import { LENGTH_FIELDS, TYPE_LABELS, type Item } from './model';
+import type { MissingKey } from './missing';
 
 export type DetailField = 'genre' | 'pages' | 'words' | 'episodes' | 'minutes' | 'animated';
 export type DetailValues = Partial<{ genre: string; pages: number; words: number; episodes: number; minutes: number; animated: boolean }>;
@@ -36,6 +37,20 @@ export function missingFields(i: Item): DetailField[] {
   if (len.includes('minutes') && !i.minutes) out.push('minutes');
   if (needsAnimated(i)) out.push('animated');
   return out;
+}
+
+/** Which line in "Missing details" a gap belongs to, so the ones you've ignored can be skipped. */
+export function missingKeyOf(i: Item, f: DetailField): MissingKey {
+  if (f === 'genre') return 'category';
+  if (f === 'pages' || f === 'words') return i.type === 'book' ? 'book-length' : 'words';
+  if (f === 'minutes') return i.type === 'movie' ? 'film-length' : 'episode-length';
+  return f;
+}
+
+/** Gaps still worth asking about: not on an ignored line, not on a thing you've set aside. */
+export function wantedFields(i: Item, ignoredKeys: readonly MissingKey[] = [], ignoredIds: readonly string[] = []): DetailField[] {
+  if (ignoredIds.includes(i.id)) return [];
+  return missingFields(i).filter((f) => !ignoredKeys.includes(missingKeyOf(i, f)));
 }
 
 /** A sensible top for each number, by type, so a confused answer can't slip through. */
@@ -109,9 +124,10 @@ export async function suggestDetails(
   onProgress?: (done: number, total: number) => void,
   signal?: AbortSignal,
   f: typeof fetch = fetch,
+  fieldsFor: (i: Item) => DetailField[] = missingFields,
 ): Promise<Suggestion[]> {
   if (!isReady(s)) throw new AIError('Set up AI categories in Settings first.');
-  const todo = items.map((item) => ({ item, fields: missingFields(item) })).filter((x) => x.fields.length);
+  const todo = items.map((item) => ({ item, fields: fieldsFor(item) })).filter((x) => x.fields.length);
   const batches: (typeof todo)[] = [];
   for (let i = 0; i < todo.length; i += BATCH) batches.push(todo.slice(i, i + BATCH));
   const results: Suggestion[][] = batches.map(() => []);

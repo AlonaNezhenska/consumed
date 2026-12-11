@@ -4,7 +4,8 @@
    * Nothing is saved until you press Apply; only empty fields are ever filled.
    */
   import { AIError, DEFAULT_MODELS, isReady, loadAI } from './ai';
-  import { FIELD_LABELS, missingFields, suggestDetails, type DetailField, type Suggestion } from './aiDetails';
+  import { FIELD_LABELS, suggestDetails, wantedFields, type DetailField, type Suggestion } from './aiDetails';
+  import { missingIgnore } from './missingIgnore.svelte';
   import { fillBlanks, listItems } from './db';
   import { vagueGenre } from './findCover';
   import { loadCustomGenres } from './genres';
@@ -16,7 +17,10 @@
   const ready = isReady(ai);
   const name = ai.model || (ai.provider === 'ollama' ? DEFAULT_MODELS.ollama : DEFAULT_MODELS.google);
 
-  let missing = $state<Item[] | null>(null);
+  let all = $state<Item[] | null>(null);
+  // Only what you haven't ignored in "Missing details": those lines and those things are left alone.
+  const wanted = (i: Item) => wantedFields(i, missingIgnore.keys, missingIgnore.items);
+  const missing = $derived(all && all.filter((i) => wanted(i).length > 0));
   let asking = $state(false);
   let progress = $state('');
   let suggestions = $state<Suggestion[] | null>(null);
@@ -25,10 +29,10 @@
   let stop: AbortController | null = null;
 
   async function count() {
-    missing = (await listItems()).filter((i) => missingFields(i).length > 0);
+    all = await listItems();
   }
   $effect(() => {
-    if (ready && !missing) void count();
+    if (ready && !all) void count();
   });
   // Recount after the databases have filled what they could.
   $effect(() => {
@@ -49,7 +53,7 @@
     stop = new AbortController();
     progress = `Asking ${name}: 0 of ${missing.length}… (10 at a time, up to a minute each)`;
     try {
-      const got = await suggestDetails(ai, missing, loadCustomGenres(), (d, t) => (progress = `Asking ${name}: ${d} of ${t}…`), stop.signal);
+      const got = await suggestDetails(ai, missing, loadCustomGenres(), (d, t) => (progress = `Asking ${name}: ${d} of ${t}…`), stop.signal, fetch, wanted);
       suggestions = got;
       approved = new Set(got.flatMap((s) => fieldsOf(s).map((f) => keyOf(s, f))));
       progress = got.length ? `${name} suggested ${got.reduce((n, s) => n + fieldsOf(s).length, 0)} details for ${got.length} things. Untick anything that looks wrong, then apply.` : `${name} wasn't sure about any of them.`;

@@ -61,3 +61,17 @@ describe('a renamed fic', () => {
     await d.delete();
   });
 });
+
+describe('asking the AI only about what you care about', () => {
+  it('skips ignored lines and things you set aside', async () => {
+    const { wantedFields } = await import('./aiDetails');
+    const fic = { id: 'a', type: 'fanfiction', title: 'X', status: 'finished', dateFinished: '2026-12-11', tags: [], createdAt: 0, updatedAt: 0 } as const;
+    expect(wantedFields(fic as never)).toEqual(['genre', 'words']);
+    expect(wantedFields(fic as never, ['words'])).toEqual(['genre']);
+    expect(wantedFields(fic as never, ['category', 'words'])).toEqual([]);
+    expect(wantedFields(fic as never, [], ['a'])).toEqual([]);
+    const book = { ...fic, id: 'b', type: 'book', genre: 'Romance' };
+    expect(wantedFields(book as never, ['words'])).toEqual(['pages', 'words']);
+    expect(wantedFields(book as never, ['book-length'])).toEqual([]);
+  });
+});
