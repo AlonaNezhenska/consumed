@@ -44,7 +44,10 @@
   const GROUP_KEY = 'consumed:shelf-group';
   const AUDIO_KEY = 'consumed:count-audio';
 
-  let types = $state<ItemType[]>([]);
+  // Manga are books tagged manga; the filter offers them as their own kind.
+  type Kind = ItemType | 'manga';
+  const kindOf = (i: Item): Kind => (isManga(i) ? 'manga' : i.type);
+  let types = $state<Kind[]>([]);
   let groupBy = $state<GroupBy>(readGroup());
 
   function readGroup(): GroupBy {
@@ -81,7 +84,9 @@
   });
 
   const done = $derived(finished(items));
-  const presentTypes = $derived(ITEM_TYPES.filter((t) => done.some((i) => i.type === t)));
+  const presentTypes = $derived(
+    ITEM_TYPES.flatMap((t): Kind[] => (t === 'book' ? ['book', 'manga'] : [t])).filter((k) => done.some((i) => kindOf(i) === k)),
+  );
   // --- Sorting and filtering ---
   type SortBy = 'mine' | 'recent' | 'oldest' | 'title' | 'creator' | 'rating' | 'longest' | 'added';
   const SORT_KEY = 'consumed:shelf-sort';
@@ -159,7 +164,7 @@
   const shown = $derived(
     done.filter(
       (i) =>
-        (!types.length || types.includes(i.type)) &&
+        (!types.length || types.includes(kindOf(i))) &&
         (!moods.length || moods.some((m) => i.moods?.includes(m))) &&
         (!minRating || (i.rating ?? 0) >= minRating) &&
         (!statusOnly || i.status === statusOnly) &&
@@ -321,7 +326,7 @@
     }));
   });
 
-  function toggle(t: ItemType) {
+  function toggle(t: Kind) {
     types = types.includes(t) ? types.filter((x) => x !== t) : [...types, t];
   }
 
@@ -734,8 +739,8 @@
   <div class="filters" role="group" aria-label="Show">
     <button type="button" class="chip" aria-pressed={types.length === 0} onclick={() => (types = [])}>All</button>
     {#each presentTypes as t (t)}
-      <button type="button" class="chip" style:--chip={`var(--type-${t})`} aria-pressed={types.includes(t)} onclick={() => toggle(t)}>
-        <span aria-hidden="true">{types.includes(t) ? '✓' : TYPE_ICONS[t]}</span>{TYPE_LABELS[t]}
+      <button type="button" class="chip" style:--chip={`var(--type-${t === 'manga' ? 'book' : t})`} aria-pressed={types.includes(t)} onclick={() => toggle(t)}>
+        <span aria-hidden="true">{types.includes(t) ? '✓' : t === 'manga' ? '🍥' : TYPE_ICONS[t]}</span>{t === 'manga' ? 'Manga' : TYPE_LABELS[t]}
       </button>
     {/each}
   </div>
