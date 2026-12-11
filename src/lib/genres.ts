@@ -5,7 +5,7 @@
 export const GENRES = [
   'Fantasy', 'Romantasy', 'Science fiction', 'Mystery', 'Thriller', 'Crime', 'Horror', 'Romance', 'Dark romance',
   'Historical fiction', 'Literary fiction', 'Classics', 'Young adult', "Children's",
-  'Comics', 'Poetry', 'Biography', 'History', 'Science', 'Philosophy', 'Self-help',
+  'Comics', 'Manga', 'Poetry', 'Biography', 'History', 'Science', 'Philosophy', 'Self-help',
   'Business', 'Politics', 'Travel', 'Comedy', 'Drama', 'Action', 'Documentary',
 ] as const;
 
@@ -13,7 +13,7 @@ type Genre = (typeof GENRES)[number];
 
 /** The quick-pick genres shown for each type, most likely first. */
 const PILLS_BY_TYPE: Record<string, readonly Genre[]> = {
-  book: ['Fantasy', 'Romantasy', 'Romance', 'Dark romance', 'Science fiction', 'Mystery', 'Thriller', 'Action', 'Literary fiction', 'Historical fiction', 'Classics', 'Young adult', 'Biography'],
+  book: ['Fantasy', 'Romantasy', 'Romance', 'Dark romance', 'Manga', 'Science fiction', 'Mystery', 'Thriller', 'Action', 'Literary fiction', 'Historical fiction', 'Classics', 'Young adult', 'Biography'],
   fanfiction: ['Romance', 'Dark romance', 'Romantasy', 'Fantasy', 'Drama', 'Comedy', 'Action', 'Science fiction', 'Horror', 'Young adult'],
   movie: ['Drama', 'Comedy', 'Action', 'Thriller', 'Horror', 'Science fiction', 'Romance', 'Fantasy', 'Documentary', 'Crime'],
   series: ['Drama', 'Comedy', 'Action', 'Crime', 'Thriller', 'Science fiction', 'Fantasy', 'Documentary', 'Romance', 'Horror', 'Mystery'],
@@ -45,6 +45,7 @@ export const GENRE_COLORS: Record<Genre, string> = {
   'Young adult': '#65c828',
   "Children's": '#f5c842',
   Comics: '#f97316',
+  Manga: '#f472b6',
   Poetry: '#a78bfa',
   Biography: '#f4a261',
   History: '#a16207',
