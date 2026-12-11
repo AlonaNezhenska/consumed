@@ -1,6 +1,6 @@
 <script lang="ts">
   import ViewTabs from './ViewTabs.svelte';
-  import { ITEM_TYPES, isManga, MOODS, MOOD_ICONS, TYPE_ICONS, TYPE_LABELS, minutesWatched, wordsOf, type Item, type ItemType, type Mood } from './model';
+  import { ITEM_TYPES, KINDS, KIND_ICONS, KIND_LABELS, isManga, kindColor, kindOf, type Kind, MOODS, MOOD_ICONS, TYPE_ICONS, TYPE_LABELS, minutesWatched, wordsOf, type Item, type ItemType, type Mood } from './model';
   import { bigNumber, finished, hoursText, totals } from './insights';
   import { navigate, routeHash } from './router.svelte';
   import Cover from './Cover.svelte';
@@ -45,8 +45,6 @@
   const AUDIO_KEY = 'consumed:count-audio';
 
   // Manga are books tagged manga; the filter offers them as their own kind.
-  type Kind = ItemType | 'manga';
-  const kindOf = (i: Item): Kind => (isManga(i) ? 'manga' : i.type);
   let types = $state<Kind[]>([]);
   let groupBy = $state<GroupBy>(readGroup());
 
@@ -85,7 +83,7 @@
 
   const done = $derived(finished(items));
   const presentTypes = $derived(
-    ITEM_TYPES.flatMap((t): Kind[] => (t === 'book' ? ['book', 'manga'] : [t])).filter((k) => done.some((i) => kindOf(i) === k)),
+    KINDS.filter((k) => done.some((i) => kindOf(i) === k)),
   );
   // --- Sorting and filtering ---
   type SortBy = 'mine' | 'recent' | 'oldest' | 'title' | 'creator' | 'rating' | 'longest' | 'added';
@@ -739,8 +737,8 @@
   <div class="filters" role="group" aria-label="Show">
     <button type="button" class="chip" aria-pressed={types.length === 0} onclick={() => (types = [])}>All</button>
     {#each presentTypes as t (t)}
-      <button type="button" class="chip" style:--chip={`var(--type-${t === 'manga' ? 'book' : t})`} aria-pressed={types.includes(t)} onclick={() => toggle(t)}>
-        <span aria-hidden="true">{types.includes(t) ? '✓' : t === 'manga' ? '🍥' : TYPE_ICONS[t]}</span>{t === 'manga' ? 'Manga' : TYPE_LABELS[t]}
+      <button type="button" class="chip" style:--chip={kindColor(t)} aria-pressed={types.includes(t)} onclick={() => toggle(t)}>
+        <span aria-hidden="true">{types.includes(t) ? '✓' : KIND_ICONS[t]}</span>{KIND_LABELS[t]}
       </button>
     {/each}
   </div>

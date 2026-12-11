@@ -21,6 +21,7 @@ export const FILTER_BUBBLES: readonly BubbleDef[] = [
   { id: 'manga', label: 'Manga', icon: KIND_ICONS.manga, color: '#f472b6' },
   { id: 'movie', label: 'Films', icon: TYPE_ICONS.movie, color: TYPE_ENERGY_COLORS.movie.hex },
   { id: 'series', label: 'Series', icon: TYPE_ICONS.series, color: TYPE_ENERGY_COLORS.series.hex },
+  { id: 'anime', label: 'Anime', icon: KIND_ICONS.anime, color: '#a78bfa' },
   { id: 'fanfiction', label: 'Fan fiction', icon: TYPE_ICONS.fanfiction, color: TYPE_ENERGY_COLORS.fanfiction.hex },
   { id: 'podcast', label: 'Podcasts', icon: TYPE_ICONS.podcast, color: TYPE_ENERGY_COLORS.podcast.hex },
   { id: 'game', label: 'Games', icon: TYPE_ICONS.game, color: TYPE_ENERGY_COLORS.game.hex },

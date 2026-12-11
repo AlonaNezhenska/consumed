@@ -414,13 +414,17 @@ export function minutesWatched(item: Item): number {
 }
 
 /** Manga (and manhwa, manhua): books marked so by their category or a tag. They stand as small volumes. */
-/** What filters offer: every type, with manga (books tagged manga) as their own kind after Book. */
-export type Kind = ItemType | 'manga';
-export const KINDS: readonly Kind[] = ITEM_TYPES.flatMap((t): Kind[] => (t === 'book' ? ['book', 'manga'] : [t]));
-export const kindOf = (i: { type: ItemType; genre?: string; tags?: readonly string[] }): Kind => (isManga(i) ? 'manga' : i.type);
-export const KIND_LABELS: Record<Kind, string> = { ...TYPE_LABELS, manga: 'Manga' };
-export const KIND_ICONS: Record<Kind, string> = { ...TYPE_ICONS, manga: '🍥' };
-export const kindColor = (k: Kind) => `var(--type-${k === 'manga' ? 'book' : k})`;
+/** What filters offer: every type, with manga (books tagged manga) and anime (films and series tagged anime) as kinds of their own. */
+export type Kind = ItemType | 'manga' | 'anime';
+export const KINDS: readonly Kind[] = ITEM_TYPES.flatMap((t): Kind[] => (t === 'book' ? ['book', 'manga'] : t === 'series' ? ['series', 'anime'] : [t]));
+export const kindOf = (i: { type: ItemType; genre?: string; tags?: readonly string[] }): Kind => (isManga(i) ? 'manga' : isAnime(i) ? 'anime' : i.type);
+export const KIND_LABELS: Record<Kind, string> = { ...TYPE_LABELS, manga: 'Manga', anime: 'Anime' };
+export const KIND_ICONS: Record<Kind, string> = { ...TYPE_ICONS, manga: '🍥', anime: '🌸' };
+export const kindColor = (k: Kind) => `var(--type-${k === 'manga' ? 'book' : k === 'anime' ? 'series' : k})`;
+
+/** A film or series tagged anime (or with Anime as its category). */
+export const isAnime = (i: { type: string; genre?: string; tags?: readonly string[] }) =>
+  (i.type === 'movie' || i.type === 'series') && [i.genre ?? '', ...(i.tags ?? [])].some((t) => /\banime\b/i.test(t));
 
 export const isManga = (i: { type: string; genre?: string; tags?: readonly string[] }) =>
   i.type === 'book' && [i.genre ?? '', ...(i.tags ?? [])].some((t) => /\bman(ga|hwa|hua)\b/i.test(t));

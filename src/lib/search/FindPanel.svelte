@@ -201,7 +201,7 @@
 
   <div class="manual">
     <p>{results.length ? "Not what you're looking for?" : 'Nothing to search? Not online?'}</p>
-    <button type="button" class="soft" onclick={() => onmanual(looksLikeLink ? '' : text.trim(), scope === 'manga' ? 'book' : scope)}>Add it yourself</button>
+    <button type="button" class="soft" onclick={() => onmanual(looksLikeLink ? '' : text.trim(), scope === 'manga' ? 'book' : scope === 'anime' ? 'series' : scope)}>Add it yourself</button>
   </div>
 
   {#if used.length}

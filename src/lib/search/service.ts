@@ -33,10 +33,10 @@ export function pickProviders(q: Query, ctx: Context, where: 'server' | 'browser
   const on = PROVIDERS.filter((p) => available(p, ctx, where));
   const has = (id: ProviderId) => on.some((p) => p.id === id);
   return on.filter((p) => {
+    // Manga and anime ask AniList alone; a plain book, film or series search leaves it out.
+    if (q.manga || q.anime) return p.id === 'anilist';
+    if (p.id === 'anilist' && q.category) return false;
     if (q.category && !p.categories.includes(q.category)) return false;
-    // Manga ask AniList alone; a plain book search leaves it out.
-    if (q.manga) return p.id === 'anilist';
-    if (p.id === 'anilist' && q.category === 'book') return false;
     // Articles only when asked for, or when the words look like a paper (a DOI).
     if (p.categories.length === 1 && p.categories[0] === 'article' && !q.category && !doiOf(q.text)) return false;
     // With TMDB, Wikidata is used for games, albums and podcasts and for relations, not films.
@@ -169,6 +169,7 @@ export function cleanQuery(text: unknown, category: unknown): Query {
   const t = text.replace(/\s+/g, ' ').trim().slice(0, 200);
   if (t.length < 2) throw new SearchError('Type something to search for.');
   if (category === 'manga') return { text: t, category: 'book', manga: true, limit: 8 };
+  if (category === 'anime') return { text: t, anime: true, limit: 8 };
   const cat = typeof category === 'string' && (ITEM_TYPES as readonly string[]).includes(category) ? (category as ItemType) : undefined;
   return { text: t, ...(cat ? { category: cat } : {}), limit: 8 };
 }
@@ -177,7 +178,7 @@ export async function search(q: Query, ctx: Context, where: 'server' | 'browser'
   const providers = pickProviders(q, ctx, where);
   const unavailable: string[] = [];
   const settled = await Promise.all(providers.map(async (p) => {
-    const key = `${p.id}|${q.manga ? 'manga' : q.category ?? '*'}|${q.text.toLowerCase()}`;
+    const key = `${p.id}|${q.manga ? 'manga' : q.anime ? 'anime' : q.category ?? '*'}|${q.text.toLowerCase()}`;
     const hit = searchCache.get(key);
     if (hit) return hit;
     if (!providerLimit.take(p.id)) {
