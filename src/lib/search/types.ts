@@ -6,7 +6,7 @@
 import type { ItemType } from '../model';
 
 export const PROVIDER_IDS = [
-  'openlibrary', 'googlebooks', 'tmdb', 'wikidata', 'igdb', 'itunes', 'listennotes', 'crossref', 'openalex', 'url',
+  'openlibrary', 'googlebooks', 'tmdb', 'wikidata', 'igdb', 'itunes', 'listennotes', 'crossref', 'openalex', 'url', 'anilist',
 ] as const;
 export type ProviderId = (typeof PROVIDER_IDS)[number];
 
@@ -103,6 +103,8 @@ export interface Query {
   text: string;
   /** Search one kind only; absent means everything. */
   category?: ItemType;
+  /** Books that are manga, manhwa or manhua only. */
+  manga?: boolean;
   limit?: number;
 }
 

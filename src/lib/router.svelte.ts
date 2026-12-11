@@ -18,10 +18,10 @@
  *   #/notebook         Every notebook page, to leaf through
  *   #/item/<id>/notebook[/<n>]  One item's notebook, at page n
  */
-import { ITEM_TYPES, type ItemType } from './model';
+import { KINDS, type Kind } from './model';
 
 export type Route =
-  | { name: 'home'; types: ItemType[]; genre: string | null; tag?: string }
+  | { name: 'home'; types: Kind[]; genre: string | null; tag?: string }
   | { name: 'list' }
   | { name: 'item'; id: string; edit: boolean }
   | { name: 'notebook'; id: string; page: number }
@@ -39,13 +39,13 @@ const ITEM_RE = /^#\/item\/([0-9a-f-]{36})(\/edit)?$/i;
 
 const NOTEBOOK_RE = /^#\/item\/([0-9a-f-]{36})\/notebook(?:\/(\d{1,3}))?$/i;
 
-function parseHomeQuery(query: string): { types: ItemType[]; genre: string | null; tag?: string } {
+function parseHomeQuery(query: string): { types: Kind[]; genre: string | null; tag?: string } {
   const params = new URLSearchParams(query);
   const rawTypes = params.get('types') ?? '';
   const types = rawTypes
     .split(',')
     .map((t) => t.trim())
-    .filter((t): t is ItemType => (ITEM_TYPES as readonly string[]).includes(t));
+    .filter((t): t is Kind => (KINDS as readonly string[]).includes(t));
   const uniqueTypes = [...new Set(types)];
   const rawGenre = params.get('genre')?.trim() ?? '';
   const genre = rawGenre.length > 0 && rawGenre.length <= 40 ? rawGenre : null;
@@ -74,7 +74,7 @@ export function parseHash(hash: string): Route {
 }
 
 export const routeHash = {
-  home: (types: ItemType[] = [], genre: string | null = null, tag: string | null = null) => {
+  home: (types: Kind[] = [], genre: string | null = null, tag: string | null = null) => {
     const params = new URLSearchParams();
     if (types.length > 0) params.set('types', types.join(','));
     if (genre) params.set('genre', genre);

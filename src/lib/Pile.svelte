@@ -1,6 +1,6 @@
 <script lang="ts">
   import MediaObject from './MediaObject.svelte';
-  import { ITEM_TYPES, TYPE_ICONS, TYPE_LABELS, type Item, type ItemType } from './model';
+  import { KINDS, KIND_ICONS, KIND_LABELS, kindOf, type Item, type Kind } from './model';
   import QuickStatus from './QuickStatus.svelte';
   import { routeHash } from './router.svelte';
   import ViewTabs from './ViewTabs.svelte';
@@ -19,13 +19,13 @@
   const want = $derived(items.filter((i) => i.status === 'want' && i.deletedAt === undefined));
   type Sort = 'added' | 'oldest' | 'title';
   let sort = $state<Sort>('added');
-  let only = $state<ItemType | ''>('');
+  let only = $state<Kind | ''>('');
   const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
   const piles = $derived.by(() => {
     const list = [...want].sort((a, b) =>
       sort === 'title' ? collator.compare(a.title, b.title) : sort === 'oldest' ? a.createdAt - b.createdAt : b.createdAt - a.createdAt,
     );
-    return ITEM_TYPES.map((t) => ({ type: t, list: list.filter((i) => i.type === t) })).filter((p) => p.list.length && (!only || p.type === only));
+    return KINDS.map((t) => ({ type: t, list: list.filter((i) => kindOf(i) === t) })).filter((p) => p.list.length && (!only || p.type === only));
   });
 </script>
 
@@ -40,7 +40,7 @@
     <label for="pile-only">Show</label>
     <select id="pile-only" bind:value={only}>
       <option value="">Everything</option>
-      {#each ITEM_TYPES.filter((t) => want.some((i) => i.type === t)) as t (t)}<option value={t}>{TYPE_LABELS[t]}</option>{/each}
+      {#each KINDS.filter((t) => want.some((i) => kindOf(i) === t)) as t (t)}<option value={t}>{KIND_LABELS[t]}</option>{/each}
     </select>
     <label for="pile-sort">Sort</label>
     <select id="pile-sort" bind:value={sort}>
@@ -59,7 +59,7 @@
             <span style:--k={k} style:--n={Math.min(4, p.list.length)}><MediaObject of={i} type={i.type} title={i.title} cover={i.cover} seed={i.id} /></span>
           {/each}
         </div>
-        <h2 id={`pile-${p.type}`}><span aria-hidden="true">{TYPE_ICONS[p.type]}</span> {TYPE_LABELS[p.type]} <span class="count">{p.list.length}</span></h2>
+        <h2 id={`pile-${p.type}`}><span aria-hidden="true">{KIND_ICONS[p.type]}</span> {KIND_LABELS[p.type]} <span class="count">{p.list.length}</span></h2>
       </header>
       <ul class="cards">
         {#each p.list as i (i.id)}

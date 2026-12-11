@@ -414,6 +414,14 @@ export function minutesWatched(item: Item): number {
 }
 
 /** Manga (and manhwa, manhua): books marked so by their category or a tag. They stand as small volumes. */
+/** What filters offer: every type, with manga (books tagged manga) as their own kind after Book. */
+export type Kind = ItemType | 'manga';
+export const KINDS: readonly Kind[] = ITEM_TYPES.flatMap((t): Kind[] => (t === 'book' ? ['book', 'manga'] : [t]));
+export const kindOf = (i: { type: ItemType; genre?: string; tags?: readonly string[] }): Kind => (isManga(i) ? 'manga' : i.type);
+export const KIND_LABELS: Record<Kind, string> = { ...TYPE_LABELS, manga: 'Manga' };
+export const KIND_ICONS: Record<Kind, string> = { ...TYPE_ICONS, manga: '🍥' };
+export const kindColor = (k: Kind) => `var(--type-${k === 'manga' ? 'book' : k})`;
+
 export const isManga = (i: { type: string; genre?: string; tags?: readonly string[] }) =>
   i.type === 'book' && [i.genre ?? '', ...(i.tags ?? [])].some((t) => /\bman(ga|hwa|hua)\b/i.test(t));
 
