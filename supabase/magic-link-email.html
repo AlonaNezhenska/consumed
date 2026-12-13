@@ -1,0 +1,5 @@
+<!-- Paste into Supabase: Authentication → Emails → Magic Link (subject: "Your consumed sign-in"). -->
+<h2>Sign in to consumed</h2>
+<p><a href="{{ .ConfirmationURL }}">Sign in</a> (open it on the same device and browser where you asked).</p>
+<p>In the phone app, type this code instead: <strong style="font-size:22px;letter-spacing:3px">{{ .Token }}</strong></p>
+<p>The link and code work once, for about an hour. If you didn't ask to sign in, ignore this email.</p>
