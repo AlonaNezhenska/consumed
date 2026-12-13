@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { account, accountsAvailable, sendSignInLink, signOut, supabase } from './cloud/account.svelte';
+  import { account, accountsAvailable, sendSignInLink, signInWithCode, signOut, supabase } from './cloud/account.svelte';
   import { cloudSync, deleteOnlineCopy, lastCloudSync, onlineCount } from './cloud/cloudSync';
   import { cloudStatus } from './cloud/account.svelte';
   import { describeSync } from './sync';
@@ -9,6 +9,7 @@
 
   let email = $state('');
   let sent = $state('');
+  let code = $state('');
   let message = $state('');
   let busy = $state(false);
   let last = $state(lastCloudSync());
@@ -35,6 +36,16 @@
     const r = await sendSignInLink(email);
     busy = false;
     if (r.ok) sent = email.trim();
+    else message = r.message;
+  }
+
+  async function useCode(e: SubmitEvent) {
+    e.preventDefault();
+    busy = true;
+    message = '';
+    const r = await signInWithCode(sent, code);
+    busy = false;
+    if (r.ok) { sent = ''; code = ''; }
     else message = r.message;
   }
 
@@ -107,7 +118,13 @@
       </details>
     {:else if sent}
       <p>Check <strong>{sent}</strong> for a link to sign in. Open it on this device, in this browser.</p>
-      <button type="button" class="ghost" onclick={() => (sent = '')}>Use a different email</button>
+      <p class="note">In the phone app, or if the link opens somewhere else, type the code from the email instead.</p>
+      <form class="row" onsubmit={useCode}>
+        <label class="visually-hidden" for="acct-code">Code from the email</label>
+        <input id="acct-code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" bind:value={code} placeholder="Code from the email" required />
+        <button type="submit" class="primary" disabled={busy}>Sign in</button>
+      </form>
+      <button type="button" class="ghost" onclick={() => { sent = ''; code = ''; }}>Use a different email</button>
     {:else}
       {#if account.linkFailed}
         <p class="warn" role="alert">That sign-in link didn’t work. Links work once, for about an hour, and only in the browser where you asked for them. Ask for a new one here and open it in this browser.</p>

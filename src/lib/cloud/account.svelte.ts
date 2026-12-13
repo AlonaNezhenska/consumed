@@ -65,7 +65,21 @@ export async function sendSignInLink(email: string): Promise<{ ok: true } | { ok
   try {
     const c = await supabase();
     const { error } = await c.auth.signInWithOtp({ email: e, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true } });
-    if (error) return { ok: false, message: error.status === 429 ? 'Too many links asked for. Wait a minute and try again.' : 'Couldn’t send the link. Try again.' };
+    if (error) return { ok: false, message: error.status === 429 ? 'Too many links asked for. Wait a minute and try again.' : (error.status ?? 0) >= 500 ? 'The account service isn’t answering right now. Try again later.' : 'Couldn’t send the link. Try again.' };
+    return { ok: true };
+  } catch {
+    return { ok: false, message: 'Couldn’t reach the account service. Check your connection.' };
+  }
+}
+
+/** Signs in with the code from the email, for when the link would open somewhere else (a phone app). */
+export async function signInWithCode(email: string, code: string): Promise<{ ok: true } | { ok: false; message: string }> {
+  const token = code.replace(/\s+/g, '');
+  if (!/^\d{6,10}$/.test(token)) return { ok: false, message: 'Type the code from the email: just the digits.' };
+  try {
+    const c = await supabase();
+    const { error } = await c.auth.verifyOtp({ email: email.trim(), token, type: 'email' });
+    if (error) return { ok: false, message: error.status === 429 ? 'Too many tries. Wait a minute and try again.' : 'That code didn’t work. Codes work once, for about an hour; ask for a new one if needed.' };
     return { ok: true };
   } catch {
     return { ok: false, message: 'Couldn’t reach the account service. Check your connection.' };
