@@ -64,7 +64,10 @@ export async function sendSignInLink(email: string): Promise<{ ok: true } | { ok
   if (!EMAIL_RE.test(e)) return { ok: false, message: 'That email address doesn’t look right.' };
   try {
     const c = await supabase();
-    const { error } = await c.auth.signInWithOtp({ email: e, options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: true } });
+    // Inside the phone app the link opens in the phone's browser, so it points back into the app instead.
+    const back = (window as { consumedReturnUrl?: unknown }).consumedReturnUrl;
+    const to = typeof back === 'string' && /^(exp|consumed):\/\/\S+$/.test(back) ? back : location.origin + location.pathname;
+    const { error } = await c.auth.signInWithOtp({ email: e, options: { emailRedirectTo: to, shouldCreateUser: true } });
     if (error) return { ok: false, message: error.status === 429 ? 'Too many links asked for. Wait a minute and try again.' : (error.status ?? 0) >= 500 ? 'The account service isn’t answering right now. Try again later.' : 'Couldn’t send the link. Try again.' };
     return { ok: true };
   } catch {

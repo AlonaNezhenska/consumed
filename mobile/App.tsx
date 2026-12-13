@@ -18,6 +18,16 @@ import { parseWidgetMessage, resolveWidgetLink, type WidgetSnapshot } from './wi
  */
 const WEB_URL: string = (Constants.expoConfig?.extra?.webUrl as string) ?? 'http://192.168.0.15:4174';
 const ORIGIN = new URL(WEB_URL).origin;
+// Where a sign-in link sends you back to: this app (exp://…/--/ in Expo Go, consumed:// once installed).
+const RETURN_URL = `${Constants.linkingUri ?? 'consumed://'}auth`;
+const TELL_WEB = `window.consumedReturnUrl = ${JSON.stringify(RETURN_URL)}; true;`;
+
+/** A sign-in link coming back to the app: hand its one-time code to the web app, which finishes signing in. */
+function signInTarget(url: string | null): string | null {
+  if (!url || !/(^consumed:\/\/auth|\/--\/auth)\b/.test(url)) return null;
+  const code = /[?&]code=([\w-]{8,200})/.exec(url)?.[1];
+  return code ? `${WEB_URL.replace(/\/$/, '')}/?code=${code}` : WEB_URL;
+}
 
 // react-native-webview's class typings don't match React 19.3's yet; the component itself works.
 const WebView = RNWebView as unknown as ComponentType<WebViewProps & { ref?: Ref<RNWebView> }>;
@@ -31,7 +41,7 @@ export default function App() {
   // Open deep links from home-screen widgets (consumed://add, consumed://item/<id>).
   useEffect(() => {
     const openLink = (url: string | null | undefined) => {
-      const target = resolveWidgetLink(url ?? null, WEB_URL);
+      const target = signInTarget(url ?? null) ?? resolveWidgetLink(url ?? null, WEB_URL);
       if (target) setUri(target);
     };
     void Linking.getInitialURL().then(openLink);
@@ -92,6 +102,7 @@ export default function App() {
             originWhitelist={['http://*', 'https://*', 'blob:*', 'data:*', 'about:*']}
             onShouldStartLoadWithRequest={onNavigate}
             onMessage={onMessage}
+            injectedJavaScriptBeforeContentLoaded={TELL_WEB}
             onError={() => setFailed(true)}
             onHttpError={(e) => e.nativeEvent.statusCode >= 500 && setFailed(true)}
             javaScriptEnabled

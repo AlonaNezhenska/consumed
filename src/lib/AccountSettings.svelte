@@ -10,6 +10,7 @@
   let email = $state('');
   let sent = $state('');
   let code = $state('');
+  const inApp = typeof (window as { consumedReturnUrl?: unknown }).consumedReturnUrl === 'string';
   let message = $state('');
   let busy = $state(false);
   let last = $state(lastCloudSync());
@@ -117,8 +118,8 @@
         {/if}
       </details>
     {:else if sent}
-      <p>Check <strong>{sent}</strong> for a link to sign in. Open it on this device, in this browser.</p>
-      <p class="note">In the phone app, or if the link opens somewhere else, type the code from the email instead.</p>
+      <p>Check <strong>{sent}</strong> for a link to sign in. Open it on this device{inApp ? '; it will bring you back to the app' : ', in this browser'}.</p>
+      <p class="note">If the email has a code, you can type it here instead.</p>
       <form class="row" onsubmit={useCode}>
         <label class="visually-hidden" for="acct-code">Code from the email</label>
         <input id="acct-code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" bind:value={code} placeholder="Code from the email" required />
