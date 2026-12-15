@@ -35,7 +35,7 @@
 </script>
 
 <section aria-labelledby="s-ai">
-  <h2 id="s-ai">AI categories</h2>
+  <h2 id="s-ai">Gemma suggestions</h2>
   <div class="card">
     <fieldset>
       <legend class="visually-hidden">Sort with</legend>
@@ -72,7 +72,7 @@
     {/if}
     {#if s.provider !== 'off'}
       <ul class="facts">
-        <li><strong>What's sent:</strong> type, title and author or director of the items you sort. Never notes, quotes, ratings or dates.</li>
+        <li><strong>What's sent:</strong> type, title and author or director of the things you ask about. Never notes, quotes, ratings or dates.</li>
         <li><strong>When:</strong> only when you tap “Ask Gemma”, and you see every suggestion before anything changes.</li>
       </ul>
     {/if}

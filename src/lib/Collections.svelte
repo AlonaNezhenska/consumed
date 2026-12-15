@@ -5,7 +5,7 @@
   import { suggestName, type Group } from './groups';
   import GroupView from './GroupView.svelte';
   import MediaObject from './MediaObject.svelte';
-  import { TYPE_ICONS, TYPE_LABELS, type Item } from './model';
+  import { KIND_LABELS, KIND_ICONS, kindOf, type Item } from './model';
   import { navigate, routeHash } from './router.svelte';
 
   /** Every group, as a page of its own: open one, or make a new one from anything in the library. */
@@ -66,7 +66,7 @@
 <div class="page">
 <ViewTabs current="collections" pile={items.filter((i) => i.status === 'want' && !i.deletedAt).length} />
 
-  <p class="intro">Collections are things you put together yourself: a series, a watch-list for winter, favourites. Each stands as one stack on your shelf. Something can be in one collection at a time.</p>
+  <p class="intro"><strong>What you put together.</strong> A winter watch-list, favourites, a set. Each is one stack on your shelf, and a thing can be in one collection at a time.</p>
 
   <button type="button" class="primary" aria-expanded={making} onclick={() => (making = !making)}>＋ New collection</button>
   <p class="status" role="status">{message}</p>
@@ -86,7 +86,7 @@
           <li>
             <label>
               <input type="checkbox" checked={picked.includes(i.id)} onchange={() => (picked = picked.includes(i.id) ? picked.filter((x) => x !== i.id) : [...picked, i.id])} />
-              <span aria-hidden="true">{TYPE_ICONS[i.type]}</span> {i.title}
+              <span aria-hidden="true">{KIND_ICONS[kindOf(i)]}</span> {i.title}
             </label>
           </li>
         {/each}
@@ -108,13 +108,13 @@
               <span class="front"><MediaObject of={front} type={front.type} title={g.name} cover={g.cover ?? front.cover} seed={g.id} /></span>
             </span>
             <span class="c-name">{g.name}</span>
-            <span class="c-meta">{members.length} {members.length === 1 ? 'thing' : 'things'} · {[...new Set(members.map((m) => TYPE_LABELS[m.type].toLowerCase()))].join(', ')}</span>
+            <span class="c-meta">{members.length} {members.length === 1 ? 'thing' : 'things'} · {[...new Set(members.map((m) => KIND_LABELS[kindOf(m)].toLowerCase()))].join(', ')}</span>
           </button>
         </li>
       {/each}
     </ul>
   {:else}
-    <p class="empty">No collections yet. Make one here, or choose <strong>Make a collection</strong> on your shelf, or right-click something there.</p>
+    <p class="empty">No collections yet. Make one here, or choose <strong>Make a collection</strong> on your shelf, or right-click (or press and hold) something there.</p>
   {/if}
 </div>
 
@@ -150,7 +150,7 @@
     border: 0;
     border-radius: var(--radius-pill);
     background: var(--accent);
-    color: var(--on-accent, #fff);
+    color: var(--accent-text);
     font-weight: 700;
     cursor: pointer;
   }

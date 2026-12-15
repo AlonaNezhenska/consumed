@@ -10,6 +10,7 @@
  *   #/item/<id>/edit   editing it
  *   #/deleted          Recently deleted
  *   #/settings         Settings
+ *   #/missing          Everything missing a detail, to look through
  *   #/year             Your year
  *   #/shelf            Everything finished, as covers
  *   #/pile             Everything you want to try
@@ -28,6 +29,7 @@ export type Route =
   | { name: 'notebooks' }
   | { name: 'deleted' }
   | { name: 'settings' }
+  | { name: 'missing' }
   | { name: 'year' }
   | { name: 'shelf' }
   | { name: 'pile' }
@@ -63,6 +65,7 @@ export function parseHash(hash: string): Route {
   if (hash === '#/library') return { name: 'list' };
   if (hash === '#/deleted') return { name: 'deleted' };
   if (hash === '#/settings') return { name: 'settings' };
+  if (hash === '#/missing') return { name: 'missing' };
   if (hash === '#/year') return { name: 'year' };
   if (hash === '#/shelf') return { name: 'shelf' };
   if (hash === '#/pile') return { name: 'pile' };
@@ -87,6 +90,7 @@ export const routeHash = {
   edit: (id: string) => `#/item/${id}/edit`,
   deleted: '#/deleted',
   settings: '#/settings',
+  missing: '#/missing',
   year: '#/year',
   shelf: '#/shelf',
   pile: '#/pile',
@@ -144,6 +148,21 @@ export function navigate(hash: string, { replace = false } = {}): void {
 export function goBack(fallback = routeHash.home()): void {
   if (current().depth > 0) history.back();
   else navigate(fallback, { replace: true });
+}
+
+const MAIN: readonly Route['name'][] = ['list', 'shelf', 'pile', 'collections', 'universes', 'notebooks'];
+
+/**
+ * Goes to one of the main places in the bottom bar. Moving between them
+ * doesn't pile up history, so Back from any of them is home, in one step.
+ */
+export function goMain(hash: string): void {
+  const to = parseHash(hash);
+  if (to.name === router.route.name) {
+    if (to.name === 'home' && location.hash !== hash && location.hash !== '') navigate(hash);
+    else window.scrollTo({ top: 0, behavior: 'smooth' });
+  } else if (to.name === 'home') goHome();
+  else navigate(hash, { replace: MAIN.includes(router.route.name) });
 }
 
 /**

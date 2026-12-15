@@ -1,13 +1,18 @@
+<script module lang="ts">
+  import type { Kind as K, Mood as M } from './model';
+  /** Your search and filters, kept while you're off looking at something else. */
+  const kept = { query: '', types: [] as K[], moods: [] as M[], minRating: 0, statusOnly: '' as '' | 'finished' | 'revisiting', audio: '' as '' | 'only' | 'none', anim: '' as '' | 'only' | 'none', year: '' };
+</script>
+
 <script lang="ts">
-  import ViewTabs from './ViewTabs.svelte';
-  import { ITEM_TYPES, KINDS, KIND_ICONS, KIND_LABELS, isManga, kindColor, kindOf, type Kind, MOODS, MOOD_ICONS, TYPE_ICONS, TYPE_LABELS, minutesWatched, wordsOf, type Item, type ItemType, type Mood } from './model';
+  import { KINDS, KIND_ICONS, KIND_LABELS, isManga, kindColor, kindOf, type Kind, MOODS, MOOD_ICONS, TYPE_ICONS, minutesWatched, wordsOf, type Item, type ItemType, type Mood } from './model';
   import { bigNumber, finished, hoursText, totals } from './insights';
   import { navigate, routeHash } from './router.svelte';
   import Cover from './Cover.svelte';
   import MediaObject from './MediaObject.svelte';
   import { DECOR, decorById, themeById, unlockState, type ThemeId } from './decor/catalog';
   import {
-    addOwnShelf, addPiece, applyOrder, current, deleteLayout, loadDecor, makePiece, moveInOrder, moveOwnShelf, ownShelfOf,
+    addOwnShelf, addPiece, applyOrder, current, deleteLayout, loadDecor, makePiece, moveInOrder, moveOwnShelf, moveToMainShelves, ownShelfOf,
     removeOwnShelf, removePiece, renameOwnShelf, saveDecor, saveLayoutAs, updatePiece, type Placed,
   } from './decor/store';
   import { tick } from 'svelte';
@@ -16,9 +21,9 @@
   import GroupView from './GroupView.svelte';
   import { addToGroup, combineGroups, createGroup } from './db';
   import { groupIndex, suggestName, type Group } from './groups';
-  import { GOTO_KEY, missingSummary } from './missing';
+  import { genreColor, inkOn, loadCustomGenreList, mainGenre, subgenreOf } from './genres';
+  import { missingSummary } from './missing';
   import { missingIgnore } from './missingIgnore.svelte';
-  import MissingReview from './MissingReview.svelte';
   import { fold, matchesQuery } from './library';
 
   /** Everything finished, shown as covers on shelves. */
@@ -31,21 +36,17 @@
   }
   let { items, onopen, onchanged, stacks = [] }: Props = $props();
 
-  // --- "Missing details" notice: Fix it (go to Settings) or Ignore (until more go missing) ---
   const missing = $derived(missingSummary(items, missingIgnore.keys, missingIgnore.items));
-  let reviewing = $state(false);
-  const counted = $derived(missing.lines.filter((l) => !l.ignored));
-  function fixMissing() {
-    sessionStorage.setItem(GOTO_KEY, 'missing');
-    navigate(routeHash.settings);
-  }
+
+  // Your own genres can change while you're away; read once per visit.
+  const custom = loadCustomGenreList();
 
   type GroupBy = 'genre' | 'year' | 'type' | 'own';
   const GROUP_KEY = 'consumed:shelf-group';
   const AUDIO_KEY = 'consumed:count-audio';
 
   // Manga are books tagged manga; the filter offers them as their own kind.
-  let types = $state<Kind[]>([]);
+  let types = $state<Kind[]>([...kept.types]);
   let groupBy = $state<GroupBy>(readGroup());
 
   function readGroup(): GroupBy {
@@ -132,29 +133,30 @@
   }
 
   let filtersOpen = $state(false);
-  let moods = $state<Mood[]>([]);
-  let minRating = $state(0);
-  let statusOnly = $state<'' | 'finished' | 'revisiting'>('');
-  let audio = $state<'' | 'only' | 'none'>('');
-  let anim = $state<'' | 'only' | 'none'>('');
-  let tag = $state('');
-  let year = $state('');
-  let query = $state('');
+  let moods = $state<Mood[]>([...kept.moods]);
+  let minRating = $state(kept.minRating);
+  let statusOnly = $state<'' | 'finished' | 'revisiting'>(kept.statusOnly);
+  let audio = $state<'' | 'only' | 'none'>(kept.audio);
+  let anim = $state<'' | 'only' | 'none'>(kept.anim);
+  let year = $state(kept.year);
+  let query = $state(kept.query);
+  $effect(() => {
+    Object.assign(kept, { query, types: [...types], moods: [...moods], minRating, statusOnly, audio, anim, year });
+  });
   let searchBox = $state<HTMLInputElement>();
   const searching = $derived(query.trim() !== '');
   /** A collection's own name counts as a match for everything in it. */
   const nameMatches = (name: string | undefined, q: string) => !!name && !!q.trim() && fold(name).includes(fold(q.trim()));
   const presentMoods = $derived(MOODS.filter((m) => done.some((i) => i.moods?.includes(m))));
-  const presentTags = $derived([...new Set(done.flatMap((i) => i.tags))].sort((a, b) => collator.compare(a, b)));
   const presentYears = $derived([...new Set(done.map((i) => i.dateFinished.slice(0, 4)))].sort().reverse());
-  const filterCount = $derived(moods.length + (minRating ? 1 : 0) + (statusOnly ? 1 : 0) + (audio ? 1 : 0) + (anim ? 1 : 0) + (tag ? 1 : 0) + (year ? 1 : 0));
+  const filterCount = $derived(types.length + moods.length + (minRating ? 1 : 0) + (statusOnly ? 1 : 0) + (audio ? 1 : 0) + (anim ? 1 : 0) + (year ? 1 : 0));
   function clearFilters() {
+    types = [];
     moods = [];
     minRating = 0;
     statusOnly = '';
     audio = '';
     anim = '';
-    tag = '';
     year = '';
   }
   /** Things made of paper get a bookmark for their count; tapes, discs and the rest a little counter display. */
@@ -168,7 +170,6 @@
         (!statusOnly || i.status === statusOnly) &&
         (!audio || (audio === 'only' ? i.audiobook === true : i.audiobook !== true)) &&
         (!anim || (anim === 'only' ? i.animated === true : i.animated !== true)) &&
-        (!tag || i.tags.includes(tag)) &&
         (!year || i.dateFinished.startsWith(year)) &&
         (matchesQuery(i, query) || nameMatches(byItem.get(i.id)?.name, query)),
     ),
@@ -223,7 +224,7 @@
   // --- Right-click menu on a thing or a stack ---
   let menuAt = $state<{ id: string; stack: Group | null; x: number; y: number } | null>(null);
   let menuEl = $state<HTMLUListElement>();
-  async function openMenu(e: MouseEvent, id: string, stack: Group | null = null) {
+  async function openMenu(e: MouseEvent | PointerEvent, id: string, stack: Group | null = null) {
     e.preventDefault();
     if (bookDrag || decorating) return; // a touch hold is a drag, not a menu
     menuAt = { id, stack, x: Math.min(e.clientX, window.innerWidth - 230), y: Math.min(e.clientY, window.innerHeight - 200) };
@@ -308,18 +309,18 @@
     }
     const map = new Map<string, Item[]>();
     const keyOf = (i: Item) =>
-      groupBy === 'genre' ? (i.genre ?? '') : groupBy === 'year' ? i.dateFinished.slice(0, 4) : i.type;
+      groupBy === 'genre' ? (i.genre?.trim() ? mainGenre(i.genre, custom) : '') : groupBy === 'year' ? i.dateFinished.slice(0, 4) : kindOf(i);
     for (const i of newestFirst) {
       const k = keyOf(i);
       map.set(k, [...(map.get(k) ?? []), i]);
     }
     const entries = [...map.entries()];
     if (groupBy === 'year') entries.sort((a, b) => b[0].localeCompare(a[0]));
-    else if (groupBy === 'type') entries.sort((a, b) => ITEM_TYPES.indexOf(a[0] as ItemType) - ITEM_TYPES.indexOf(b[0] as ItemType));
+    else if (groupBy === 'type') entries.sort((a, b) => KINDS.indexOf(a[0] as Kind) - KINDS.indexOf(b[0] as Kind));
     else entries.sort((a, b) => (a[0] === '' ? 1 : b[0] === '' ? -1 : bookCount(b[1]) - bookCount(a[1]) || a[0].localeCompare(b[0])));
     return entries.map(([key, list]) => ({
       key,
-      label: groupBy === 'type' ? TYPE_LABELS[key as ItemType] : key || 'No category yet',
+      label: groupBy === 'type' ? KIND_LABELS[key as Kind] : key || 'Not sorted yet',
       list,
     }));
   });
@@ -329,7 +330,7 @@
   }
 
   // --- Decorating the shelves ---
-  let decor = $state(loadDecor());
+  let decor = $state(moveToMainShelves(loadDecor(), (g) => mainGenre(g, loadCustomGenreList())));
   let decorating = $state(false);
   let target = $state<string | null>(null);
   let selected = $state<{ shelf: string; uid: string } | null>(null);
@@ -340,6 +341,8 @@
     if (!saveDecor(snap)) decorMessage = 'This device is out of room for more decorations. Try smaller or fewer photos.';
   });
 
+  /** An id can't have spaces in it, or the shelf would have no name for a screen reader. */
+  const shelfHeading = (key: string) => `sh-${encodeURIComponent(key || 'none')}`;
   const shelfId = (key: string) => `${groupBy}:${key}`;
   const layout = $derived(decor.layouts[decor.active] ?? current(decor));
   const themeFor = (id: string) => themeById(layout.shelfThemes[id] ?? layout.theme);
@@ -367,13 +370,35 @@
     return out.length ? out : [[]];
   }
 
+  // --- Subgenres: each stands as its own small group on the genre's shelf, over its own shade ---
+  const subOf = (i: Item) => (groupBy === 'genre' && i.genre?.trim() ? (subgenreOf(i.genre, custom) ?? '') : '');
+  /** The genre's own things first, then each subgenre together, A to Z. Your order is kept inside each. */
+  function bySub(list: Item[]): Item[] {
+    if (groupBy !== 'genre') return list;
+    const m = new Map<string, Item[]>();
+    for (const i of list) m.set(subOf(i), [...(m.get(subOf(i)) ?? []), i]);
+    return [...m.entries()].sort((a, b) => (a[0] === '' ? -1 : b[0] === '' ? 1 : collator.compare(a[0], b[0]))).flatMap(([, l]) => l);
+  }
+  /** The stretches of coloured edge under one board. */
+  function edgesOf(row: Item[], genre: string): { sub: string; n: number; color: string }[] {
+    if (groupBy !== 'genre' || !genre) return [];
+    const out: { sub: string; n: number; color: string }[] = [];
+    for (const i of row) {
+      const sub = subOf(i);
+      const last = out.at(-1);
+      if (last && last.sub === sub) last.n++;
+      else out.push({ sub, n: 1, color: genreColor(sub || genre, custom) });
+    }
+    return out;
+  }
+
   // --- Moving books, films and everything else along the shelves ---
   /**
    * Dragging a book. While decorating it moves it along the shelves; otherwise
    * ('join') it can be dropped onto a collection's stack to go into it.
    * On touch, 'join' starts only after holding still a moment, so the page still scrolls.
    */
-  let bookDrag = $state<{ id: string; shelf: string; pointer: number; sx: number; sy: number; dx: number; dy: number; moved: boolean; mode: 'decor' | 'join'; armed: boolean } | null>(null);
+  let bookDrag = $state<{ id: string; shelf: string; pointer: number; sx: number; sy: number; dx: number; dy: number; moved: boolean; mode: 'decor' | 'join'; armed: boolean; touch: boolean } | null>(null);
   /** The collection under a dragged book, lit up as the place it would go. */
   let dropGroup = $state<string | null>(null);
   /** …or a single thing under it: dropping there makes a new collection of the two. */
@@ -460,12 +485,12 @@
     if (decorating) {
       e.preventDefault();
       el.setPointerCapture(e.pointerId);
-      bookDrag = { id: item.id, shelf, pointer: e.pointerId, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, moved: false, mode: 'decor', armed: true };
+      bookDrag = { id: item.id, shelf, pointer: e.pointerId, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, moved: false, mode: 'decor', armed: true, touch: e.pointerType === 'touch' };
       selected = null;
       return;
     }
     const touch = e.pointerType === 'touch';
-    bookDrag = { id: item.id, shelf, pointer: e.pointerId, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, moved: false, mode: 'join', armed: !touch };
+    bookDrag = { id: item.id, shelf, pointer: e.pointerId, sx: e.clientX, sy: e.clientY, dx: 0, dy: 0, moved: false, mode: 'join', armed: !touch, touch };
     if (touch) {
       holdTimer = setTimeout(() => {
         if (!bookDrag || bookDrag.id !== item.id) return;
@@ -513,6 +538,8 @@
     justDragged = true;
     setTimeout(() => (justDragged = false), 0);
     if (d.mode === 'join') {
+      // Held still and let go: the menu a right-click gives.
+      if (d.touch && Math.hypot(d.dx, d.dy) < 10) return void openMenu(e, d.id, stackAt.get(d.id) ?? null);
       if (into) void joinGroup(d.id, into);
       else if (onto) void joinItem(d.id, onto);
       return;
@@ -528,9 +555,9 @@
       .find(Boolean);
     const toShelf = rowEl?.dataset.shelf;
     if (!toShelf) return;
-    // Between category or year shelves nothing moves: the grouping decides those.
+    // Between genre or year shelves nothing moves: the grouping decides those.
     if (toShelf !== d.shelf && groupBy !== 'own') {
-      moveMessage = 'To move things between shelves, set Shelves by to "Your own layout".';
+      moveMessage = 'To move things between shelves, choose Your own layout under View and filter.';
       return;
     }
     const slots = [...document.querySelectorAll<HTMLElement>(`.shelf-row[data-shelf="${CSS.escape(toShelf)}"] [data-item]`)]
@@ -556,7 +583,9 @@
     const by = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' ? -cols : e.key === 'ArrowDown' ? cols : 0;
     if (!by) return;
     e.preventDefault();
-    const to = Math.max(0, Math.min(ordered.length - 1, i + by));
+    // Things stay in their own subgenre's group.
+    const same = ordered.flatMap((x, n) => (subOf(x) === subOf(item) ? [n] : []));
+    const to = Math.max(same[0] ?? 0, Math.min(same.at(-1) ?? ordered.length - 1, i + by));
     moveInOrder(decor, shelf, ordered.map((x) => x.id), item.id, to);
     moveMessage = `Moved ${item.title} to place ${to + 1} of ${ordered.length}.`;
     await tick();
@@ -653,58 +682,24 @@
 
 </script>
 
-{#if missing.total || reviewing}
-  <aside class="missing-notice" aria-label="Missing details">
-    <p>
-      {#if missing.total}
-        <strong>⚠ {missing.total} {missing.total === 1 ? 'thing is' : 'things are'} missing details</strong>
-        <span class="mn-lines">{counted.slice(0, 3).map((l) => l.text).join(' · ')}{counted.length > 3 ? ' · …' : ''}</span>
-      {:else}
-        <strong>✓ Nothing missing that you care about</strong>
-        <span class="mn-lines">The rest is ignored. You can change that below.</span>
-      {/if}
-    </p>
-    <span class="mn-actions">
-      <button type="button" class="mn-why" aria-expanded={reviewing} aria-controls="mn-review" onclick={() => (reviewing = !reviewing)}>{reviewing ? 'Close' : 'Review'}</button>
-      {#if missing.total}<button type="button" class="mn-fix" onclick={fixMissing}>Fix it</button>{/if}
-    </span>
-    {#if reviewing}
-      <MissingReview {items} {onopen} />
-    {/if}
-  </aside>
-{/if}
-
-<ViewTabs current="shelf" pile={items.filter((i) => i.status === 'want' && !i.deletedAt).length} />
-
 {#if done.length === 0}
   <p class="empty">Nothing finished yet. When you mark something finished, it goes on your shelf.</p>
 {:else}
   <section class="totals" aria-label="Totals">
-    {#if hasReading || !hasWatching}
-      <div class="stat">
-        <span class="big">{bigNumber(sum.words)}</span>
-        <span class="what">words read</span>
-        {#if sum.unmeasured}<span class="small">{sum.unmeasured} without a length yet</span>{/if}
-      </div>
-    {/if}
-    {#if hasWatching || !hasReading}
-      <div class="stat">
-        <span class="big">{hoursText(sum.minutes)}</span>
-        <span class="what">of films and series</span>
-      </div>
-    {/if}
-    <div class="stat">
-      <span class="big">{shown.length}</span>
-      <span class="what">finished</span>
-    </div>
-    {#if sum.audiobooks > 0}
-      <label class="switch">
-        <input type="checkbox" role="switch" bind:checked={includeAudio} />
-        Count audiobooks as read ({sum.audiobooks})
-      </label>
-    {/if}
+    <p><strong>{shown.length}</strong> finished</p>
+    {#if hasReading && sum.words}<p><strong>{bigNumber(sum.words)}</strong> words read</p>{/if}
+    {#if hasWatching && sum.minutes}<p><strong>{hoursText(sum.minutes)}</strong> of films and series</p>{/if}
+    <details class="about">
+      <summary>About these numbers</summary>
+      <p>Words are estimated from pages (250 a page) when there's no word count.{sum.unmeasured ? ` ${sum.unmeasured} without a length yet.` : ''}</p>
+      {#if sum.audiobooks > 0}
+        <label class="switch">
+          <input type="checkbox" role="switch" bind:checked={includeAudio} />
+          Count audiobooks as read ({sum.audiobooks})
+        </label>
+      {/if}
+    </details>
   </section>
-  <p class="fine">Words are estimated from pages (250 a page) when there's no word count. Add pages, words or minutes under “More details” when you edit an item.</p>
 
   <div class="search" role="search">
     <label for="shelf-q" class="visually-hidden">Search your shelf</label>
@@ -714,7 +709,7 @@
       type="search"
       bind:this={searchBox}
       bind:value={query}
-      placeholder="Search the shelf: titles, people, tags, collections"
+      placeholder="Title, person, genre, collection…"
       autocomplete="off"
       enterkeyhint="search"
       onkeydown={(e) => { if (e.key === 'Escape' && query) { e.preventDefault(); query = ''; } }}
@@ -734,43 +729,54 @@
     </p>
   {/if}
 
-  <div class="filters" role="group" aria-label="Show">
-    <button type="button" class="chip" aria-pressed={types.length === 0} onclick={() => (types = [])}>All</button>
-    {#each presentTypes as t (t)}
-      <button type="button" class="chip" style:--chip={kindColor(t)} aria-pressed={types.includes(t)} onclick={() => toggle(t)}>
-        <span aria-hidden="true">{types.includes(t) ? '✓' : KIND_ICONS[t]}</span>{KIND_LABELS[t]}
-      </button>
-    {/each}
-  </div>
-
   <div class="bar">
+    <button type="button" class="decorate" aria-expanded={filtersOpen} aria-controls="shelf-filters" onclick={() => (filtersOpen = !filtersOpen)}>
+      <span aria-hidden="true">⚲</span> View and filter{filterCount ? ` (${filterCount})` : ''}
+    </button>
     <button type="button" class="decorate" aria-pressed={selecting} onclick={() => { selecting = !selecting; chosen = []; if (selecting) decorating = false; }}>
-      ▦ {selecting ? 'Done' : 'Make a collection'}
+      <span aria-hidden="true">▦</span> {selecting ? 'Done' : 'Make a collection'}
     </button>
     <button type="button" class="decorate" aria-pressed={decorating} onclick={() => { selecting = false; if (decorating) decorating = false; else startDecorating(); }}>
-      ✨ {decorating ? 'Done decorating' : 'Decorate'}
-    </button>
-    <label for="group-by">Shelves by</label>
-    <select id="group-by" bind:value={groupBy}>
-      <option value="genre">Category</option>
-      <option value="year">Year</option>
-      <option value="type">Type</option>
-      <option value="own">Your own layout</option>
-    </select>
-    <label for="sort-by">Sort</label>
-    <select id="sort-by" bind:value={sortBy}>
-      {#each SORTS as so (so.id)}<option value={so.id}>{so.label}</option>{/each}
-    </select>
-    <button type="button" class="decorate" aria-expanded={filtersOpen} aria-controls="shelf-filters" onclick={() => (filtersOpen = !filtersOpen)}>
-      ⚲ Filter{filterCount ? ` (${filterCount})` : ''}
+      <span aria-hidden="true">✨</span> {decorating ? 'Done decorating' : 'Decorate'}
     </button>
   </div>
+  {#if filterCount && !filtersOpen}
+    <p class="f-sum" role="status">{shown.length} of {done.length} shown. <button type="button" class="link" onclick={clearFilters}>Clear filters</button></p>
+  {/if}
+  {#if missing.total}
+    <p class="missing-line"><a href={routeHash.missing} onclick={(e) => { e.preventDefault(); navigate(routeHash.missing); }}>{missing.total} {missing.total === 1 ? 'thing is' : 'things are'} missing details</a></p>
+  {/if}
   {#if sortBy !== 'mine' && decorating}
     <p class="hint">Dragging things into your own order works with Sort set to “Your arrangement”.</p>
   {/if}
 
   {#if filtersOpen}
-    <div class="more-filters" id="shelf-filters">
+    <div class="more-filters" id="shelf-filters" role="region" aria-label="View and filter">
+      <div class="f-row">
+        <label>
+          <span>Shelves by</span>
+          <select bind:value={groupBy}>
+            <option value="genre">Genre</option>
+            <option value="year">Year</option>
+            <option value="type">Type</option>
+            <option value="own">Your own layout</option>
+          </select>
+        </label>
+        <label>
+          <span>Sort</span>
+          <select bind:value={sortBy}>
+            {#each SORTS as so (so.id)}<option value={so.id}>{so.label}</option>{/each}
+          </select>
+        </label>
+      </div>
+      <div class="filters" role="group" aria-label="Show">
+        <button type="button" class="chip" aria-pressed={types.length === 0} onclick={() => (types = [])}>All</button>
+        {#each presentTypes as t (t)}
+          <button type="button" class="chip" style:--chip={kindColor(t)} aria-pressed={types.includes(t)} onclick={() => toggle(t)}>
+            <span aria-hidden="true">{types.includes(t) ? '✓' : KIND_ICONS[t]}</span>{KIND_LABELS[t]}
+          </button>
+        {/each}
+      </div>
       {#if presentMoods.length}
         <fieldset>
           <legend>Mood</legend>
@@ -830,15 +836,6 @@
             </select>
           </label>
         {/if}
-        {#if presentTags.length}
-          <label>
-            <span>Tag</span>
-            <select bind:value={tag}>
-              <option value="">Any tag</option>
-              {#each presentTags as t (t)}<option value={t}>{t}</option>{/each}
-            </select>
-          </label>
-        {/if}
       </div>
       <p class="f-sum" role="status">
         {shown.length} of {done.length} shown.
@@ -877,9 +874,9 @@
     {@const id = shelfId(g.key)}
     {@const th = themeFor(id)}
     {@const pieces = layout.shelves[id] ?? []}
-    {@const ordered = sortBy === 'mine' ? applyOrder(g.list, layout.order[id]) : g.list}
+    {@const ordered = bySub(sortBy === 'mine' ? applyOrder(g.list, layout.order[id]) : g.list)}
     {@const rows = rowsOf(ordered)}
-    <section class="shelf" aria-labelledby={`sh-${g.key || 'none'}`}>
+    <section class="shelf" aria-labelledby={shelfHeading(g.key)}>
       <div class="shelf-head">
         {#if groupBy === 'own' && renaming === g.key}
           <form class="rename" onsubmit={(e) => { e.preventDefault(); renameOwnShelf(decor, g.key, String(new FormData(e.currentTarget).get('name') ?? '')); renaming = null; }}>
@@ -888,7 +885,7 @@
             <button type="submit" class="here">Save</button>
           </form>
         {:else}
-          <h2 id={`sh-${g.key || 'none'}`}>{g.label} <span class="count">{bookCount(g.list)}</span></h2>
+          <h2 id={shelfHeading(g.key)}>{#if groupBy === 'genre' && g.key}<span class="g-dot" style:background={genreColor(g.key, custom)} aria-hidden="true"></span>{/if}{g.label} <span class="count">{bookCount(g.list)}</span></h2>
         {/if}
         <span class="head-tools">
           {#if groupBy === 'own' && decorating}
@@ -929,7 +926,15 @@
         {/if}
         {#each rows as rowItems, r (r)}
           {@const here = pieces.filter((p) => Math.min(p.row, rows.length - 1) === r)}
-          <div class="shelf-row" data-shelf={id} data-row={r}>
+          {@const edges = edgesOf(rowItems, g.key)}
+          <div class="shelf-row" class:coloured={edges.length > 0} data-shelf={id} data-row={r}>
+            {#if edges.length}
+              <div class="edges">
+                {#each edges as e, k (k)}
+                  <span class="edge" style:--n={e.n} style:background-color={e.color} style:color={inkOn(e.color)} title={e.sub || undefined}>{#if e.sub}<span class="e-name">{e.sub}</span>{/if}</span>
+                {/each}
+              </div>
+            {/if}
             <DecorLayer
               pieces={here}
               layer="back"
@@ -1118,29 +1123,46 @@
   .totals {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-3);
-    align-items: stretch;
+    align-items: baseline;
+    gap: 0 var(--space-4);
+    color: var(--text-muted);
+    font-size: var(--text-sm);
   }
 
-  .stat {
-    flex: 1 1 8rem;
-    display: flex;
-    flex-direction: column;
-    padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface);
+  .totals p {
+    margin: 0;
   }
 
-  .big {
+  .totals strong {
+    color: var(--text);
     font-family: var(--font-serif, Georgia, serif);
-    font-size: var(--text-xl);
-    font-weight: 700;
+    font-size: var(--text-lg);
   }
 
-  .what,
-  .small,
-  .fine,
+  .about[open] {
+    flex-basis: 100%;
+  }
+
+  .about summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--target);
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .missing-line {
+    margin: 0 0 var(--space-3);
+    font-size: var(--text-sm);
+  }
+
+  .missing-line a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--target);
+    color: var(--text-muted);
+  }
+
   .hint {
     color: var(--text-muted);
     font-size: var(--text-sm);
@@ -1150,9 +1172,11 @@
     display: none;
   }
 
-  .switch,
   .switch {
-    flex-basis: 100%;
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--target);
     font-weight: 600;
   }
 
@@ -1238,12 +1262,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
-    margin-bottom: var(--space-3);
-  }
-
-  .bar label {
-    font-weight: 600;
-    font-size: var(--text-sm);
+    margin: var(--space-3) 0;
   }
 
   select {
@@ -1319,7 +1338,7 @@
   .decorate[aria-pressed='true'] {
     border-color: var(--accent);
     background: var(--accent);
-    color: var(--on-accent, #fff);
+    color: var(--accent-text);
   }
 
   /* A little room: a wall, a wooden board, light falling from the top left. */
@@ -1411,6 +1430,60 @@
     pointer-events: none;
   }
 
+  /* A genre's shelf: the front edge is its colour, a shade for each subgenre, with the name on it. */
+  .shelf-row.coloured {
+    margin-bottom: 1.6rem;
+  }
+
+  .shelf-row.coloured::after {
+    bottom: -1.45rem;
+    height: 1.45rem;
+  }
+
+  .edges {
+    position: absolute;
+    right: 0.75rem;
+    bottom: -1.45rem;
+    left: 0.75rem;
+    z-index: 2;
+    display: grid;
+    grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr));
+    gap: 0 28px;
+    height: 1.45rem;
+    pointer-events: none;
+  }
+
+  .edge {
+    grid-column: span var(--n);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    margin: 0 -11px;
+    padding: 0 0.35rem;
+    border-radius: 0.2rem;
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.18) 0 2px, transparent 2px calc(100% - 3px), rgb(0 0 0 / 0.16) calc(100% - 3px));
+    font-size: 0.8rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .e-name {
+    overflow: hidden;
+    padding-block: 0.15rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .g-dot {
+    display: inline-block;
+    width: 0.8rem;
+    height: 0.8rem;
+    margin-right: 0.5rem;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2);
+  }
+
   .row {
     position: relative;
     z-index: 1;
@@ -1430,70 +1503,6 @@
     filter: drop-shadow(0 12px 14px rgb(0 0 0 / 0.35));
     pointer-events: none;
   }
-
-  .missing-notice {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2) var(--space-3);
-    align-items: center;
-    justify-content: space-between;
-    margin: 0 0 var(--space-3);
-    padding: var(--space-3) var(--space-4);
-    border: 2px solid #c98a1a;
-    border-radius: var(--radius-md);
-    background: color-mix(in srgb, #c98a1a 10%, var(--surface));
-  }
-
-  .missing-notice p {
-    display: grid;
-    gap: var(--space-1);
-    margin: 0;
-  }
-
-  .mn-lines {
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-  }
-
-  .mn-actions {
-    display: flex;
-    gap: var(--space-2);
-  }
-
-  .mn-why:is(button),
-  .mn-fix {
-    min-height: var(--target);
-    padding: 0 var(--space-4);
-    border-radius: var(--radius-pill);
-    font-weight: 700;
-    cursor: pointer;
-  }
-
-  .mn-fix {
-    border: 0;
-    background: var(--accent);
-    color: var(--accent-text);
-  }
-
-  .mn-why:is(button) {
-    border: 1px solid var(--border);
-    background: var(--surface);
-    color: var(--text);
-  }
-
-  .mn-why:is(button) {
-    padding: 0 var(--space-3);
-    font-weight: 600;
-  }
-
-
-
-
-
-
-
-
-
 
   .book {
     -webkit-touch-callout: none;
@@ -1551,7 +1560,7 @@
   .join-toast {
     position: fixed;
     left: 50%;
-    bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
+    bottom: calc(var(--bar-h) + var(--space-3));
     z-index: 30;
     max-width: min(30rem, calc(100vw - 2rem));
     padding: var(--space-2) var(--space-4);
@@ -1910,7 +1919,7 @@
 
   .group-bar {
     position: sticky;
-    bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
+    bottom: calc(var(--bar-h) + var(--space-2));
     z-index: 20;
     display: flex;
     flex-wrap: wrap;

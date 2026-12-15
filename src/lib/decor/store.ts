@@ -160,6 +160,43 @@ export function loadDecor(): DecorState {
   }
 }
 
+/**
+ * Subgenres stand on their genre's shelf. Anything kept for a shelf that used
+ * to be a subgenre's own (decorations, your order, its look) moves along to it;
+ * whatever doesn't fit stays where it was, so nothing is lost.
+ */
+export function moveToMainShelves(s: DecorState, mainOf: (genre: string) => string): DecorState {
+  const to = (key: string) => {
+    if (!key.startsWith('genre:') || key === 'genre:') return key;
+    return `genre:${mainOf(key.slice(6))}`;
+  };
+  for (const l of Object.values(s.layouts)) {
+    for (const [key, list] of Object.entries(l.shelves)) {
+      const k = to(key);
+      if (k === key) continue;
+      const there = (l.shelves[k] ??= []);
+      const fits = Math.max(0, MAX_PER_SHELF - there.length);
+      there.push(...list.slice(0, fits));
+      const rest = list.slice(fits);
+      if (rest.length) l.shelves[key] = rest;
+      else delete l.shelves[key];
+    }
+    for (const [key, ids] of Object.entries(l.order)) {
+      const k = to(key);
+      if (k === key) continue;
+      l.order[k] = [...new Set([...(l.order[k] ?? []), ...ids])];
+      delete l.order[key];
+    }
+    for (const [key, theme] of Object.entries(l.shelfThemes)) {
+      const k = to(key);
+      if (k === key || l.shelfThemes[k]) continue;
+      l.shelfThemes[k] = theme;
+      delete l.shelfThemes[key];
+    }
+  }
+  return s;
+}
+
 /** Returns false when the device has no room left (big photos). */
 export function saveDecor(s: DecorState): boolean {
   try {

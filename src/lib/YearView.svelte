@@ -2,7 +2,7 @@
   import { TYPE_ICONS, TYPE_LABELS, type Item } from './model';
   import {
     countLabel, countsByMonth, countsByType, dayMap, inYear, monthGrid, monthName, monthRecap, recapMonths,
-    topCreators, topTags, yearsWithData,
+    topCreators, yearsWithData,
   } from './insights';
   import { today } from './model';
   import { showToast } from './toasts.svelte';
@@ -24,7 +24,6 @@
   const byMonth = $derived(countsByMonth(list));
   const maxType = $derived(Math.max(1, ...byType.map((c) => c.count)));
   const maxMonth = $derived(Math.max(1, ...byMonth));
-  const tags = $derived(topTags(list));
   const creators = $derived(topCreators(list));
   // Only months that have happened (for this year), newest at the bottom like a calendar.
   const months = $derived(
@@ -210,10 +209,6 @@
       </table>
     </details>
 
-    {#if tags.length}
-      <h3>Top tags</h3>
-      <ol class="ranked">{#each tags as t (t.name)}<li>{t.name} <span class="muted">{t.count}</span></li>{/each}</ol>
-    {/if}
     {#if creators.length}
       <h3>Favourite creators</h3>
       <ol class="ranked">{#each creators as c (c.name)}<li>{c.name} <span class="muted">{c.count}</span></li>{/each}</ol>

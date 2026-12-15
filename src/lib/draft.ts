@@ -4,7 +4,7 @@
  * windows, blocked site data), so every access is wrapped and failure is silent.
  */
 
-import { parseTags, type FieldError, type Item, type ItemInput } from './model';
+import { kindOf, parseTags, type Item, type ItemInput, type ItemType, type Kind } from './model';
 
 const KEY = 'consumed:add-draft';
 
@@ -132,7 +132,30 @@ export function draftFromItem(item: Item): Draft {
   };
 }
 
-/** What the Add and Edit forms ask for on top of the item's own checks. Imports and sync don't. */
-export function formErrors(d: Pick<Draft, 'genre'>): FieldError[] {
-  return d.genre.trim() ? [] : [{ field: 'genre', message: 'Pick a genre, or add your own.' }];
+const KIND_MARK = /\bman(ga|hwa|hua)\b|\banime\b/i;
+
+/**
+ * Sets the type in the form. Manga is kept as a book and anime as a film or
+ * series, each with a mark in its (hidden) tags, so every older copy of the
+ * app, backup and synced device keeps understanding it.
+ */
+export function setKind(d: Draft, kind: Kind): void {
+  const tags = parseTags(d.tags);
+  const now = kindOf({ type: d.type as ItemType, genre: d.genre, tags });
+  if (now === kind) return;
+  const plain = tags.filter((t) => !KIND_MARK.test(t));
+  if (KIND_MARK.test(d.genre)) d.genre = '';
+  if (kind === 'manga') {
+    d.type = 'book';
+    d.tags = ['manga', ...plain].join(', ');
+  } else if (kind === 'anime') {
+    d.type = d.type === 'movie' ? 'movie' : 'series';
+    d.tags = ['anime', ...plain].join(', ');
+    d.animated = true;
+  } else {
+    d.type = kind;
+    d.tags = plain.join(', ');
+  }
 }
+
+export const kindOfDraft = (d: Pick<Draft, 'type' | 'genre' | 'tags'>): Kind => kindOf({ type: d.type as ItemType, genre: d.genre, tags: parseTags(d.tags) });

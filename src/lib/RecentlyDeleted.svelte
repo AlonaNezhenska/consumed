@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { TYPE_ICONS, TYPE_LABELS, type Item } from './model';
+  import { KIND_LABELS, KIND_ICONS, kindOf, type Item } from './model';
   import { daysLeft, RETENTION_DAYS } from './library';
 
   interface Props {
@@ -50,10 +50,10 @@
   <ul class="list">
     {#each items as item (item.id)}
       <li class="row">
-        <span class="icon" style:--c={`var(--type-${item.type})`} aria-hidden="true">{TYPE_ICONS[item.type]}</span>
+        <span class="icon" style:--c={`var(--type-${item.type})`} aria-hidden="true">{KIND_ICONS[kindOf(item)]}</span>
         <span class="text">
           <span class="title">{item.title}</span>
-          <span class="meta"><span class="visually-hidden">{TYPE_LABELS[item.type]}. </span>{left(item)}</span>
+          <span class="meta"><span class="visually-hidden">{KIND_LABELS[kindOf(item)]}. </span>{left(item)}</span>
         </span>
         <span class="actions">
           <button type="button" class="restore" onclick={() => onrestore(item)} aria-label={`Restore ${item.title}`}>Restore</button>

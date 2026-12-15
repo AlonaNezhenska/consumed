@@ -1,5 +1,17 @@
 # Changelog
 
+## 15 December 2026
+
+- **Getting around:** one bar on every main page: Home, Library, Add, Shelf, Notebook. Your year and Settings are in the menu at the top right. The Library holds everything, the Pile, Collections and Universes. Back from a main page goes home in one step.
+- **Adding:** title, type, status and Save come first; the rest is under More details. A genre is optional. Manga and Anime can be picked as types.
+- **Genres and subgenres:** one searchable box for both. Picking Cyberpunk is enough; Science fiction comes with it. Your own genre can have its own shelf or stand on another's. Tags are no longer shown; old ones are kept, backed up and still found by search.
+- **Shelf:** one shelf per genre, in its colour. Each subgenre stands as its own group, with its name on a shade of that colour along the shelf's edge. Romantasy now stands with Fantasy and Dark romance with Romance, along with their decorations and order. Things without a genre wait on "Not sorted yet". Sorting and filters are in one panel and are kept while you look at something. On a phone, press and hold for the menu.
+- **Status** changes have Undo, and going between Finished and Revisiting keeps the finish date.
+- **Missing details** is one page: look things up, ask Gemma, correct or untick suggestions, ignore what doesn't matter.
+- **Item pages** say which collection and universe something is in.
+- **Safer data:** covers that fail to download are fetched again and never removed online; links survive when two copies are joined; your own genres and universe names are in backups and sync; an older copy of the app stops instead of overwriting newer data.
+- **Fixed:** importing a backup that had collections failed; the manual sync file dropped collections; the filter ball's number ignored the chosen genre; shelves had no name for screen readers.
+
 ## 9 December 2026
 
 - **Accounts:** optional email-link sign-in (Supabase) with a private online copy that syncs items, groups and covers.

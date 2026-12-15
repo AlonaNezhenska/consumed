@@ -4,7 +4,7 @@
  * back as suggestions for you to approve. Every value is checked first.
  */
 import { AIError, ask, isReady, type AISettings } from './ai';
-import { GENRES, canonicalGenre } from './genres';
+import { ALL_GENRES, canonicalGenre } from './genres';
 import { needsAnimated, needsEpisodes, vagueGenre } from './findCover';
 import { LENGTH_FIELDS, TYPE_LABELS, type Item } from './model';
 import type { MissingKey } from './missing';
@@ -17,7 +17,7 @@ export interface Suggestion {
 }
 
 export const FIELD_LABELS: Record<DetailField, string> = {
-  genre: 'Category', pages: 'Pages', words: 'Words', episodes: 'Episodes', minutes: 'Minutes', animated: 'Animated',
+  genre: 'Genre', pages: 'Pages', words: 'Words', episodes: 'Episodes', minutes: 'Minutes', animated: 'Animated',
 };
 
 const BATCH = 10;
@@ -54,7 +54,7 @@ export function wantedFields(i: Item, ignoredKeys: readonly MissingKey[] = [], i
 }
 
 /** A sensible top for each number, by type, so a confused answer can't slip through. */
-function maxFor(field: Exclude<DetailField, 'genre' | 'animated'>, type: Item['type']): number {
+export function maxFor(field: Exclude<DetailField, 'genre' | 'animated'>, type: Item['type']): number {
   if (field === 'pages') return 5_000;
   if (field === 'words') return type === 'article' ? 200_000 : 5_000_000;
   if (field === 'episodes') return 2_000;
@@ -63,12 +63,12 @@ function maxFor(field: Exclude<DetailField, 'genre' | 'animated'>, type: Item['t
 
 /** The exact text sent: titles, types and creators only. */
 export function buildDetailsPrompt(batch: { item: Item; fields: DetailField[] }[], extra: string[] = []): string {
-  const cats = [...new Set([...GENRES, ...extra])].join(', ');
+  const cats = [...new Set([...ALL_GENRES, ...extra])].join(', ');
   const lines = batch.map(({ item: i, fields }, n) =>
     `${n + 1}. [${TYPE_LABELS[i.type]}] ${i.title.slice(0, 200)}${i.creator ? ` — ${i.creator.slice(0, 100)}` : ''} | needs: ${fields.join(', ')}`);
   return [
     'For each item below, give only the fields it needs.',
-    `genre: one of these categories: ${cats}.`,
+    `genre: one of these, the most exact one that fits: ${cats}.`,
     'pages: printed page count. words: total word count. episodes: number of episodes aired so far, not counting announced seasons that have not started (for a season, that season only).',
     'minutes: for a film its running time; for a series or podcast the usual length of one episode.',
     'animated: true if it is animated (cartoon, anime, stop-motion), false if it is live action.',
@@ -126,7 +126,7 @@ export async function suggestDetails(
   f: typeof fetch = fetch,
   fieldsFor: (i: Item) => DetailField[] = missingFields,
 ): Promise<Suggestion[]> {
-  if (!isReady(s)) throw new AIError('Set up AI categories in Settings first.');
+  if (!isReady(s)) throw new AIError('Set up Gemma in Settings first.');
   const todo = items.map((item) => ({ item, fields: fieldsFor(item) })).filter((x) => x.fields.length);
   const batches: (typeof todo)[] = [];
   for (let i = 0; i < todo.length; i += BATCH) batches.push(todo.slice(i, i + BATCH));

@@ -12,6 +12,8 @@ import { fold, isExpired } from './library';
 import { mapImages, validatePages } from './notebook/page';
 import { MAX_IMPORT_BYTES, MAX_IMPORT_ITEMS, dataUrlToBlob, groupsFromFile, groupsToFile } from './portability';
 import type { Group } from './groups';
+import { cleanLinks } from './meta';
+import { cleanShared, isEmptyShared, readShared, type Shared } from './shared';
 
 const SYNC_ALLOWED_KEYS = new Set([
   'id', 'type', 'title', 'creator', 'status', 'dateFinished',
@@ -28,11 +30,13 @@ export interface SyncFile {
   syncedAt: string;
   items: (Omit<Item, 'cover' | 'notebook'> & { cover?: string; notebook?: unknown[] })[];
   groups?: (Omit<Group, 'cover'> & { cover?: string })[];
+  /** Your own genres and universe names. Older copies of the app ignore it. */
+  shared?: Shared;
 }
 
 export type ParseSyncResult =
   | { ok: false; message: string }
-  | { ok: true; items: Item[]; invalid: number; groups: Group[] };
+  | { ok: true; items: Item[]; invalid: number; groups: Group[]; shared?: Shared };
 
 export interface SyncMergeResult {
   added: number;
@@ -44,6 +48,8 @@ export interface SyncMergeResult {
   merged: Item[];
   toSave: Item[];
   remoteChanged: boolean;
+  /** Same thing added on two devices under two ids: theirs → ours. */
+  aliases: Map<string, string>;
 }
 
 const dupKey = (i: { type: string; title: string; dateFinished: string }) =>
@@ -74,6 +80,7 @@ export async function toSyncFile(items: Item[], now = new Date(), groups: readon
     out.push(entry);
   }
 
+  const shared = readShared();
   return {
     app: 'consumed',
     schemaVersion: SCHEMA_VERSION,
@@ -81,6 +88,7 @@ export async function toSyncFile(items: Item[], now = new Date(), groups: readon
     syncedAt: iso,
     items: out,
     ...(groups.length ? { groups: await groupsToFile(groups, true) } : {}),
+    ...(isEmptyShared(shared) ? {} : { shared }),
   };
 }
 
@@ -169,7 +177,8 @@ export function parseSyncFile(text: string, now = Date.now()): ParseSyncResult {
     });
   }
 
-  return { ok: true, items, invalid, groups: groupsFromFile(file.groups, now) };
+  const shared = cleanShared(file.shared, now);
+  return { ok: true, items, invalid, groups: groupsFromFile(file.groups, now), ...(shared ? { shared } : {}) };
 }
 
 /**
@@ -194,6 +203,9 @@ export function mergeLibraries(local: Item[], remote: Item[], invalid = 0, now =
   let unchanged = 0;
   let pushed = 0;
   const toSave: Item[] = [];
+  const aliases = new Map<string, string>();
+  /** The other copy, for things that turned out to be the same: its links are kept too. */
+  const twins: [string, Item][] = [];
 
   for (const rem of remote) {
     if (rem.deletedAt !== undefined && isExpired(rem.deletedAt, now)) {
@@ -216,6 +228,10 @@ export function mergeLibraries(local: Item[], remote: Item[], invalid = 0, now =
 
     const loc = mergedById.get(matchId)!;
     remoteSeenIds.add(loc.id);
+    if (rem.id !== loc.id) {
+      aliases.set(rem.id, loc.id);
+      twins.push([loc.id, rem.updatedAt > loc.updatedAt ? loc : rem]);
+    }
 
     if (rem.updatedAt > loc.updatedAt) {
       const next: Item = { ...rem, id: loc.id };
@@ -230,6 +246,33 @@ export function mergeLibraries(local: Item[], remote: Item[], invalid = 0, now =
       pushed++;
     } else {
       unchanged++;
+    }
+  }
+
+  // Two copies of one thing became one: links follow it, and links only one copy had are kept.
+  if (aliases.size) {
+    const tidy = (item: Item, extra: Item['links'] = []) => {
+      const all = [...(item.links ?? []), ...(extra ?? [])].map((l) => ({ ...l, to: aliases.get(l.to) ?? l.to })).filter((l) => l.to !== item.id);
+      return cleanLinks(all);
+    };
+    const put = (next: Item) => {
+      mergedById.set(next.id, next);
+      const at = toSave.findIndex((i) => i.id === next.id);
+      if (at >= 0) toSave[at] = next;
+      else toSave.push(next);
+    };
+    for (const [id, other] of twins) {
+      const item = mergedById.get(id)!;
+      const links = tidy(item, other.links);
+      if (links && links.length > (item.links?.length ?? 0)) put({ ...item, links, updatedAt: Math.max(now, item.updatedAt + 1) });
+    }
+    for (const item of [...toSave]) {
+      if (!item.links?.some((l) => aliases.has(l.to))) continue;
+      const links = tidy(item);
+      const next: Item = { ...item };
+      if (links) next.links = links;
+      else delete next.links;
+      put(next);
     }
   }
 
@@ -255,8 +298,19 @@ export function mergeLibraries(local: Item[], remote: Item[], invalid = 0, now =
     invalid,
     merged,
     toSave,
+    aliases,
     remoteChanged: pushed > 0 || (remote.length === 0 && merged.length > 0),
   };
+}
+
+/** Groups from the other copy, with members under the ids they have here. */
+export function realias(groups: Group[], aliases: ReadonlyMap<string, string>): Group[] {
+  if (!aliases.size) return groups;
+  return groups.map((g) => ({
+    ...g,
+    itemIds: [...new Set(g.itemIds.map((id) => aliases.get(id) ?? id))],
+    ...(g.coverFrom ? { coverFrom: aliases.get(g.coverFrom) ?? g.coverFrom } : {}),
+  }));
 }
 
 export function describeSync(r: Pick<SyncMergeResult, 'added' | 'updated' | 'deleted' | 'pushed' | 'invalid'>): string {

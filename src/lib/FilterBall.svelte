@@ -1,9 +1,10 @@
 <script lang="ts">
   import { kindOf, type Item, type Kind } from './model';
-  import { genreColor, loadCustomGenreList } from './genres';
+  import { genreColor, inkOn, loadCustomGenreList } from './genres';
   import {
     FILTER_BUBBLES,
     describeBallFace,
+    filterHomeItems,
     genresForSelection,
     tagsForSelection,
     toggleTypeFilter,
@@ -37,6 +38,8 @@
     album: { bg: 'radial-gradient(circle at 34% 30%, #7af0dc, #14b8a6 58%, #0f4f4a)', ink: '#effffb', rim: '#0f4f4a' },
     article: { bg: 'radial-gradient(circle at 34% 30%, #ffe1c4, #f4a261 60%, #c4612a)', ink: '#fff8f1', rim: '#9a3d0b' },
     course: { bg: 'radial-gradient(circle at 34% 30%, #ffc2cc, #fb7185 58%, #9f1239)', ink: '#fff1f2', rim: '#7a0f2c' },
+    manga: { bg: 'linear-gradient(145deg, #ffffff 0 34%, #f472b6 34% 66%, #831843 66%)', ink: '#ffffff', rim: '#500724' },
+    anime: { bg: 'radial-gradient(circle at 34% 30%, #e4d9ff, #a78bfa 55%, #5b21b6)', ink: '#ffffff', rim: '#3b0764' },
     other: { bg: 'radial-gradient(circle at 34% 30%, #fffaf0, #e9dcc2 60%, #b89f78)', ink: '#6b4f2c', rim: '#8c7355' },
   };
   const face = (id: string) => FACES[id] ?? FACES.all!;
@@ -80,13 +83,14 @@
   const focused = $derived(bubbles[Math.min(focus, len - 1)]!);
   const prev = $derived(bubbles[(focus - 1 + len) % len]!);
   const next = $derived(bubbles[(focus + 1) % len]!);
-  const availableGenres = $derived(genresForSelection(items, selectedTypes));
+  const availableGenres = $derived(genresForSelection(items, selectedTypes, selectedGenre));
   const availableTags = $derived(tagsForSelection(items, selectedTypes, selectedGenre));
   const faceText = $derived(describeBallFace(selectedTypes, selectedGenre, selectedTag));
   const hasFilters = $derived(selectedTypes.length > 0 || selectedGenre !== null || !!selectedTag);
 
   function countFor(b: BubbleDef): number {
-    return items.filter((i) => i.deletedAt === undefined && (b.id === 'all' || i.type === b.id)).length;
+    // What you'd see on the wall: the chosen genre counts too.
+    return filterHomeItems(items, b.id === 'all' ? [] : [b.id], selectedGenre, selectedTag ?? null).length;
   }
   const focusedCount = $derived(countFor(focused));
 
@@ -157,7 +161,7 @@
       sparkle(b.id);
       if (genresForSelection(items, types).length > 0) genreOpen = true;
     }
-    const genres = genresForSelection(items, types);
+    const genres = genresForSelection(items, types, selectedGenre);
     const keep =
       selectedGenre && genres.some((g) => g.toLowerCase() === selectedGenre.toLowerCase()) ? selectedGenre : null;
     onchange(types, keep);
@@ -170,17 +174,11 @@
   /** One bubble on the genre screen: a genre, or one of your tags. */
   type GenreBubble = { kind: 'genre' | 'tag'; value: string; color: string; ink: string };
 
-  function inkFor(hex: string): string {
-    const n = parseInt(hex.slice(1, 7), 16);
-    const l = 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
-    return l > 150 ? '#141414' : '#ffffff';
-  }
-
   const genreBubbles = $derived.by((): GenreBubble[] => {
     const custom = loadCustomGenreList();
     const out: GenreBubble[] = availableGenres.map((g) => {
       const color = genreColor(g, custom);
-      return { kind: 'genre', value: g, color, ink: inkFor(color) };
+      return { kind: 'genre', value: g, color, ink: inkOn(color) };
     });
     return out;
   });
@@ -503,7 +501,7 @@
   .mini {
     position: fixed;
     right: var(--space-4, 1rem);
-    bottom: calc(var(--space-5, 1.25rem) + env(safe-area-inset-bottom));
+    bottom: calc(var(--bar-h) + var(--space-3));
     z-index: 27;
     width: 3.5rem;
     height: 3.5rem;

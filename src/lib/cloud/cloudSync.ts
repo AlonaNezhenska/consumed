@@ -5,15 +5,21 @@
  * only what changed is written back. Covers live in private storage.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { allGroups, applySync, listDeleted, listItems, putGroups } from '../db';
+import { allGroups, applySync, getItem, listDeleted, listItems, putGroups } from '../db';
 import { mergeGroups } from '../groups';
 import { groupsToFile } from '../portability';
 import { SCHEMA_VERSION, type Item } from '../model';
-import { mergeLibraries, parseSyncFile, toSyncFile, type SyncMergeResult } from '../sync';
+import { cleanShared, isEmptyShared, sameShared, takeShared } from '../shared';
+import { mergeLibraries, parseSyncFile, realias, toSyncFile, type SyncMergeResult } from '../sync';
 import { account, cloudStatus, supabase } from './account.svelte';
 
 const PREFS_KEY = 'consumed.cloud.v1';
 const PAGE = 500;
+/**
+ * One extra row in `groups`: your own genres and universe names, and the newest
+ * data version that has synced. Older copies of the app skip rows like it.
+ */
+const SHARED_ID = 'consumed-shared';
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 interface RemoteItem { id: string; updated_at: number; cover_rev: string | null; data: unknown }
@@ -46,6 +52,31 @@ export async function coverRev(blob: Blob): Promise<string> {
     b = Math.imul(b ^ bytes[bytes.length - 1 - i]!, 0x811c9dc5) >>> 0;
   }
   return `f${bytes.length.toString(16)}-${a.toString(16)}-${b.toString(16)}`;
+}
+
+// --- Covers still to fetch -------------------------------------------------
+// A cover that couldn't be downloaded is tried again next time. Until then this
+// device neither replaces nor removes the one online.
+const WAIT_KEY = 'consumed:covers-waiting';
+/** item id → the online cover's fingerprint, and what we had here at the time. */
+type Waiting = Record<string, { rev: string; had: string | null }>;
+
+function coversWaiting(): Waiting {
+  try {
+    const raw = JSON.parse(localStorage.getItem(WAIT_KEY) ?? '{}') as unknown;
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    return Object.fromEntries(Object.entries(raw).filter(([, w]) => w && typeof w.rev === 'string')) as Waiting;
+  } catch {
+    return {};
+  }
+}
+
+function saveWaiting(w: Waiting): void {
+  try {
+    localStorage.setItem(WAIT_KEY, JSON.stringify(w));
+  } catch {
+    /* not remembered */
+  }
 }
 
 async function readAll<T>(c: SupabaseClient, table: string, columns: string): Promise<T[]> {
@@ -85,10 +116,17 @@ async function run(): Promise<CloudOutcome> {
 
   try {
     // 1. Read the online copy and check it like any file from outside.
-    const [rows, groupRows] = await Promise.all([
+    const [rows, allRows] = await Promise.all([
       readAll<RemoteItem>(c, 'items', 'id, updated_at, cover_rev, data'),
       readAll<RemoteGroup>(c, 'groups', 'id, updated_at, data'),
     ]);
+    const sharedRow = allRows.find((g) => g.id === SHARED_ID);
+    const groupRows = allRows.filter((g) => g.id !== SHARED_ID);
+    const sharedData = (sharedRow?.data ?? {}) as Record<string, unknown>;
+    // Another device already saves a newer kind of data: reading or writing here could lose some of it.
+    if (typeof sharedData.schemaVersion === 'number' && sharedData.schemaVersion > SCHEMA_VERSION) {
+      return { ok: false, message: 'Another device uses a newer version of consumed. Update the app here first; nothing was changed.' };
+    }
     const asFile = { app: 'consumed', schemaVersion: SCHEMA_VERSION, exportedAt: new Date().toISOString(), syncedAt: new Date().toISOString(), items: rows.map((r) => r.data), groups: groupRows.map((g) => g.data) };
     const parsed = parseSyncFile(JSON.stringify(asFile));
     if (!parsed.ok) return { ok: false, message: 'The online copy couldn’t be read.' };
@@ -99,22 +137,68 @@ async function run(): Promise<CloudOutcome> {
     const localById = new Map(local.map((i) => [i.id, i]));
     const result = mergeLibraries(local, parsed.items, parsed.invalid);
 
+    const wait = coversWaiting();
+    const fetchCover = async (id: string): Promise<Blob | null> => {
+      try {
+        const { data } = await c.storage.from('covers').download(`${uid}/${id}`);
+        return data && IMAGE_TYPES.includes(data.type) && data.size <= 2 * 1024 * 1024 ? data : null;
+      } catch {
+        return null;
+      }
+    };
     // Incoming items arrive without covers: keep ours if it's the same one, else fetch theirs.
+    const remoteIdOf = new Map([...result.aliases].map(([theirs, ours]) => [ours, theirs]));
     for (const item of result.toSave) {
-      const rev = remote.get(item.id)?.cover_rev;
+      const from = remote.has(item.id) ? item.id : (remoteIdOf.get(item.id) ?? item.id);
+      const rev = remote.get(from)?.cover_rev;
       const mine = localById.get(item.id)?.cover;
-      if (!rev) continue;
-      if (mine && (await coverRev(mine)) === rev) {
-        item.cover = mine;
+      if (!rev) {
+        delete wait[item.id];
+        // Joined with a copy that has no cover: ours stays.
+        if (mine && from !== item.id) item.cover = mine;
         continue;
       }
-      const { data } = await c.storage.from('covers').download(`${uid}/${item.id}`);
-      if (data && IMAGE_TYPES.includes(data.type) && data.size <= 2 * 1024 * 1024) item.cover = data;
+      const had = mine ? await coverRev(mine) : null;
+      if (mine && had === rev) {
+        item.cover = mine;
+        delete wait[item.id];
+        continue;
+      }
+      const got = await fetchCover(from);
+      if (got) {
+        item.cover = got;
+        delete wait[item.id];
+      } else {
+        if (mine) item.cover = mine;
+        if (from === item.id) wait[item.id] = { rev, had };
+      }
     }
+    saveWaiting(wait); // before saving the items, so a missing cover is never taken for a removed one
     if (result.toSave.length) await applySync(result.toSave);
 
-    const groups = mergeGroups(await allGroups(), parsed.groups);
+    const groups = mergeGroups(await allGroups(), realias(parsed.groups, result.aliases));
     if (groups.toSave.length) await putGroups(groups.toSave);
+
+    // Covers that didn't arrive last time. Anything you've changed since wins.
+    const covers: Item[] = [];
+    const justTried = new Set(result.toSave.map((i) => i.id));
+    for (const [id, w] of Object.entries(wait)) {
+      if (justTried.has(id)) continue;
+      const before = await getItem(id);
+      const rev = before?.cover ? await coverRev(before.cover) : null;
+      if (!before || rev !== w.had || remote.get(id)?.cover_rev !== w.rev) {
+        delete wait[id];
+        continue;
+      }
+      const got = await fetchCover(id);
+      const item = await getItem(id);
+      if (!got || !item || item.updatedAt !== before.updatedAt) continue;
+      const next = { ...item, cover: got };
+      await applySync([next]);
+      covers.push(next);
+      delete wait[id];
+    }
+    saveWaiting(wait);
 
     // 3. Send up whatever is newer here.
     const now = [...(await listItems()), ...(await listDeleted())];
@@ -125,8 +209,10 @@ async function run(): Promise<CloudOutcome> {
       const [entry] = (await toSyncFile([item as Item])).items;
       if (!entry) continue;
       delete entry.cover;
-      const rev = item.cover ? await coverRev(item.cover) : null;
-      if (item.cover && rev !== there?.cover_rev) {
+      let rev = item.cover ? await coverRev(item.cover) : null;
+      const w = wait[item.id];
+      if (w && w.had === rev && there?.cover_rev === w.rev) rev = w.rev; // not fetched yet: leave the online one alone
+      else if (item.cover && rev !== there?.cover_rev) {
         const { error } = await c.storage.from('covers').upload(`${uid}/${item.id}`, item.cover, { upsert: true, contentType: item.cover.type });
         if (error) throw error;
       } else if (!item.cover && there?.cover_rev) {
@@ -147,13 +233,21 @@ async function run(): Promise<CloudOutcome> {
       if (error) throw error;
     }
 
+    // 4. Your own genres and universe names, and which version of the data this is.
+    const theirs = cleanShared(sharedData);
+    const shared = takeShared(theirs);
+    if ((theirs ? !sameShared(shared, theirs) : !isEmptyShared(shared)) || sharedData.schemaVersion !== SCHEMA_VERSION) {
+      const { error } = await c.from('groups').upsert([{ id: SHARED_ID, updated_at: shared.at, data: { schemaVersion: SCHEMA_VERSION, ...shared } }], { onConflict: 'user_id,id' });
+      if (error) throw error;
+    }
+
     const syncedAt = Date.now();
     try {
       localStorage.setItem(PREFS_KEY, JSON.stringify({ lastSyncedAt: syncedAt }));
     } catch {
       /* not remembered */
     }
-    return { ok: true, result: { ...result, pushed: up.length }, syncedAt };
+    return { ok: true, result: { ...result, pushed: up.length, toSave: [...result.toSave, ...covers] }, syncedAt };
   } catch {
     return { ok: false, message: navigator.onLine ? 'Sync had a problem. Your library here is safe; try again.' : 'You’re offline. It’ll sync when you’re back.' };
   }

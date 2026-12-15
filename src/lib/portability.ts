@@ -4,6 +4,7 @@
  * validation as the add form. Nothing is saved here; the caller shows a
  * preview and saves only after the user confirms.
  */
+import { cleanShared, isEmptyShared, readShared, type Shared } from './shared';
 import { SCHEMA_VERSION, isRenameOf, newId, validateItem, type Item } from './model';
 import { mapImages, validatePages } from './notebook/page';
 import { fold } from './library';
@@ -31,6 +32,8 @@ export interface ExportFile {
   items: (Omit<Item, 'cover' | 'deletedAt' | 'notebook'> & { cover?: string; notebook?: unknown[] })[];
   /** Groups on the shelf (since schema 3). */
   groups?: (Omit<Group, 'cover'> & { cover?: string })[];
+  /** Your own genres and universe names. Older copies of the app ignore it. */
+  shared?: Shared;
 }
 
 /** Groups as stored in a file, covers as data URLs. */
@@ -68,6 +71,8 @@ export function toExport(items: Item[], now = new Date()): ExportFile {
  */
 export async function toExportWithCovers(items: Item[], now = new Date(), groups: readonly Group[] = []): Promise<ExportFile> {
   const out = toExport(items, now);
+  const shared = readShared();
+  if (!isEmptyShared(shared)) out.shared = shared;
   if (groups.some((g) => !g.deletedAt)) out.groups = await groupsToFile(groups, false);
   const byId = new Map(items.map((i) => [i.id, i]));
   for (const entry of out.items) {
@@ -133,7 +138,7 @@ export type ImportItem = Omit<Item, 'deletedAt'>;
 
 export type ImportPreview =
   | { ok: false; message: string }
-  | { ok: true; fresh: ImportItem[]; duplicates: number; invalid: number; groups: Group[]; fills: Fill[] };
+  | { ok: true; fresh: ImportItem[]; duplicates: number; invalid: number; groups: Group[]; fills: Fill[]; shared?: Shared };
 
 /** Details a file has for something already in your library where yours is empty. */
 export interface Fill {
@@ -242,7 +247,8 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
     });
   }
 
-  return { ok: true, fresh, duplicates, invalid, groups: groupsFromFile(file.groups, now), fills };
+  const shared = cleanShared(file.shared, now);
+  return { ok: true, fresh, duplicates, invalid, groups: groupsFromFile(file.groups, now), fills, ...(shared ? { shared } : {}) };
 }
 
 export function describePreview(p: { fresh: unknown[]; duplicates: number; invalid: number; fills?: unknown[] }): string {

@@ -1,8 +1,9 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import { updateItem, ValidationError } from './db';
-  import { STATUS_LABELS, TYPE_LABELS, validateItem, type FieldError, type Item } from './model';
-  import { draftFromItem, draftToInput, formErrors, type Draft } from './draft';
+  import { KIND_LABELS, kindOf, STATUS_LABELS, validateItem, type FieldError, type Item } from './model';
+  import { draftFromItem, draftToInput, type Draft } from './draft';
+  import { genreColor, genreLabel } from './genres';
   import ItemFields from './ItemFields.svelte';
   import MediaObject from './MediaObject.svelte';
   import { setCover } from './db';
@@ -10,6 +11,8 @@
   import { quotesOf } from './notebook/page';
   import { WORDS_PER_PAGE, minutesWatched } from './model';
   import { hoursText } from './insights';
+  import { findUniverses, readNames } from './universes';
+  import type { Group } from './groups';
   import Connections from './Connections.svelte';
   import Episodes from './Episodes.svelte';
   import QuickStatus from './QuickStatus.svelte';
@@ -25,12 +28,14 @@
     ondelete: (item: Item) => void;
     /** Everything in the library, for links between items. */
     library?: Item[];
+    /** Your collections, to say which one it's in. */
+    groups?: Group[];
     /** After links change. */
     onchanged?: () => void;
     /** After episodes are ticked: quietly, without leaving the page. */
     onepisodes?: (item: Item) => void;
   }
-  let { item, editing, onedit, ondone, onsaved, ondelete, library = [], onchanged = () => {}, onepisodes = () => onchanged() }: Props = $props();
+  let { item, editing, onedit, ondone, onsaved, ondelete, library = [], groups = [], onchanged = () => {}, onepisodes = () => onchanged() }: Props = $props();
 
   const SOURCE_NAMES: Record<string, string> = {
     tmdb: 'TMDB', igdb: 'IGDB', googlebooks: 'Google Books', openlibrary: 'Open Library', listennotes: 'Listen Notes',
@@ -43,8 +48,11 @@
     in_progress: 'Started',
     abandoned: 'Stopped',
     want: 'Added',
-    revisiting: 'Revisiting since',
+    revisiting: 'Finished',
   };
+
+  const collection = $derived(groups.find((g) => !g.deletedAt && g.itemIds.includes(item.id)));
+  const universe = $derived(item.links?.length ? findUniverses(library, readNames()).find((u) => u.items.some((i) => i.id === item.id)) : undefined);
 
   let root: HTMLElement;
   let form = $state<Draft>(draftFromItem(untrack(() => item)));
@@ -89,9 +97,8 @@
     e?.preventDefault();
     if (saving) return;
     const check = validateItem(draftToInput(form));
-    const required = formErrors(form);
-    if (!check.ok || required.length) {
-      errors = [...(check.ok ? [] : check.errors), ...required];
+    if (!check.ok) {
+      errors = check.errors;
       await tick();
       root.querySelector<HTMLElement>(`[data-field="${errors[0]?.field}"]`)?.focus();
       return;
@@ -141,9 +148,9 @@
     </form>
   {:else}
     <div class="hero" style:--c={`var(--type-${item.type})`}>
-      <span class="icon" role="img" aria-label={item.cover ? `Cover of ${item.title}` : TYPE_LABELS[item.type]}><MediaObject of={item} type={item.type} title={item.title} cover={item.cover} audiobook={item.audiobook} flat /></span>
+      <span class="icon" role="img" aria-label={item.cover ? `Cover of ${item.title}` : KIND_LABELS[kindOf(item)]}><MediaObject of={item} type={item.type} title={item.title} cover={item.cover} audiobook={item.audiobook} flat /></span>
       <div>
-        <p class="kind">{TYPE_LABELS[item.type]}{#if item.status !== 'finished'}{' · '}{STATUS_LABELS[item.status]}{/if}</p>
+        <p class="kind">{KIND_LABELS[kindOf(item)]}{#if item.status !== 'finished'}{' · '}{STATUS_LABELS[item.status]}{/if}</p>
         <h2 class="title" tabindex="-1">{item.title}</h2>
         {#if item.creator}<p class="creator">{item.creator}</p>{/if}
       </div>
@@ -164,8 +171,20 @@
       {/if}
       {#if item.genre}
         <div>
-          <dt>Category</dt>
-          <dd>{item.genre}</dd>
+          <dt>Genre</dt>
+          <dd><span class="g-dot" style:background={genreColor(item.genre)} aria-hidden="true"></span>{genreLabel(item.genre)}</dd>
+        </div>
+      {/if}
+      {#if collection}
+        <div>
+          <dt>Collection</dt>
+          <dd><a href={routeHash.collections} onclick={(e) => { e.preventDefault(); navigate(routeHash.collections); }}>{collection.name}</a></dd>
+        </div>
+      {/if}
+      {#if universe}
+        <div>
+          <dt>Universe</dt>
+          <dd><a href={routeHash.universes} onclick={(e) => { e.preventDefault(); navigate(routeHash.universes); }}>{universe.name}</a></dd>
         </div>
       {/if}
       {#if item.audiobook || item.animated}
@@ -184,12 +203,6 @@
         <div>
           <dt>Mood</dt>
           <dd class="tags">{#each item.moods as m (m)}<span class="tag mood"><span aria-hidden="true">{MOOD_ICONS[m]}</span> {m}</span>{/each}</dd>
-        </div>
-      {/if}
-      {#if item.tags.length}
-        <div>
-          <dt>Tags</dt>
-          <dd class="tags">{#each item.tags as t (t)}<span class="tag">{t}</span>{/each}</dd>
         </div>
       {/if}
     </dl>
@@ -433,6 +446,19 @@
 
   dd {
     margin: 0;
+  }
+
+  dd a {
+    color: var(--accent);
+  }
+
+  .g-dot {
+    display: inline-block;
+    width: 0.75rem;
+    height: 0.75rem;
+    margin-right: 0.4rem;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.2);
   }
 
   .stars {

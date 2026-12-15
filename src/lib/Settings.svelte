@@ -4,7 +4,9 @@
   import DataSettings from './DataSettings.svelte';
   import SyncSettings from './SyncSettings.svelte';
   import AccountSettings from './AccountSettings.svelte';
-  import MissingDetails from './MissingDetails.svelte';
+  import { missingSummary } from './missing';
+  import { missingIgnore } from './missingIgnore.svelte';
+  import { navigate, routeHash } from './router.svelte';
   import LookupSettings from './LookupSettings.svelte';
   import AISettings from './AISettings.svelte';
   import WidgetSettings from './WidgetSettings.svelte';
@@ -21,11 +23,27 @@
     { value: 'dark', label: 'Dark', hint: 'A reading lamp in a dark room' },
   ];
 
+  const missing = $derived(missingSummary(all, missingIgnore.keys, missingIgnore.items));
+
+  const PARTS = [['s-look', 'Appearance'], ['s-data', 'Backups'], ['s-account', 'Account'], ['s-sync', 'Sync file'], ['s-lookup', 'Lookup'], ['s-ai', 'Gemma'], ['s-widget', 'Widget'], ['s-privacy', 'Privacy']] as const;
+  function jump(id: string) {
+    const h = document.getElementById(id);
+    if (!h) return;
+    h.tabIndex = -1;
+    h.focus({ preventScroll: true });
+    h.scrollIntoView({ block: 'start' });
+  }
+
   let theme = $state<ThemeChoice>(loadTheme());
   $effect(() => saveTheme(theme));
 </script>
 
-<MissingDetails {all} onchanged={onimported} />
+<nav class="jump" aria-label="In Settings">
+  <a class="missing" href={routeHash.missing} onclick={(e) => { e.preventDefault(); navigate(routeHash.missing); }}>Missing details{missing.total ? ` (${missing.total})` : ''}</a>
+  {#each PARTS as [id, label] (id)}
+    <button type="button" onclick={() => jump(id)}>{label}</button>
+  {/each}
+</nav>
 
 <section aria-labelledby="s-look">
   <h2 id="s-look">Appearance</h2>
@@ -60,15 +78,42 @@
 <section aria-labelledby="s-privacy">
   <h2 id="s-privacy">Privacy</h2>
   <ul class="facts">
-    <li><strong>Everything stays on this device.</strong> Your library lives in this browser's storage. There's no account and no server.</li>
-    <li><strong>Nothing is sent anywhere.</strong> No analytics, no ads, no tracking, and no outside scripts or fonts.</li>
-    <li><strong>Except lookup, if you turn it on.</strong> Then the title you type is sent to Open Library or Wikidata when you tap “Look up”. The Lookup section above says exactly what is sent and where.</li>
-    <li><strong>And AI categories, if you set them up.</strong> Then titles and authors (nothing else) go to Google AI Studio, or to Ollama on your own computer, when you tap “Ask Gemma”.</li>
+    <li><strong>Your library lives on this device.</strong> You don't need an account, and nothing is sent anywhere unless you turn on one of the things below.</li>
+    <li><strong>No tracking.</strong> No analytics, no ads, and no outside scripts or fonts.</li>
+    <li><strong>If you sign in to an account,</strong> a copy of your library (covers and notes too) is kept online so your devices match. Sign out and it stays on this device only from then on.</li>
+    <li><strong>If you turn on lookup,</strong> the titles you search for go to the media databases listed under Lookup.</li>
+    <li><strong>If you set up Gemma,</strong> titles, types and creators go to Google, or to Ollama on your own computer, when you press “Ask Gemma”. Never notes, quotes, ratings or dates.</li>
     <li><strong>Backups and sync files are yours.</strong> Exported and synced files are saved where you choose (such as your own OneDrive or iCloud Drive folder). Anyone with the file can read it, so keep it somewhere private.</li>
   </ul>
 </section>
 
 <style>
+  .jump {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin-bottom: var(--space-5);
+  }
+
+  .jump a,
+  .jump button {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--target);
+    padding: 0 var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--text);
+    font-size: var(--text-sm);
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .jump .missing {
+    font-weight: 700;
+  }
+
   section {
     margin-bottom: var(--space-6);
   }

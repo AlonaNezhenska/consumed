@@ -8,6 +8,7 @@
     type Fill, type ImportItem,
   } from './portability';
   import { loadBackupPrefs, saveBackupPrefs } from './backup';
+  import { mergeShared, readShared, takeShared, type Shared } from './shared';
   import { showToast } from './toasts.svelte';
 
   interface Props {
@@ -20,7 +21,7 @@
   const active = $derived(all.filter((i) => i.deletedAt === undefined));
 
   let fileInput: HTMLInputElement;
-  let preview = $state<{ fresh: ImportItem[]; duplicates: number; invalid: number; groups: Group[]; fills: Fill[] } | null>(null);
+  let preview = $state.raw<{ fresh: ImportItem[]; duplicates: number; invalid: number; groups: Group[]; fills: Fill[]; shared?: Shared } | null>(null);
   let importError = $state('');
   let importing = $state(false);
   let previewBox = $state<HTMLElement>();
@@ -97,6 +98,8 @@
       // Groups from the file that aren't here yet; existing ones are left as they are.
       const have = new Set((await allGroups()).map((g) => g.id));
       await putGroups(preview.groups.filter((g) => !have.has(g.id) && !g.deletedAt));
+      // Your own genres and universe names: added, and what's set here stays.
+      if (preview.shared) takeShared({ ...mergeShared(readShared(), { ...preview.shared, at: 0 }), at: Date.now() });
       preview = null;
       onimported();
       showToast(`Imported ${n} ${n === 1 ? 'item' : 'items'}${filled ? `, filled in details on ${filled}` : ''}`);

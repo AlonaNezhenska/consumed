@@ -69,6 +69,9 @@
   /* Touch target minimum (Apple HIG / WCAG 2.5.5) */
   --target: 2.75rem;      /* 44px at default size */
 
+  /* The main bar at the bottom */
+  --bar-h: calc(4rem + env(safe-area-inset-bottom));
+
   /* Motion */
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --duration: 200ms;

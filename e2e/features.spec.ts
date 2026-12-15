@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { addItem, pickGenre } from './helpers';
+import { addItem, openShelfView, pickGenre } from './helpers';
 
 test('revisiting and moods: picked in the form, shown on the item, filtered on the shelf', async ({ page }) => {
   await page.goto('/#/library');
@@ -12,7 +12,7 @@ test('revisiting and moods: picked in the form, shown on the item, filtered on t
   await sheet.getByRole('checkbox', { name: 'cozy' }).dispatchEvent('click');
   await sheet.getByRole('checkbox', { name: 'heartwarming' }).dispatchEvent('click');
   await pickGenre(sheet);
-  await sheet.getByRole('button', { name: 'Add to shelf' }).click();
+  await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet).toBeHidden();
   await addItem(page, 'Alien', 'Movie');
 
@@ -22,12 +22,12 @@ test('revisiting and moods: picked in the form, shown on the item, filtered on t
 
   await page.goto('/#/shelf');
   await expect(page.getByRole('link', { name: /Howl/ })).toBeVisible();
-  await page.getByRole('button', { name: /Filter/ }).click();
+  await openShelfView(page);
   await page.getByRole('button', { name: 'cozy' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'shown' })).toContainText('1 of 2 shown');
   await expect(page.getByRole('link', { name: /^Alien/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Clear filters' }).click();
-  await page.getByLabel('Sort', { exact: true }).selectOption({ label: 'Title A–Z' });
+  await page.getByRole('combobox', { name: 'Sort' }).selectOption({ label: 'Title A–Z' });
   const titles = await page.locator('.shelf a.book, .shelf .book').allInnerTexts();
   expect(titles.join(' ').indexOf('Alien')).toBeLessThan(titles.join(' ').indexOf('Howl'));
 });
@@ -101,10 +101,9 @@ test('a series can be followed episode by episode', async ({ page }) => {
   const sheet = page.getByRole('dialog', { name: 'Add' });
   await sheet.getByLabel('Title').fill('Avatar: The Last Airbender');
   await sheet.getByRole('radio', { name: 'Series', exact: true }).dispatchEvent('click');
-  await sheet.getByText('More details').click();
   await sheet.getByRole('radio', { name: 'Want to try' }).dispatchEvent('click');
   await pickGenre(sheet);
-  await sheet.getByRole('button', { name: 'Add to shelf' }).click();
+  await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet).toBeHidden();
   await page.getByRole('link', { name: /Avatar/ }).first().click();
 
@@ -201,10 +200,9 @@ test('want to try waits in the pile, off the shelf and home, and moves on in one
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Add' });
   await sheet.getByLabel('Title').fill('Piranesi');
-  await sheet.getByText('More details').click();
   await sheet.getByRole('radio', { name: 'Want to try' }).dispatchEvent('click');
   await pickGenre(sheet);
-  await sheet.getByRole('button', { name: 'Add to shelf' }).click();
+  await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet).toBeHidden();
 
   // Not on the home wall or the shelf…
@@ -215,7 +213,8 @@ test('want to try waits in the pile, off the shelf and home, and moves on in one
   await expect(page.getByRole('link', { name: /Piranesi/ })).toHaveCount(0);
 
   // …but in the pile, where one tap starts it.
-  await page.getByRole('navigation', { name: 'Ways to see your things' }).getByRole('link', { name: /Pile/ }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Library' }).click();
+  await page.getByRole('navigation', { name: 'Library' }).getByRole('link', { name: /Pile/ }).click();
   await expect(page.getByRole('heading', { name: /Book/ })).toBeVisible();
   await page.getByRole('button', { name: 'Start: Piranesi' }).click();
   await expect(page.getByText('Your pile is empty')).toBeVisible();
@@ -252,4 +251,22 @@ test('a picked cover opens the cropper with a preview of the item page', async (
   await expect(crop).toBeHidden();
   await expect(sheet.getByRole('button', { name: 'Crop cover' })).toBeVisible();
   await expect(sheet.getByRole('status').filter({ hasText: 'Cover cropped' })).toBeVisible();
+});
+
+test('on a phone, pressing and holding something on the shelf opens its menu', async ({ page }, info) => {
+  test.skip(info.project.name !== 'phone', 'Touch only');
+  await page.goto('/#/library');
+  await addItem(page, 'Dune');
+  await page.goto('/#/shelf');
+  const book = page.getByRole('link', { name: /^Dune/ });
+  await book.scrollIntoViewIfNeeded();
+  const b = (await book.boundingBox())!;
+  const at = { x: b.x + b.width / 2, y: b.y + b.height / 3 };
+  const touch = await page.context().newCDPSession(page);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+  await page.waitForTimeout(450);
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await expect(page.getByRole('menuitem', { name: 'Select several…' })).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
+  await expect(page).toHaveURL(/#\/item\//);
 });

@@ -49,7 +49,7 @@ test('search, preview, link a related title, and catch a duplicate', async ({ pa
   await as.getByRole('radio', { name: 'Finished' }).click();
   await sheet.getByRole('button', { name: 'Not related: Adventure Time: Fionna and Cake' }).click();
   await pickGenre(sheet);
-  await sheet.getByRole('button', { name: 'Add to shelf' }).click();
+  await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet).toBeHidden();
   await expect(page.getByRole('link', { name: /^Adventure Time: Season 1/ })).toBeVisible();
   await expect(page.getByRole('link', { name: /^Adventure Time: Season 1/ })).not.toContainText('Want to try');
@@ -69,7 +69,7 @@ test('search, preview, link a related title, and catch a duplicate', async ({ pa
   await sheet.getByRole('list', { name: 'Results' }).getByRole('button', { name: /Adventure Time Pendleton Ward/ }).click();
   await expect(sheet.getByText('You already have')).toBeVisible();
   await pickGenre(sheet);
-  await sheet.getByRole('button', { name: 'Add to shelf' }).click();
+  await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet).toBeVisible();
   await sheet.getByRole('button', { name: 'Cancel' }).click();
 });

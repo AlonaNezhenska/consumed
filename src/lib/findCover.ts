@@ -4,7 +4,7 @@
  * Uses the same lookup as Add, so it's only asked when lookup is on.
  */
 import { fillBlanks, setCover } from './db';
-import { GENRES, guessGenre, isAnimated } from './genres';
+import { ALL_GENRES, guessGenre, isAnimated } from './genres';
 import { normTitle } from './meta';
 import type { Item, ItemType } from './model';
 import { coverFor, getDetails, searchAll } from './search/client';
@@ -37,7 +37,7 @@ export interface Found {
 const year = (d?: string) => d?.slice(0, 4);
 const categoryOf = (r: Pick<MediaResult, 'genre' | 'genres'>) => {
   const g = r.genre ?? guessGenre(r.genres ?? []);
-  return g && (GENRES as readonly string[]).includes(g) ? g : undefined;
+  return g && ALL_GENRES.includes(g) ? g : undefined;
 };
 
 /**

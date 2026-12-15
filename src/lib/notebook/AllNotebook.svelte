@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Item } from '../model';
-  import { TYPE_LABELS } from '../model';
+  import { KIND_LABELS, kindOf } from '../model';
   import { navigate, routeHash } from '../router.svelte';
   import Book from './Book.svelte';
   import PageCanvas from './PageCanvas.svelte';
@@ -50,7 +50,7 @@
         {#if e}
           <div class="labelled">
             <PageCanvas page={e.page} label={`${e.item.title}, page ${e.n + 1}`} />
-            <span class="tab">{TYPE_LABELS[e.item.type]} · {e.item.title}</span>
+            <span class="tab">{KIND_LABELS[kindOf(e.item)]} · {e.item.title}</span>
           </div>
         {:else}
           <div class="blank-page" aria-hidden="true"></div>

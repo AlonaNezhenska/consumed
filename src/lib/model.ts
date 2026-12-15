@@ -117,7 +117,7 @@ export interface Item {
   rating?: number;
   note?: string;
   tags: string[];
-  /** One category, such as "Fantasy". Set by hand, from lookup or by AI. */
+  /** A genre such as "Fantasy", or a subgenre such as "Romantasy" (see genres.ts for which genre it belongs to). */
   genre?: string;
   /** Books only: listened to rather than read. */
   audiobook?: boolean;
@@ -327,7 +327,7 @@ export function validateItem(input: ItemInput, now = new Date()): ValidationResu
   }
 
   // Genre (optional short text)
-  const genre = optionalText(input.genre, 'genre', LIMITS.genre, `Keep the category under ${LIMITS.genre} characters.`, errors);
+  const genre = optionalText(input.genre, 'genre', LIMITS.genre, `Keep the genre under ${LIMITS.genre} characters.`, errors);
 
   // Length: whole numbers, only for types where they make sense.
   const allowed = (ITEM_TYPES as readonly string[]).includes(type as string) ? LENGTH_FIELDS[type as ItemType] : [];

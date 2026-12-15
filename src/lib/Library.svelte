@@ -2,11 +2,15 @@
   import { ITEM_STATUSES, KINDS, KIND_ICONS, KIND_LABELS, STATUS_LABELS, kindColor, kindOf, type Item } from './model';
   import { applyFilters, emptyFilters, groupByMonth, isFiltering, yearsOf, type Filters } from './library';
   import Row from './Row.svelte';
+  import ViewTabs from './ViewTabs.svelte';
+  import { groupIndex, type Group } from './groups';
   import MediaObject from './MediaObject.svelte';
   import { navigate, routeHash } from './router.svelte';
 
   interface Props {
     items: Item[];
+    /** Your collections, so their names can be searched. */
+    groups?: Group[];
     filters: Filters;
     deletedCount: number;
     celebrate?: string | null;
@@ -15,11 +19,13 @@
     ondelete: (item: Item) => void;
     onshowdeleted: () => void;
   }
-  let { items, filters = $bindable(), deletedCount, celebrate = null, onopen, onedit, ondelete, onshowdeleted }: Props = $props();
+  let { items, groups: collections = [], filters = $bindable(), deletedCount, celebrate = null, onopen, onedit, ondelete, onshowdeleted }: Props = $props();
 
   let search = $state<HTMLInputElement>();
 
-  const shown = $derived(applyFilters(items, filters));
+  const inCollection = $derived(groupIndex(collections));
+  const shown = $derived(applyFilters(items, filters, (i) => inCollection.get(i.id)?.name));
+  const waiting = $derived(items.filter((i) => i.status === 'want').length);
   // What's on the go right now, most recently started first.
   const current = $derived(
     items.filter((i) => i.status === 'in_progress' || i.status === 'revisiting').sort((a, b) => b.dateFinished.localeCompare(a.dateFinished)),
@@ -62,14 +68,16 @@
 
 <svelte:window onkeydown={onKeydown} />
 
+<ViewTabs current="list" pile={waiting} />
+
 {#if items.length === 0}
   <section class="empty" aria-labelledby="empty-title">
     <div class="shelf" aria-hidden="true">
       <span></span><span></span><span></span>
     </div>
-    <h2 id="empty-title">Your shelf is empty</h2>
+    <h2 id="empty-title">Your library is empty</h2>
     <p>What did you finish recently? A book, a film, a podcast?</p>
-    <p class="muted">Tap ＋ Add below. Everything you log stays on this device.</p>
+    <p class="muted">Tap ＋ below to add it.</p>
   </section>
 {:else}
   {#if current.length && !filtering}
@@ -109,7 +117,7 @@
         type="search"
         bind:this={search}
         bind:value={filters.query}
-        placeholder="Search titles, people, notes, tags"
+        placeholder="Title, person, genre, collection…"
         autocomplete="off"
         enterkeyhint="search"
         aria-keyshortcuts="/"
@@ -204,6 +212,8 @@
     padding: 0 0 var(--space-2);
     list-style: none;
     overflow-x: auto;
+    /* Keeps hidden labels inside from stretching the page sideways. */
+    position: relative;
     scroll-snap-type: x mandatory;
   }
 

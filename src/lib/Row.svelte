@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { STATUS_LABELS, TYPE_LABELS, type Item } from './model';
+  import { KIND_LABELS, kindOf, STATUS_LABELS, type Item } from './model';
   import { fold, highlight, snippet } from './library';
   import { routeHash } from './router.svelte';
   import MediaObject from './MediaObject.svelte';
@@ -39,7 +39,6 @@
       ? snippet(item.note, query)
       : null,
   );
-  const tagHits = $derived(query.trim() ? item.tags.filter((t) => fold(t).includes(fold(query.trim()))) : []);
 
   function onpointerdown(e: PointerEvent) {
     if (e.pointerType === 'mouse' || menuOpen) return;
@@ -181,7 +180,7 @@
       <span class="text">
         <span class="title">{@render marked(item.title)}</span>
         <span class="meta">
-          <span class="visually-hidden">{TYPE_LABELS[item.type]}.</span>
+          <span class="visually-hidden">{KIND_LABELS[kindOf(item)]}.</span>
           {#if item.creator}<span>{@render marked(item.creator)}</span>{/if}
           {#if item.status !== 'finished'}<span class="status">{STATUS_LABELS[item.status]}</span>{/if}
           {#if item.rating}
@@ -190,7 +189,6 @@
           {/if}
         </span>
         {#if noteHit}<span class="hit">{@render marked(noteHit)}</span>{/if}
-        {#if tagHits.length}<span class="hit">{#each tagHits as t (t)}<span class="tag">#{@render marked(t)}</span> {/each}</span>{/if}
       </span>
     </a>
 
@@ -326,9 +324,6 @@
     overflow-wrap: anywhere;
   }
 
-  .tag {
-    margin-right: var(--space-1);
-  }
 
   mark {
     background: color-mix(in srgb, var(--type-album) 25%, transparent);

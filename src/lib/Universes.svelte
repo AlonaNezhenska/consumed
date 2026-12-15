@@ -3,7 +3,7 @@
   import { createGroup, linkItems, unlinkItems } from './db';
   import type { Group } from './groups';
   import MediaObject from './MediaObject.svelte';
-  import { STATUS_LABELS, TYPE_ICONS, TYPE_LABELS, type Item } from './model';
+  import { KIND_ICONS, kindOf, STATUS_LABELS, KIND_LABELS, type Item } from './model';
   import { navigate, routeHash } from './router.svelte';
   import { candidates, findUniverses, joinedTo, moveName, readNames, saveName, universeIdOf, type Universe } from './universes';
 
@@ -104,7 +104,7 @@
 <div class="page">
 <ViewTabs current="universes" pile={items.filter((i) => i.status === 'want' && !i.deletedAt).length} />
 
-  <p class="intro">A universe is everything joined up through links: sequels, seasons, spin-offs, adaptations. Link things on their pages, or when you add them from search, and they gather here by themselves.</p>
+  <p class="intro"><strong>What's connected.</strong> Sequels, seasons, spin-offs and adaptations gather here by themselves once they're linked. To put things together your own way, make a collection.</p>
   <p class="status" role="status">{message}</p>
 
   {#if making}
@@ -115,21 +115,21 @@
       {#if picked.length}
         <ul class="chips" aria-label="In it so far">
           {#each picked as p (p.id)}
-            <li><span aria-hidden="true">{TYPE_ICONS[p.type]}</span> {p.title}
+            <li><span aria-hidden="true">{KIND_ICONS[kindOf(p)]}</span> {p.title}
               <button type="button" class="x" aria-label={`Take out ${p.title}`} onclick={() => (picked = picked.filter((x) => x.id !== p.id))}>×</button>
             </li>
           {/each}
         </ul>
       {/if}
       <label class="field">Add something from your library
-        <input type="search" bind:value={newQuery} placeholder="Search titles, people, tags" />
+        <input type="search" bind:value={newQuery} placeholder="Title or creator" />
       </label>
       {#if newQuery.trim()}
         {@const found = candidates(items, new Set(picked.map((p) => p.id)), newQuery)}
         <ul class="picks" aria-label="Matches">
           {#each found as c (c.id)}
             <li><button type="button" class="pick" onclick={() => (picked = [...picked, c])}>
-              <span aria-hidden="true">{TYPE_ICONS[c.type]}</span> {c.title}{c.creator ? ` · ${c.creator}` : ''}
+              <span aria-hidden="true">{KIND_ICONS[kindOf(c)]}</span> {c.title}{c.creator ? ` · ${c.creator}` : ''}
             </button></li>
           {:else}
             <li class="u-meta">Nothing matches.</li>
@@ -166,7 +166,7 @@
                 <h2>{u.name}</h2>
               {/if}
               <p class="u-meta">
-                {u.items.length} things · {u.types.map((t) => `${TYPE_ICONS[t]} ${TYPE_LABELS[t].toLowerCase()}`).join(', ')}
+                {u.items.length} things · {[...new Set(u.items.map(kindOf))].map((t) => `${KIND_ICONS[t]} ${KIND_LABELS[t].toLowerCase()}`).join(', ')}
               </p>
               <div class="bar" role="progressbar" aria-label={`${u.name}: finished`} aria-valuemin={0} aria-valuemax={u.items.length} aria-valuenow={u.done} aria-valuetext={`${u.done} of ${u.items.length} finished`}>
                 <span style:width={`${Math.round((u.done / u.items.length) * 100)}%`}></span>
@@ -192,7 +192,7 @@
                   {/if}
                   <a href={routeHash.item(i.id)} onclick={(e) => { e.preventDefault(); onopen(i); }}>
                     <span class="t-year">{(i.meta?.released ?? '').slice(0, 4) || '·'}</span>
-                    <span class="t-title"><span aria-hidden="true">{TYPE_ICONS[i.type]}</span> {i.title}</span>
+                    <span class="t-title"><span aria-hidden="true">{KIND_ICONS[kindOf(i)]}</span> {i.title}</span>
                     <span class="t-status" class:done={i.status === 'finished' || i.status === 'revisiting'}>{STATUS_LABELS[i.status]}</span>
                   </a>
                 </li>
@@ -207,7 +207,7 @@
                 <ul class="picks" aria-label="Matches">
                   {#each found as c (c.id)}
                     <li><button type="button" class="pick" disabled={busy} onclick={() => addTo(u, c)}>
-                      <span aria-hidden="true">{TYPE_ICONS[c.type]}</span> {c.title}{c.creator ? ` · ${c.creator}` : ''}
+                      <span aria-hidden="true">{KIND_ICONS[kindOf(c)]}</span> {c.title}{c.creator ? ` · ${c.creator}` : ''}
                     </button></li>
                   {:else}
                     <li class="u-meta">Nothing matches.</li>
