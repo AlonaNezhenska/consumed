@@ -14,7 +14,8 @@ Code: [src/lib/model.ts](../src/lib/model.ts) (types and validation) and [src/li
 | `dateFinished` | `YYYY-MM-DD` | yes | Defaults to today. A plain calendar date, so no time-zone shifts. Future dates are allowed with a warning |
 | `rating` | integer 1–5 | no | |
 | `note` | string | no | Up to 5000 characters |
-| `tags` | string[] | yes (may be empty) | Trimmed, each up to 40 characters, at most 20, duplicates removed ignoring case |
+| `genre` | string | no | Up to 40 characters. One name: a genre (`Science fiction`) or a subgenre (`Cyberpunk`). Which genre a subgenre belongs to is looked up in `genres.ts`, never stored, so old libraries, backups and older copies of the app need no change |
+| `tags` | string[] | yes (may be empty) | Not shown any more, but kept and searched. `manga` on a book, and `anime` on a film or series, are how those two types are stored. | Trimmed, each up to 40 characters, at most 20, duplicates removed ignoring case |
 | `cover` | Blob | no | Stored locally. Never a remote URL |
 | `meta` | object | no | From search: `source` (database and id), `also` (other databases' ids), `identifiers` (ISBN, DOI, IMDb, Wikidata…), `description`, `released`, `subcategory`, `altTitles`, `publisher`, `genres`, `original` (title and creator as found, kept through edits) and `dismissed` (related titles you turned down). Used to spot duplicates. See `src/lib/meta.ts` |
 | `animated` | boolean | no | Films and series: animated (cartoon, anime, stop-motion). A format, not a genre. Before schema 4, "Animation" was a genre; old items, backups and sync files are moved to this mark, keeping the source's real genre when it gives one |
@@ -48,7 +49,19 @@ Exports (M4) include `schemaVersion`, so imports from older versions can be migr
 
 `id` (primary key), `type`, `status`, `dateFinished`, `updatedAt`, `deletedAt`, and `*tags` (multi-entry, so filtering by tag is fast). Free text and blobs are not indexed.
 
+## Genres, subgenres and your own
+
+`genres.ts` holds the built-in genres, the subgenres of each, other spellings (`sci-fi`) and the colours. A subgenre's colour is a shade of its genre's. Your own genres (`{ name, color, parent? }`) are kept in the browser's storage; with a `parent` they act as a subgenre of it.
+
+Your own genres and the names you gave universes travel in backups and sync as `shared` (`{ at, genres, universeNames }`, see `shared.ts`). Online they are one extra row in `groups`, `consumed-shared`, which also carries the `schemaVersion`: a copy of the app older than that stops syncing and asks to be updated.
+
+## Types on screen
+
+`KINDS` in `model.ts` is what people pick: every stored `type`, plus Manga and Anime. `kindOf(item)` reads it, `setKind(draft, kind)` in `draft.ts` writes it.
+
 ## Groups
+
+On screen these are **collections**; only the code says groups.
 
 Things that stand together on the shelf as one stack, like *Adventure Time*, *Distant Lands* and *Fionna and Cake*. Stored in their own table (`groups`, since schema 3) and carried in backups and sync files. See `src/lib/groups.ts`.
 

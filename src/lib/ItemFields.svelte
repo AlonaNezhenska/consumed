@@ -1,7 +1,5 @@
 <script lang="ts">
   import {
-    ITEM_STATUSES,
-    ITEM_TYPES,
     LIMITS,
     STATUS_LABELS,
     TYPE_ICONS,
@@ -19,9 +17,10 @@
   import { lookupSetting, setLookup } from './lookupSetting.svelte';
   import MediaObject from './MediaObject.svelte';
   import CoverCropper from './CoverCropper.svelte';
-  import { GENRES, OWN_GENRE_SWATCHES, addCustomGenre, genreColor, genrePillsFor, loadCustomGenreList, loadCustomGenres } from './genres';
-  import { tick } from 'svelte';
-  import { LENGTH_FIELDS, WORDS_PER_PAGE, isManga, type ItemType } from './model';
+  import GenrePicker from './GenrePicker.svelte';
+  import { genreLabel } from './genres';
+  import { kindOfDraft, setKind } from './draft';
+  import { KINDS, KIND_ICONS, KIND_LABELS, LENGTH_FIELDS, WORDS_PER_PAGE, kindColor, type ItemStatus, type ItemType } from './model';
   import { ImageError, prepareCover } from './image';
 
   /**
@@ -169,86 +168,77 @@
       : '',
   );
 
-  /** Your own genres, added with "+ Your own" (kept on this device). */
-  let customGenres = $state<string[]>(loadCustomGenres());
-  let addingGenre = $state(false);
-  let ownGenre = $state('');
-  let ownInput = $state<HTMLInputElement>();
-  let ownColor = $state(OWN_GENRE_SWATCHES[0]!);
-  /** Each genre's colour (yours included), for the dot on its pill. */
-  const colorFor = $derived.by(() => {
-    void customGenres;
-    const list = loadCustomGenreList();
-    return (g: string) => genreColor(g, list);
-  });
-
-  async function startOwnGenre() {
-    addingGenre = true;
-    ownGenre = '';
-    await tick();
-    ownInput?.focus();
-  }
-
-  function saveOwnGenre() {
-    const g = ownGenre.trim().slice(0, 40);
-    if (g) {
-      form.genre = g;
-      customGenres = addCustomGenre(g, ownColor);
-    }
-    addingGenre = false;
-  }
-
-  /** Common genres for the chosen type as pills, then your own; the one filled in (if any) always shows. */
-  const genrePills = $derived.by(() => {
-    const out: string[] = [];
-    const push = (g: string) => {
-      if (g && !out.some((t) => t.toLowerCase() === g.toLowerCase())) out.push(g);
-    };
-    push(form.genre.trim());
-    for (const g of genrePillsFor(form.type)) push(g);
-    for (const g of customGenres) push(g);
-    return out;
-  });
-
   const id = (name: string) => `${idPrefix}-${name}`;
   const errorFor = (field: string) => errors.find((e) => e.field === field)?.message;
   const futureWarning = $derived(form.dateFinished > today() ? 'This date is in the future.' : '');
   /** What the cover stands as (a manga volume, a DVD…) follows the form as you fill it in. */
   const looks = $derived({ type: (form.type || 'other') as ItemType, genre: form.genre, tags: form.tags.split(',').map((t) => t.trim()) });
 
-  // Manga is a book tagged manga; the picker offers it as its own choice.
-  const MANGA_TAG = /^man(ga|hwa|hua)$/i;
-  const pickedType = $derived(isManga(looks) ? 'manga' : form.type);
-  const pickTypes = ITEM_TYPES.flatMap((t) => (t === 'book' ? (['book', 'manga'] as const) : [t]));
-  function pickType(t: ItemType | 'manga') {
-    const tags = form.tags.split(',').map((x) => x.trim()).filter(Boolean);
-    if (t === 'manga') {
-      form.type = 'book';
-      if (!isManga(looks)) form.tags = ['manga', ...tags].join(', ');
-      return;
-    }
-    if (isManga(looks)) {
-      form.tags = tags.filter((x) => !MANGA_TAG.test(x)).join(', ');
-      if (MANGA_TAG.test(form.genre.trim())) form.genre = '';
-    }
-    form.type = t;
-  }
+  const kind = $derived(kindOfDraft(form));
+  const WHEN: Record<ItemStatus, string> = { finished: 'Finished on', revisiting: 'Finished on', in_progress: 'Started on', abandoned: 'Stopped on', want: 'Added on' };
+  const rated = $derived(form.status === 'finished' || form.status === 'revisiting');
+
+  /** What's already filled in, so it shows while the details are folded away. */
+  const summary = $derived(
+    [
+      form.genre.trim() ? genreLabel(form.genre.trim()) : '',
+      form.creator.trim(),
+      form.rating ? `${form.rating} of 5` : '',
+      form.pages.trim() ? `${form.pages.trim()} pages` : '',
+      form.episodes.trim() ? `${form.episodes.trim()} episodes` : '',
+      form.minutes.trim() ? `${form.minutes.trim()} min` : '',
+      form.note.trim() ? 'note' : '',
+    ].filter(Boolean).join(' · '),
+  );
 </script>
 
 {#snippet more()}
+  <GenrePicker bind:value={form.genre} {kind} id={id('genre')} error={errorFor('genre')} />
+
+  {#if rated}
+    <fieldset class="field" data-field="rating" tabindex="-1">
+      <legend>Rating</legend>
+      <div class="stars">
+        {#each [1, 2, 3, 4, 5] as n (n)}
+          <label class="star" class:on={form.rating !== null && n <= form.rating}>
+            <input type="radio" name={id('rating')} value={n} bind:group={form.rating} />
+            <span aria-hidden="true">★</span>
+            <span class="visually-hidden">{n} of 5</span>
+          </label>
+        {/each}
+        <!-- Text as well as color, so the choice is clear without seeing the stars' color. -->
+        <span class="rating-text" aria-hidden="true">{form.rating ? `${form.rating} of 5` : 'Not rated'}</span>
+        {#if form.rating !== null}
+          <button type="button" class="link" onclick={() => (form.rating = null)}>Clear<span class="visually-hidden"> rating</span></button>
+        {/if}
+      </div>
+    </fieldset>
+  {/if}
+
+  <fieldset class="field">
+    <legend>{WHEN[form.status as ItemStatus] ?? 'When'}</legend>
+    <div class="when">
+      <button type="button" class="seg" aria-pressed={form.dateFinished === today()} onclick={() => (form.dateFinished = today())}>Today</button>
+      <button type="button" class="seg" aria-pressed={form.dateFinished === yesterday()} onclick={() => (form.dateFinished = yesterday())}>Yesterday</button>
+      <label class="visually-hidden" for={id('date')}>Date</label>
+      <input
+        id={id('date')}
+        class="seg date"
+        class:on={form.dateFinished !== today() && form.dateFinished !== yesterday()}
+        type="date"
+        data-field="dateFinished"
+        bind:value={form.dateFinished}
+        aria-invalid={errorFor('dateFinished') ? 'true' : undefined}
+        aria-describedby={id('e-date')}
+      />
+    </div>
+    <p class={errorFor('dateFinished') ? 'error' : 'hint'} id={id('e-date')}>{errorFor('dateFinished') ?? futureWarning}</p>
+  </fieldset>
+
   <div class="field">
     <label for={id('creator')}>By</label>
     <input id={id('creator')} data-field="creator" bind:value={form.creator} autocomplete="off" placeholder="Author, director, host" />
     {#if errorFor('creator')}<p class="error">{errorFor('creator')}</p>{/if}
-  </div>
-
-  <div class="field">
-    <label for={id('genre')}>Category</label>
-    <input id={id('genre')} data-field="genre" bind:value={form.genre} list={id('genres')} autocomplete="off" placeholder="Fantasy, Documentary…" aria-describedby={id('h-genre')} />
-    <datalist id={id('genres')}>
-      {#each [...GENRES, ...customGenres] as g (g)}<option value={g}></option>{/each}
-    </datalist>
-    <p class="hint" id={id('h-genre')}>Used to group your shelf. Pick one or type your own.</p>
   </div>
 
   {#if lengths.some((f) => f !== 'audiobook')}
@@ -287,6 +277,26 @@
     </fieldset>
   {/if}
 
+  {#if ANIMATED_TYPES.includes(form.type as ItemType)}
+    <div class="field">
+      <label class="switch">
+        <input type="checkbox" role="switch" data-field="animated" bind:checked={form.animated} />
+        <span class="track" aria-hidden="true"></span>
+        <span>Animated <span class="hint">(cartoon, anime, stop-motion)</span></span>
+      </label>
+    </div>
+  {/if}
+
+  {#if has('audiobook')}
+    <div class="field">
+      <label class="switch">
+        <input type="checkbox" role="switch" data-field="audiobook" bind:checked={form.audiobook} />
+        <span class="track" aria-hidden="true"></span>
+        <span>Audiobook <span class="hint">(listened, not read)</span></span>
+      </label>
+    </div>
+  {/if}
+
   <fieldset class="field" data-field="moods" tabindex="-1">
     <legend>Mood <span class="opt">up to {MAX_MOODS}</span></legend>
     <div class="moods">
@@ -300,13 +310,6 @@
       {/each}
     </div>
   </fieldset>
-
-  <div class="field">
-    <label for={id('tags')}>Tags</label>
-    <input id={id('tags')} data-field="tags" bind:value={form.tags} autocomplete="off" placeholder="sci-fi, Rome" aria-describedby={id('h-tags')} />
-    <p class="hint" id={id('h-tags')}>Separate with commas.</p>
-    {#if errorFor('tags')}<p class="error">{errorFor('tags')}</p>{/if}
-  </div>
 
   <div class="field">
     <label for={id('note')}>Note</label>
@@ -349,7 +352,7 @@
       aria-autocomplete="list"
       aria-invalid={errorFor('title') ? 'true' : undefined}
       aria-describedby={errorFor('title') ? id('e-title') : undefined}
-      placeholder="What did you finish?"
+      placeholder="What is it called?"
       onfocus={() => (titleFocused = true)}
       onblur={(e) => { const el = e.currentTarget; setTimeout(() => (titleFocused = document.activeElement === el), 150); }}
     />
@@ -407,14 +410,21 @@
 <fieldset class="field" data-field="type" tabindex="-1">
   <legend>Type</legend>
   <div class="chips">
-    {#each pickTypes as t (t)}
-      <label class="chip" style:--chip={`var(--type-${t === 'manga' ? 'book' : t})`}>
-        <input type="radio" name={id('type')} value={t} checked={pickedType === t} onchange={() => pickType(t)} />
-        <span aria-hidden="true">{t === 'manga' ? '🍥' : TYPE_ICONS[t]}</span>
-        {t === 'manga' ? 'Manga' : TYPE_LABELS[t]}
+    {#each KINDS as t (t)}
+      <label class="chip" style:--chip={kindColor(t)}>
+        <input type="radio" name={id('type')} value={t} checked={kind === t} onchange={() => setKind(form, t)} />
+        <span aria-hidden="true">{KIND_ICONS[t]}</span>
+        {KIND_LABELS[t]}
       </label>
     {/each}
   </div>
+  {#if kind === 'anime'}
+    <div class="when anime" role="radiogroup" aria-label="Anime series or film">
+      {#each [['series', 'Series'], ['movie', 'Film']] as const as [v, label] (v)}
+        <button type="button" class="seg" role="radio" aria-checked={form.type === v} class:on={form.type === v} onclick={() => (form.type = v)}>{label}</button>
+      {/each}
+    </div>
+  {/if}
   {#if errorFor('type')}<p class="error">{errorFor('type')}</p>{/if}
 </fieldset>
 
@@ -430,115 +440,9 @@
   </div>
 </fieldset>
 
-{#if form.status === 'finished' || form.status === 'revisiting'}
-  <fieldset class="field" data-field="rating" tabindex="-1">
-    <legend>Rating</legend>
-    <div class="stars">
-      {#each [1, 2, 3, 4, 5] as n (n)}
-        <label class="star" class:on={form.rating !== null && n <= form.rating}>
-          <input type="radio" name={id('rating')} value={n} bind:group={form.rating} />
-          <span aria-hidden="true">★</span>
-          <span class="visually-hidden">{n} of 5</span>
-        </label>
-      {/each}
-      <!-- Text as well as color, so the choice is clear without seeing the stars' color. -->
-      <span class="rating-text" aria-hidden="true">{form.rating ? `${form.rating} of 5` : 'Not rated'}</span>
-      {#if form.rating !== null}
-        <button type="button" class="link" onclick={() => (form.rating = null)}>Clear<span class="visually-hidden"> rating</span></button>
-      {/if}
-    </div>
-  </fieldset>
-{/if}
-
-<fieldset class="field" data-field="genre" tabindex="-1" aria-describedby={errorFor('genre') ? id('e-genre') : undefined}>
-  <legend>Genre <span class="req">required</span></legend>
-  <div class="pills">
-    {#each genrePills as g (g)}
-      <button type="button" class="pill" aria-pressed={form.genre.trim().toLowerCase() === g.toLowerCase()} onclick={() => (form.genre = form.genre.trim().toLowerCase() === g.toLowerCase() ? '' : g)}><span class="genre-dot" style:background={colorFor(g)} aria-hidden="true"></span>{g}</button>
-    {/each}
-    {#if addingGenre}
-      <span class="own-genre">
-        <input
-          bind:this={ownInput}
-          bind:value={ownGenre}
-          maxlength="40"
-          aria-label="Your own genre"
-          placeholder="Your genre"
-          onkeydown={(e) => {
-            if (e.key === 'Enter') { e.preventDefault(); saveOwnGenre(); }
-            if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); addingGenre = false; }
-          }}
-        />
-        <button type="button" class="pill" onclick={saveOwnGenre}>Add</button>
-      </span>
-      <!-- Its colour in your energy ball. -->
-      <span class="own-colors" role="radiogroup" aria-label="Colour for your genre">
-        {#each OWN_GENRE_SWATCHES as c (c)}
-          <button
-            type="button"
-            class="own-swatch"
-            role="radio"
-            aria-checked={ownColor === c}
-            aria-label={`Colour ${c}`}
-            style:background={c}
-            onclick={() => (ownColor = c)}
-          ></button>
-        {/each}
-        <label class="own-swatch own-custom" style:background={ownColor}>
-          <span class="visually-hidden">Any colour</span>
-          <input type="color" bind:value={ownColor} />
-        </label>
-      </span>
-    {:else}
-      <button type="button" class="pill more-pill" onclick={startOwnGenre}>+ Your own</button>
-    {/if}
-  </div>
-  {#if errorFor('genre')}<p class="error" id={id('e-genre')}>{errorFor('genre')}</p>{/if}
-</fieldset>
-
-{#if ANIMATED_TYPES.includes(form.type as ItemType)}
-  <div class="field">
-    <label class="switch">
-      <input type="checkbox" role="switch" data-field="animated" bind:checked={form.animated} />
-      <span class="track" aria-hidden="true"></span>
-      <span>Animated <span class="hint">(cartoon, anime, stop-motion)</span></span>
-    </label>
-  </div>
-{/if}
-
-{#if has('audiobook')}
-  <div class="field">
-    <label class="switch">
-      <input type="checkbox" role="switch" data-field="audiobook" bind:checked={form.audiobook} />
-      <span class="track" aria-hidden="true"></span>
-      <span>Audiobook <span class="hint">(listened, not read)</span></span>
-    </label>
-  </div>
-{/if}
-
-<fieldset class="field">
-  <legend>When</legend>
-  <div class="when">
-    <button type="button" class="seg" aria-pressed={form.dateFinished === today()} onclick={() => (form.dateFinished = today())}>Today</button>
-    <button type="button" class="seg" aria-pressed={form.dateFinished === yesterday()} onclick={() => (form.dateFinished = yesterday())}>Yesterday</button>
-    <label class="visually-hidden" for={id('date')}>Date</label>
-    <input
-      id={id('date')}
-      class="seg date"
-      class:on={form.dateFinished !== today() && form.dateFinished !== yesterday()}
-      type="date"
-      data-field="dateFinished"
-      bind:value={form.dateFinished}
-      aria-invalid={errorFor('dateFinished') ? 'true' : undefined}
-      aria-describedby={id('e-date')}
-    />
-  </div>
-  <p class={errorFor('dateFinished') ? 'error' : 'hint'} id={id('e-date')}>{errorFor('dateFinished') ?? futureWarning}</p>
-</fieldset>
-
 {#if collapsible}
   <details bind:open={detailsOpen}>
-    <summary>More details</summary>
+    <summary>More details{#if summary && !detailsOpen}<span class="sum">{summary}</span>{/if}</summary>
     {@render more()}
   </details>
 {:else}
@@ -635,7 +539,7 @@
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
-    min-height: 2.4rem;
+    min-height: var(--target);
     padding: 0 0.7rem;
     border: 1px solid var(--border);
     border-radius: var(--radius-pill);
@@ -665,12 +569,6 @@
   .mood:has(input:disabled) {
     opacity: 0.5;
     cursor: default;
-  }
-
-  .req {
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-    font-weight: 400;
   }
 
   .opt {
@@ -728,6 +626,22 @@
     color: var(--accent);
     font-weight: 600;
     cursor: pointer;
+  }
+
+  .sum {
+    min-width: 0;
+    margin-left: var(--space-3);
+    overflow: hidden;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-weight: 400;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .anime {
+    max-width: 16rem;
+    margin-top: var(--space-2);
   }
 
   .star {
@@ -1007,6 +921,7 @@
     margin: 0 calc(-1 * var(--space-4));
     padding: 0.2rem var(--space-4) 0.4rem;
     scroll-snap-type: x proximity;
+    scroll-padding-inline: var(--space-4);
     scrollbar-width: none;
   }
 
@@ -1156,100 +1071,6 @@
     50% {
       transform: scale(1.3);
     }
-  }
-
-  /* Genre pills */
-  .pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2);
-  }
-
-  .pill {
-    min-height: 2.5rem;
-    padding: 0 var(--space-3);
-    border: 0;
-    border-radius: var(--radius-pill);
-    background: var(--surface-2);
-    color: inherit;
-    font: inherit;
-    font-size: var(--text-sm);
-  }
-
-  .pill[aria-pressed='true'] {
-    background: var(--accent);
-    color: var(--accent-text);
-    font-weight: 700;
-  }
-
-  .own-genre {
-    display: inline-flex;
-    gap: 0.35rem;
-    align-items: center;
-  }
-
-  .genre-dot {
-    display: inline-block;
-    width: 0.6rem;
-    height: 0.6rem;
-    margin-right: 0.4rem;
-    border-radius: 50%;
-    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12);
-    vertical-align: 0.05em;
-  }
-
-  .own-colors {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-    width: 100%;
-    padding: 0.2rem 0;
-  }
-
-  .own-swatch {
-    position: relative;
-    width: 2rem;
-    height: 2rem;
-    padding: 0;
-    border: 2px solid var(--surface);
-    border-radius: 50%;
-    box-shadow: 0 0 0 1px var(--border);
-    cursor: pointer;
-  }
-
-  .own-swatch[aria-checked='true'] {
-    box-shadow: 0 0 0 2px var(--text);
-  }
-
-  .own-custom {
-    display: grid;
-    place-items: center;
-    background-image: conic-gradient(red, yellow, lime, aqua, blue, magenta, red) !important;
-  }
-
-  .own-custom input {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    opacity: 0;
-    cursor: pointer;
-  }
-
-  .own-genre input {
-    width: 9rem;
-    min-height: var(--target);
-    padding: 0 0.8rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    background: var(--surface);
-    color: var(--text);
-    font: inherit;
-  }
-
-  .more-pill {
-    background: transparent;
-    border: 1px dashed var(--border);
   }
 
   .manual {

@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { applySync } from './db';
+  import { allGroups, applySync, putGroups } from './db';
+  import { mergeGroups, type Group } from './groups';
+  import { takeShared, type Shared } from './shared';
   import type { Item } from './model';
   import {
     clearSavedSyncHandle,
@@ -14,7 +16,7 @@
     type SyncFileHandleLike,
   } from './fileSync';
   import { MAX_IMPORT_BYTES } from './portability';
-  import { describeSync, mergeLibraries, parseSyncFile, toSyncFile, type SyncMergeResult } from './sync';
+  import { describeSync, mergeLibraries, parseSyncFile, realias, toSyncFile, type SyncMergeResult } from './sync';
   import { showToast } from './toasts.svelte';
 
   interface Props {
@@ -32,7 +34,9 @@
 
   // Manual file-merge fallback (works in every browser, including Safari and Firefox).
   let fileInput = $state<HTMLInputElement>();
-  let manualPreview = $state<SyncMergeResult | null>(null);
+  let manualPreview = $state.raw<SyncMergeResult | null>(null);
+  /** Collections, your own genres and universe names from that file. */
+  let manualExtras: { groups: Group[]; shared?: Shared | undefined } = { groups: [] };
   let manualBox = $state<HTMLElement>();
 
   onMount(async () => {
@@ -121,6 +125,7 @@
       return;
     }
     manualPreview = mergeLibraries(all, parsed.items, parsed.invalid);
+    manualExtras = { groups: realias(parsed.groups, manualPreview.aliases), shared: parsed.shared };
     await tick();
     manualBox?.focus();
   }
@@ -142,8 +147,10 @@
       if (manualPreview.toSave.length > 0) {
         await applySync(manualPreview.toSave);
       }
+      await putGroups(mergeGroups(await allGroups(), manualExtras.groups).toSave);
+      takeShared(manualExtras.shared);
       if (alsoDownload) {
-        downloadSyncFile(JSON.stringify(await toSyncFile(manualPreview.merged)));
+        downloadSyncFile(JSON.stringify(await toSyncFile(manualPreview.merged, new Date(), await allGroups())));
       }
       const summary = describeSync(manualPreview);
       manualPreview = null;

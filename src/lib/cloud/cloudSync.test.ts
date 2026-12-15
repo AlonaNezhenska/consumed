@@ -106,3 +106,62 @@ describe('cloud sync', () => {
     expect(await listItems()).toHaveLength(0);
   });
 });
+
+describe('cloud sync keeps what it can’t fetch or read', () => {
+  const store = new Map<string, string>();
+  beforeEach(async () => {
+    cloud.tables.items!.clear();
+    cloud.tables.groups!.clear();
+    cloud.files.clear();
+    store.clear();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v), removeItem: (k: string) => void store.delete(k) });
+    await newDevice();
+  });
+
+  it('a cover that fails to download is neither lost online nor given up on', async () => {
+    const dune = await addItem({ type: 'book', title: 'Dune', status: 'finished', dateFinished: '2026-01-01' });
+    await setCover(dune.id, png());
+    await cloudSync();
+    const path = `user-1/${dune.id}`;
+    const file = cloud.files.get(path)!;
+
+    // A second device, while the cover can't be downloaded.
+    await newDevice();
+    cloud.files.delete(path);
+    await cloudSync();
+    expect((await listItems())[0]?.cover).toBeUndefined();
+    cloud.files.set(path, file);
+
+    // It changes the item before the cover has arrived.
+    await new Promise((r) => setTimeout(r, 5));
+    const { setStatus } = await import('../db');
+    await setStatus(dune.id, { rating: 5 });
+    await cloudSync();
+    expect(cloud.files.has(path)).toBe(true);
+    expect(cloud.tables.items!.get(dune.id)!.cover_rev).toBeTruthy();
+    await cloudSync();
+    const [back] = await listItems();
+    expect(back?.cover?.size).toBe(png().size);
+    expect(back?.rating).toBe(5);
+  });
+
+  it('stops, changing nothing, when another device saves a newer kind of data', async () => {
+    await addItem({ type: 'book', title: 'Dune', status: 'finished', dateFinished: '2026-01-01' });
+    cloud.tables.groups!.set('consumed-shared', { id: 'consumed-shared', updated_at: 1, data: { schemaVersion: 999 } });
+    const r = await cloudSync();
+    expect(r.ok).toBe(false);
+    expect(cloud.tables.items!.size).toBe(0);
+  });
+
+  it('carries your own genres and universe names', async () => {
+    const { addCustomGenre, loadCustomGenreList } = await import('../genres');
+    const { saveName, readNames } = await import('../universes');
+    addCustomGenre('Solarpunk', '#22aa55', 'Science fiction');
+    saveName('abc', 'Arrakis');
+    await cloudSync();
+    store.clear();
+    await cloudSync();
+    expect(loadCustomGenreList()).toEqual([{ name: 'Solarpunk', color: '#22aa55', parent: 'Science fiction' }]);
+    expect(readNames()).toEqual({ abc: 'Arrakis' });
+  });
+});

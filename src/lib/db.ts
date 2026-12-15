@@ -1,6 +1,6 @@
 import { Dexie, type EntityTable } from 'dexie';
 import { isExpired } from './library';
-import { LENGTH_FIELDS, LIMITS, SCHEMA_VERSION, isRenameOf, newId, validateItem, type Item, type ItemInput, type FieldError } from './model';
+import { LENGTH_FIELDS, LIMITS, SCHEMA_VERSION, isRenameOf, newId, today, validateItem, type Item, type ItemStatus, type ItemInput, type FieldError } from './model';
 import { INVERSE, cleanLinks, cleanMeta, type ItemLink } from './meta';
 import type { LinkKind } from './search/types';
 import { validatePages, type Page } from './notebook/page';
@@ -153,6 +153,38 @@ export async function unlinkItems(a: string, b: string, database: ConsumedDB = d
       await database.items.update(x, { links, updatedAt: now });
     }
   });
+}
+
+const HAS_FINISHED = new Set<ItemStatus>(['finished', 'revisiting']);
+
+/**
+ * Changes only the status (and the date that goes with it), or the rating.
+ * Going back to something you finished keeps the day you finished it.
+ * Returns the saved item and a way to put back exactly what was there.
+ */
+export async function setStatus(
+  id: string, change: { status?: ItemStatus; rating?: number }, database: ConsumedDB = db,
+): Promise<{ saved: Item; undo: () => Promise<void> } | undefined> {
+  const before = await database.items.get(id);
+  if (!before) return undefined;
+  const status = change.status ?? before.status;
+  const keepDate = status === before.status || (HAS_FINISHED.has(status) && HAS_FINISHED.has(before.status));
+  await database.items.where('id').equals(id).modify((item) => {
+    item.status = status;
+    if (!keepDate) item.dateFinished = today();
+    if (change.rating !== undefined) item.rating = change.rating;
+    item.updatedAt = Math.max(Date.now(), before.updatedAt + 1);
+  });
+  const undo = async () => {
+    await database.items.where('id').equals(id).modify((item) => {
+      item.status = before.status;
+      item.dateFinished = before.dateFinished;
+      if (before.rating === undefined) delete item.rating;
+      else item.rating = before.rating;
+      item.updatedAt = Math.max(Date.now(), item.updatedAt + 1);
+    });
+  };
+  return { saved: (await database.items.get(id))!, undo };
 }
 
 /** Moves an item to Recently deleted. It can be restored. */

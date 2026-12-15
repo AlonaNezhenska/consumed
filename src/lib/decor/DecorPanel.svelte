@@ -303,7 +303,7 @@
     border: 0;
     border-radius: var(--radius-pill);
     background: var(--accent);
-    color: var(--on-accent, #fff);
+    color: var(--accent-text);
     font: inherit;
     font-size: var(--text-sm);
     font-weight: 700;

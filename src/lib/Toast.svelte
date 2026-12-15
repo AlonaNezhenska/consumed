@@ -45,7 +45,7 @@
     position: fixed;
     left: 0;
     right: 0;
-    bottom: calc(var(--space-7) + var(--target) + env(safe-area-inset-bottom));
+    bottom: calc(var(--bar-h) + var(--space-3));
     display: flex;
     justify-content: center;
     padding: 0 var(--space-4);

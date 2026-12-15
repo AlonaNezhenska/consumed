@@ -2,6 +2,7 @@
  * M14: Filter ball — pure filtering, genre discovery, and bubble definitions.
  */
 import { KIND_ICONS, TYPE_ICONS, kindOf, type Item, type Kind } from './model';
+import { inGenre, loadCustomGenreList, mainGenre } from './genres';
 import { TYPE_ENERGY_COLORS } from './energy';
 
 export interface BubbleDef {
@@ -46,31 +47,36 @@ export function filterHomeItems(
   tag: string | null = null,
 ): Item[] {
   const active = items.filter((i) => i.deletedAt === undefined);
-  const gLower = genre?.trim().toLowerCase() ?? null;
+  const custom = loadCustomGenreList();
   const tLower = tag?.trim().toLowerCase() ?? null;
   return active.filter((item) => {
     if (types.length > 0 && !types.includes(kindOf(item))) return false;
-    if (gLower && (item.genre?.trim().toLowerCase() ?? '') !== gLower) return false;
+    if (genre?.trim() && !inGenre(item.genre, genre, custom)) return false;
     if (tLower && !item.tags.some((t) => t.trim().toLowerCase() === tLower)) return false;
     return true;
   });
 }
 
 /**
- * Returns sorted unique genres available for the given type filter
- * (or across all items when types is empty).
+ * The genres in the given types (or across everything), A to Z. Once one is
+ * chosen, the subgenres you have of it come right after it.
  */
-export function genresForSelection(items: readonly Item[], types: readonly Kind[]): string[] {
-  const seen = new Map<string, string>();
+export function genresForSelection(items: readonly Item[], types: readonly Kind[], chosen: string | null = null): string[] {
+  const custom = loadCustomGenreList();
+  const main = new Map<string, string>();
+  const subs = new Map<string, string>();
+  const open = chosen?.trim() ? mainGenre(chosen, custom).toLowerCase() : null;
   for (const item of items) {
     if (item.deletedAt !== undefined) continue;
     if (types.length > 0 && !types.includes(kindOf(item))) continue;
     const g = item.genre?.trim();
     if (!g) continue;
-    const key = g.toLowerCase();
-    if (!seen.has(key)) seen.set(key, g);
+    const m = mainGenre(g, custom);
+    if (!main.has(m.toLowerCase())) main.set(m.toLowerCase(), m);
+    if (m.toLowerCase() === open && m.toLowerCase() !== g.toLowerCase() && !subs.has(g.toLowerCase())) subs.set(g.toLowerCase(), g);
   }
-  return [...seen.values()].sort((a, b) => a.localeCompare(b));
+  const az = (a: string, b: string) => a.localeCompare(b);
+  return [...main.values()].sort(az).flatMap((m) => (m.toLowerCase() === open ? [m, ...[...subs.values()].sort(az)] : [m]));
 }
 
 /**
@@ -82,12 +88,11 @@ export function tagsForSelection(
   types: readonly Kind[],
   genre: string | null = null,
 ): string[] {
-  const gLower = genre?.trim().toLowerCase() ?? null;
   const counts = new Map<string, { label: string; n: number }>();
   for (const item of items) {
     if (item.deletedAt !== undefined) continue;
     if (types.length > 0 && !types.includes(kindOf(item))) continue;
-    if (gLower && (item.genre?.trim().toLowerCase() ?? '') !== gLower) continue;
+    if (genre?.trim() && !inGenre(item.genre, genre)) continue;
     for (const raw of item.tags) {
       const t = raw.trim();
       if (!t) continue;

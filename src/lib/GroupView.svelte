@@ -1,7 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import CoverCropper from './CoverCropper.svelte';
-  import { TYPE_LABELS, type Item } from './model';
+  import { KIND_LABELS, kindOf, type Item } from './model';
   import { matchesQuery } from './library';
   import MediaObject from './MediaObject.svelte';
   import {
@@ -274,7 +274,7 @@
         {:else}
           <h2 id="gv-title">{group.name}</h2>
         {/if}
-        <p class="gv-count">{members.length} {members.length === 1 ? 'thing' : 'things'} · {[...new Set(members.map((m) => TYPE_LABELS[m.type].toLowerCase()))].join(', ')}</p>
+        <p class="gv-count">{members.length} {members.length === 1 ? 'thing' : 'things'} · {[...new Set(members.map((m) => KIND_LABELS[kindOf(m)].toLowerCase()))].join(', ')}</p>
       </div>
       <div class="gv-tools">
         <button type="button" class="soft" aria-pressed={editing} onclick={() => { editing = !editing; picked = []; }}>{editing ? 'Done' : 'Edit collection'}</button>
@@ -315,7 +315,7 @@
           {#if addable.length}
             <ul class="add-list">
               {#each addable as a (a.id)}
-                <li><button type="button" disabled={busy} onclick={() => run(() => addToGroup(group.id, [a.id]), `Added “${a.title}”.`, () => (addQuery = ''))}>{a.title} <span>{TYPE_LABELS[a.type]}</span></button></li>
+                <li><button type="button" disabled={busy} onclick={() => run(() => addToGroup(group.id, [a.id]), `Added “${a.title}”.`, () => (addQuery = ''))}>{a.title} <span>{KIND_LABELS[kindOf(a)]}</span></button></li>
               {/each}
             </ul>
           {/if}
@@ -375,7 +375,7 @@
           >
             <span class="thing"><MediaObject of={m} type={m.type} title={m.title} cover={m.cover} audiobook={false} seed={m.id} /></span>
             <span class="m-title">{m.title}</span>
-            <span class="m-meta">{TYPE_LABELS[m.type]}{m.status === 'want' ? ' · want' : m.status === 'in_progress' ? ' · in progress' : ''}</span>
+            <span class="m-meta">{KIND_LABELS[kindOf(m)]}{m.status === 'want' ? ' · want' : m.status === 'in_progress' ? ' · in progress' : ''}</span>
           </button>
           {#if editing}
             <span class="m-tools">

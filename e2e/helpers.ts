@@ -1,11 +1,24 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
-/** The form needs a genre: picks the first one offered, unless one is already chosen. */
-export async function pickGenre(scope: Page | Locator) {
-  const pills = scope.getByRole('group', { name: /^Genre/ }).getByRole('button');
-  if ((await scope.getByRole('group', { name: /^Genre/ }).locator('[aria-pressed="true"]').count()) === 0) await pills.first().click();
+/** Picks a genre (or subgenre) in the form, unless one is already chosen. */
+export async function pickGenre(scope: Page | Locator, name = 'Fantasy') {
+  const details = scope.locator('details').filter({ hasText: 'More details' });
+  if ((await details.count()) && !(await details.evaluate((d) => (d as HTMLDetailsElement).open))) await details.locator('summary').click();
+  const genre = scope.getByRole('group', { name: /^Genre/ });
+  if (await genre.getByRole('button', { name: /^Remove genre/ }).count()) return;
+  await genre.getByRole('searchbox').fill(name);
+  await genre.getByRole('searchbox').press('Enter');
+  await expect(genre.getByRole('button', { name: `Remove genre ${name}` })).toBeVisible();
 }
 
+/** Opens a page from the menu in the corner. */
+export async function fromMenu(page: Page, name: string | RegExp) {
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('link', { name }).or(page.getByRole('menuitem', { name })).first().click();
+}
+
+/** Opens the shelf's View and filter. */
+export const openShelfView = (page: Page) => page.getByRole('button', { name: /View and filter/ }).click();
 
 export async function addItem(page: Page, title: string, type = 'Book') {
   await page.getByRole('button', { name: 'Add', exact: true }).click();
@@ -14,7 +27,7 @@ export async function addItem(page: Page, title: string, type = 'Book') {
   // The radio itself is visually hidden behind its chip, so check it directly.
   await sheet.getByRole('radio', { name: type, exact: true }).dispatchEvent('click');
   await pickGenre(sheet);
-  await sheet.getByRole('button', { name: 'Add to shelf' }).click();
+  await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet).toBeHidden();
   await expect(page.getByRole('link', { name: new RegExp(title) })).toBeVisible();
 }

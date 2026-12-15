@@ -9,7 +9,8 @@
 import { allGroups, applySync, putGroups } from './db';
 import { mergeGroups } from './groups';
 import type { Item } from './model';
-import { mergeLibraries, parseSyncFile, toSyncFile, type SyncMergeResult } from './sync';
+import { isEmptyShared, sameShared, takeShared } from './shared';
+import { mergeLibraries, parseSyncFile, realias, toSyncFile, type SyncMergeResult } from './sync';
 
 const PREFS_KEY = 'consumed.sync.v1';
 const HANDLE_DB = 'consumed-sync-handles';
@@ -190,10 +191,13 @@ export async function syncWithHandle(
   if (result.toSave.length > 0) {
     await applySync(result.toSave);
   }
-  const groups = mergeGroups(await allGroups(), parsed.groups);
+  const groups = mergeGroups(await allGroups(), realias(parsed.groups, result.aliases));
   await putGroups(groups.toSave);
 
-  const shouldWrite = result.remoteChanged || groups.remoteChanged || text.trim() === '' || result.toSave.length > 0 || groups.toSave.length > 0;
+  const shared = takeShared(parsed.shared);
+  const sharedChanged = parsed.shared ? !sameShared(shared, parsed.shared) : !isEmptyShared(shared);
+
+  const shouldWrite = sharedChanged || result.remoteChanged || groups.remoteChanged || text.trim() === '' || result.toSave.length > 0 || groups.toSave.length > 0;
   if (shouldWrite) {
     try {
       const payload = JSON.stringify(await toSyncFile(result.merged, new Date(), await allGroups()));

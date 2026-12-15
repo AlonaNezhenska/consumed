@@ -33,7 +33,7 @@ const nameOf = (v: unknown): string | null => {
   return t && t.length <= MAX_GROUP_NAME ? t : null;
 };
 
-export const cleanName = (v: unknown, fallback = 'Group') => nameOf(v) ?? fallback;
+export const cleanName = (v: unknown, fallback = 'Collection') => nameOf(v) ?? fallback;
 
 /** A group from a file, checked; null if it isn't one. Covers come in as data URLs. */
 export function cleanGroup(raw: unknown, toBlob: (v: unknown) => Blob | null, now = Date.now()): Group | null {
@@ -110,7 +110,7 @@ export function mergeGroups(local: readonly Group[], remote: readonly Group[]): 
 /** A name for a new group from its members: what their titles share ("Adventure Time"), or the first title. */
 export function suggestName(titles: readonly string[]): string {
   const clean = titles.map((t) => t.trim()).filter(Boolean);
-  if (!clean.length) return 'Group';
+  if (!clean.length) return 'Collection';
   const first = clean[0]!;
   let n = first.length;
   for (const t of clean.slice(1)) {
@@ -121,5 +121,5 @@ export function suggestName(titles: readonly string[]): string {
   const shared = first.slice(0, n).replace(/[\s:,.\-–—(]+$/, '').trim();
   // Only a whole-word start counts ("Adventure Time", not "Adv").
   const whole = shared.length >= 3 && (n === first.length || /[\s:,.\-–—(]/.test(first[n] ?? ''));
-  return cleanName(whole ? shared : first.split(/[:(\-–—]/)[0], 'Group');
+  return cleanName(whole ? shared : first.split(/[:(\-–—]/)[0], 'Collection');
 }

@@ -6,6 +6,7 @@
 import { suggestName } from './groups';
 import { minutesWatched, wordsOf, type Item, type ItemType } from './model';
 import type { LinkKind } from './search/types';
+import { touchShared } from './sharedAt';
 
 export interface Universe {
   /** Stable while its members stay: the smallest member id. */
@@ -25,13 +26,25 @@ const JOINS: readonly LinkKind[] = ['part_of', 'has_part', 'sequel', 'prequel', 
 
 const NAMES_KEY = 'consumed:universe-names';
 
+/** Names from storage, a backup or another device, checked. */
+export function cleanNames(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  return Object.fromEntries(Object.entries(raw).slice(0, 2000).filter(([k, v]) => /^[0-9a-z-]{1,64}$/i.test(k) && typeof v === 'string' && v.trim() && v.length <= 120));
+}
+
 export function readNames(): Record<string, string> {
   try {
-    const raw = JSON.parse(localStorage.getItem(NAMES_KEY) ?? '{}') as unknown;
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-    return Object.fromEntries(Object.entries(raw).filter(([k, v]) => /^[0-9a-z-]{1,64}$/i.test(k) && typeof v === 'string' && v.trim() && v.length <= 120));
+    return cleanNames(JSON.parse(localStorage.getItem(NAMES_KEY) ?? '{}'));
   } catch {
     return {};
+  }
+}
+
+export function writeNames(names: Record<string, string>): void {
+  try {
+    localStorage.setItem(NAMES_KEY, JSON.stringify(names));
+  } catch {
+    /* not remembered */
   }
 }
 
@@ -39,11 +52,8 @@ export function saveName(id: string, name: string): Record<string, string> {
   const names = readNames();
   if (name.trim()) names[id] = name.trim().slice(0, 120);
   else delete names[id];
-  try {
-    localStorage.setItem(NAMES_KEY, JSON.stringify(names));
-  } catch {
-    /* not remembered */
-  }
+  writeNames(names);
+  touchShared();
   return names;
 }
 
@@ -109,7 +119,7 @@ export function joinedTo(item: Item, members: readonly Item[]): string[] {
   return [...new Set([...mine, ...theirs])];
 }
 
-/** Things that could join: not deleted, not already in it. Title, creator or tag match, at most `max`. */
+/** Things that could join: not deleted, not already in it. Title or creator match (old tags still count), at most `max`. */
 export function candidates(items: readonly Item[], exclude: ReadonlySet<string>, query: string, max = 8): Item[] {
   const q = query.trim().toLowerCase();
   if (!q) return [];

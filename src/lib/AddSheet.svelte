@@ -2,7 +2,7 @@
   import { tick } from 'svelte';
   import { addItem, linkItems, listItems, setCover, ValidationError } from './db';
   import { ITEM_TYPES, TYPE_LABELS, today, validateItem, type FieldError, type Item, type ItemType } from './model';
-  import { clearDraft, draftToInput, formErrors, hasContent, loadDraft, saveDraft, type Draft } from './draft';
+  import { clearDraft, draftToInput, hasContent, loadDraft, saveDraft, type Draft } from './draft';
   import ItemFields from './ItemFields.svelte';
   import MediaObject from './MediaObject.svelte';
   import FindPanel from './search/FindPanel.svelte';
@@ -11,7 +11,7 @@
   import { LINK_LABELS, type MediaResult, type RelationHint } from './search/types';
   import { findByHint, findDuplicate, hintKey, metaFromResult } from './meta';
   import { lookupSetting, setLookup } from './lookupSetting.svelte';
-  import { GENRES } from './genres';
+  import { ALL_GENRES } from './genres';
 
   interface Props {
     onsaved: (item: Item) => void;
@@ -63,9 +63,9 @@
     const draft = prefill ? null : loadDraft();
     restored = draft !== null && hasContent(draft);
     form = restored && draft ? { ...blank(), ...draft, type: draft.type || 'book', status: draft.status || 'finished', dateFinished: draft.dateFinished || today() } : { ...blank(), ...prefill };
-    detailsOpen = (restored || !!prefill) && !!(form.creator || form.note || form.tags || form.rating || form.status !== 'finished');
     errors = [];
     cover = null;
+    detailsOpen = false;
     resetPick();
     library = await listItems().catch(() => []);
     // Search first when it's on and nothing was already typed.
@@ -111,7 +111,7 @@
     focusField('title');
   }
 
-  const knownGenre = (g?: string) => (g && (GENRES as readonly string[]).includes(g) ? g : '');
+  const knownGenre = (g?: string) => (g && ALL_GENRES.includes(g) ? g : '');
 
   /** Fills the form from a result. Only empty fields, so nothing typed is overwritten. */
   function fill(r: MediaResult, onlyEmpty: boolean) {
@@ -126,7 +126,9 @@
     for (const f of ['pages', 'words', 'minutes', 'episodes'] as const) if (r[f]) set(f, String(r[f]));
     if (r.audiobook && !onlyEmpty) form.audiobook = true;
     if (r.animated && (!onlyEmpty || !form.animated)) form.animated = true;
-    if (r.tags?.length && !form.tags.trim()) form.tags = r.tags.join(', ');
+    // The only marks kept: that it's manga or anime.
+    const mark = r.tags?.filter((t) => /^(man(ga|hwa|hua)|anime)$/i.test(t));
+    if (mark?.length && !form.tags.trim()) form.tags = mark.join(', ');
   }
 
   async function pick(r: MediaResult) {
@@ -235,7 +237,7 @@
     await tick();
     const first = errors[0];
     if (!first) return;
-    if (['creator', 'status', 'rating', 'note', 'tags'].includes(first.field)) detailsOpen = true;
+    if (!['title', 'type', 'status'].includes(first.field)) detailsOpen = true;
     await tick();
     focusField(first.field);
   }
@@ -259,9 +261,8 @@
       return;
     }
     const check = validateItem(input());
-    const required = formErrors(form);
-    if (!check.ok || required.length) {
-      errors = [...(check.ok ? [] : check.errors), ...required];
+    if (!check.ok) {
+      errors = check.errors;
       await focusFirstError();
       return;
     }
@@ -310,7 +311,7 @@
       <button type="button" class="ghost" onclick={close}>Cancel</button>
       <h2 id="add-heading">Add</h2>
       {#if step === 'form'}
-        <button type="submit" class="primary" disabled={saving}>Add to shelf</button>
+        <button type="submit" class="primary" disabled={saving}>Save</button>
       {:else}
         <span class="head-space"></span>
       {/if}

@@ -2,6 +2,9 @@ import { pickGenre } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
+// The energy ball is drawn without a graphics card here, which is slow, above all at phone resolution.
+test.describe.configure({ timeout: 120_000 });
+
 async function noViolations(page: Page, label: string) {
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
@@ -19,10 +22,8 @@ async function addWithGenre(page: Page, title: string, type: string, genre: stri
   const radio = sheet.getByRole('radio', { name: type, exact: true });
   await sheet.locator('label').filter({ has: page.getByRole('radio', { name: type, exact: true }) }).click();
   await expect(radio).toBeChecked();
-  await sheet.getByText('More details').click();
-  await sheet.getByLabel('Category').fill(genre);
-  await pickGenre(sheet);
-  await sheet.getByRole('button', { name: 'Add to shelf' }).click();
+  await pickGenre(sheet, genre);
+  await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet).toBeHidden();
 }
 
@@ -39,7 +40,7 @@ test('opening animation skips on tap, eclipse shows when empty, then energy & wa
   await page.getByRole('button', { name: 'Add your first item' }).click();
   await page.getByRole('combobox', { name: 'Title' }).fill('Dune');
   await pickGenre(page);
-  await page.getByRole('button', { name: 'Add to shelf' }).click();
+  await page.getByRole('button', { name: 'Save' }).click();
 
   await expect(page.getByRole('button', { name: 'Add your first item' })).toBeHidden();
   await expect(page.getByRole('link', { name: /Dune/ })).toBeVisible();
@@ -49,7 +50,7 @@ test('opening animation skips on tap, eclipse shows when empty, then energy & wa
   await expect(page.getByRole('list', { name: 'Your consumed items' })).toBeVisible();
 
   // Library stays one tap away.
-  await page.getByRole('banner').getByRole('link', { name: 'Library' }).click();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Library' }).click();
   await expect(page.getByRole('searchbox', { name: 'Search your library' })).toBeVisible();
 });
 
@@ -59,7 +60,7 @@ test('filter ball: 3 taps to only horror books and films, All content by genre, 
   if (await skip.isVisible()) await skip.click();
 
   await addWithGenre(page, 'Dracula', 'Book', 'Horror');
-  await addWithGenre(page, 'Dune', 'Book', 'Sci-Fi');
+  await addWithGenre(page, 'Dune', 'Book', 'Science fiction');
   await addWithGenre(page, 'Alien', 'Movie', 'Horror');
   await addWithGenre(page, 'Midnight Mass', 'Series', 'Horror');
 

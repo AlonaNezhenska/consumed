@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { Item } from './model';
-  import { TYPE_LABELS } from './model';
+  import { KIND_LABELS, kindOf } from './model';
   import { TYPE_ENERGY_COLORS, computeEnergyMix } from './energy';
   import { computeVisibleWallCards, getWallMetrics } from './wall';
+  import { genreLabel } from './genres';
   import { routeHash } from './router.svelte';
   import Energy from './Energy.svelte';
   import MediaObject from './MediaObject.svelte';
@@ -113,7 +114,7 @@
               >
                 <span class="dot" style:background={TYPE_ENERGY_COLORS[item.type].hex} aria-hidden="true"></span>
                 <span class="plain-title">{item.title}</span>
-                <span class="plain-meta">{TYPE_LABELS[item.type]}{item.genre ? ` · ${item.genre}` : ''}</span>
+                <span class="plain-meta">{KIND_LABELS[kindOf(item)]}{item.genre ? ` · ${genreLabel(item.genre)}` : ''}</span>
               </a>
             </li>
           {/each}
@@ -147,7 +148,7 @@
                 style:opacity={card.opacity}
                 style:z-index={Math.round(card.scale * 100)}
               >
-                <span class="visually-hidden">{card.item.title}, {card.item.genre ?? TYPE_LABELS[card.item.type]}</span>
+                <span class="visually-hidden">{card.item.title}, {card.item.genre ?? KIND_LABELS[kindOf(card.item)]}</span>
                 <div class="card-media" aria-hidden="true">
                   <MediaObject of={card.item} type={card.item.type} title={card.item.title} cover={card.item.cover} audiobook={card.item.audiobook} flat />
                 </div>
@@ -165,7 +166,7 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    min-height: calc(100dvh - 4.5rem);
+    min-height: calc(100dvh - 4.5rem - var(--bar-h));
   }
 
 
@@ -226,7 +227,7 @@
   .wall-stage {
     position: sticky;
     top: var(--header-h, 0px);
-    height: calc(100dvh - var(--header-h, 0px));
+    height: calc(100dvh - var(--header-h, 0px) - var(--bar-h));
     overflow: hidden;
   }
 

@@ -2,7 +2,8 @@
  * Pure helpers for the library screen: grouping, search, filters and
  * match highlighting. No DOM, no storage, so they are easy to test.
  */
-import { kindOf, type Item, type ItemStatus, type Kind } from './model';
+import { mainGenre } from './genres';
+import { KIND_LABELS, STATUS_LABELS, kindOf, type Item, type ItemStatus, type Kind } from './model';
 
 export interface MonthGroup {
   /** YYYY-MM */
@@ -51,22 +52,34 @@ export function fold(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 }
 
-export function matchesQuery(item: Item, query: string): boolean {
+/** Words about an item that count once typed nearly whole, so "fin" doesn't find everything finished. */
+const labelsOf = (i: Item) => [KIND_LABELS[kindOf(i)], STATUS_LABELS[i.status], ...(i.moods ?? []), ...(i.audiobook ? ['Audiobook'] : []), ...(i.animated ? ['Animated'] : [])];
+
+/**
+ * Every word typed has to be found somewhere: title, person, genre, note,
+ * the original title, its collection, or its type, status or mood.
+ */
+export function matchesQuery(item: Item, query: string, collection?: string): boolean {
   const q = fold(query.trim());
   if (q === '') return true;
-  // Manhwa and manhua are found by "manga" too.
-  const fields = [item.title, item.creator ?? '', item.note ?? '', ...item.tags, ...(kindOf(item) === 'manga' ? ['manga'] : [])];
-  return fields.some((f) => fold(f).includes(q));
+  const o = item.meta?.original;
+  const text = [item.title, item.creator, item.note, o?.title, o?.creator, collection, item.genre, item.genre && mainGenre(item.genre), ...item.tags]
+    .filter((t): t is string => !!t)
+    .map(fold);
+  if (text.some((t) => t.includes(q))) return true;
+  const labels = labelsOf(item).map(fold);
+  const isLabel = (w: string) => w.length >= 4 && labels.some((l) => l.startsWith(w) || l.split(' ').some((x) => x.startsWith(w)) || `${l}s` === w);
+  return isLabel(q) || q.split(/\s+/).every((w) => text.some((t) => t.includes(w)) || isLabel(w));
 }
 
 /** Within a group (types, statuses, years) any chip matches; across groups all must. */
-export function applyFilters(items: Item[], f: Filters): Item[] {
+export function applyFilters(items: Item[], f: Filters, collectionOf: (item: Item) => string | undefined = () => undefined): Item[] {
   return items.filter(
     (item) =>
       (f.types.length === 0 || f.types.includes(kindOf(item))) &&
       (f.statuses.length === 0 || f.statuses.includes(item.status)) &&
       (f.years.length === 0 || f.years.includes(item.dateFinished.slice(0, 4))) &&
-      matchesQuery(item, f.query),
+      matchesQuery(item, f.query, f.query ? collectionOf(item) : undefined),
   );
 }
 

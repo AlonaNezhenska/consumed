@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { GENRES, genrePillsFor } from './genres';
+import { ALL_GENRES, GENRES, genreColor, genrePillsFor, inGenre, inkOn, mainGenre, searchGenres, subgenreOf } from './genres';
 
 describe('genre pills follow the type', () => {
   it('offers book genres for books and film genres for movies', () => {
@@ -11,7 +11,7 @@ describe('genre pills follow the type', () => {
   it('falls back to common genres, all from the shared list', () => {
     expect(genrePillsFor('other')).toHaveLength(8);
     for (const t of ['book', 'fanfiction', 'movie', 'series', 'game', 'podcast', 'article', 'course', 'album', 'other'])
-      for (const g of genrePillsFor(t)) expect(GENRES).toContain(g);
+      for (const g of genrePillsFor(t)) expect(ALL_GENRES).toContain(g);
   });
 });
 
@@ -31,10 +31,10 @@ describe('romance genres and your own', () => {
       setItem: (k: string, v: string) => void store.set(k, v),
     });
     const { addCustomGenre, loadCustomGenres } = await import('./genres');
-    addCustomGenre('Cozy mystery');
-    addCustomGenre('cozy mystery');
+    addCustomGenre('Solarpunk');
+    addCustomGenre('solarpunk');
     addCustomGenre('Fantasy');
-    expect(loadCustomGenres()).toEqual(['Cozy mystery']);
+    expect(loadCustomGenres()).toEqual(['Solarpunk']);
     vi.unstubAllGlobals();
   });
 });
@@ -94,5 +94,32 @@ describe('animated is a mark, not a genre', () => {
     const items = await d.items.toArray();
     expect(items.map((i) => [i.id, i.genre, i.animated])).toEqual([['a', 'Fantasy', true], ['b', undefined, true], ['c', 'Horror', undefined]]);
     await d.delete();
+  });
+});
+
+describe('subgenres', () => {
+  it('belong to a genre, and its genre includes them', () => {
+    expect(mainGenre('Cyberpunk')).toBe('Science fiction');
+    expect(mainGenre('Dark romance')).toBe('Romance');
+    expect(mainGenre('Romantasy')).toBe('Fantasy');
+    expect(subgenreOf('Romantasy')).toBe('Romantasy');
+    expect(subgenreOf('Fantasy')).toBeUndefined();
+    expect(inGenre('Cyberpunk', 'Science fiction')).toBe(true);
+    expect(inGenre('Science fiction', 'Cyberpunk')).toBe(false);
+  });
+  it('your own can stand under any genre', () => {
+    const own = [{ name: 'Solarpunk', color: '#22aa55', parent: 'Science fiction' }];
+    expect(mainGenre('solarpunk', own)).toBe('Science fiction');
+    expect(searchGenres('solar', own)).toEqual(['Solarpunk']);
+  });
+  it('get their own shade, with readable text on it', () => {
+    const shades = ['Science fiction', 'Cyberpunk', 'Dystopian', 'Space opera'].map((g) => genreColor(g, []));
+    expect(new Set(shades).size).toBe(4);
+    for (const s of shades) expect(inkOn(s)).toMatch(/^#/);
+  });
+  it('are found by other spellings, and guessed from a source', () => {
+    expect(searchGenres('sci-fi', [])[0]).toBe('Science fiction');
+    expect(searchGenres('rom', [])).toContain('Romance');
+    expect(guessGenre(['Cyberpunk', 'Science Fiction'])).toBe('Cyberpunk');
   });
 });

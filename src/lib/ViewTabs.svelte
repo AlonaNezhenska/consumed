@@ -1,17 +1,17 @@
 <script lang="ts">
   import { navigate, routeHash } from './router.svelte';
 
-  /** Shelf, Pile, Collections and Universes: four ways to see your things. */
-  let { current, pile = 0 }: { current: 'shelf' | 'pile' | 'collections' | 'universes'; pile?: number } = $props();
+  /** The Library's tabs: everything, what's waiting, what you put together, what's connected. */
+  let { current, pile = 0 }: { current: 'list' | 'pile' | 'collections' | 'universes'; pile?: number } = $props();
   const TABS = [
-    { id: 'shelf', label: 'Shelf', href: routeHash.shelf },
+    { id: 'list', label: 'All', href: routeHash.list },
     { id: 'pile', label: 'Pile', href: routeHash.pile },
     { id: 'collections', label: 'Collections', href: routeHash.collections },
     { id: 'universes', label: 'Universes', href: routeHash.universes },
   ] as const;
 </script>
 
-<nav class="tabs" aria-label="Ways to see your things">
+<nav class="tabs" aria-label="Library">
   {#each TABS as t (t.id)}
     <a
       href={t.href}
@@ -24,6 +24,7 @@
 <style>
   .tabs {
     display: inline-flex;
+    align-self: flex-start;
     flex-wrap: wrap;
     gap: var(--space-1);
     margin-bottom: var(--space-3);
@@ -31,6 +32,7 @@
     border-radius: var(--radius-lg, 1rem);
     background: var(--surface-2);
   }
+
 
   a {
     display: inline-flex;
@@ -54,8 +56,14 @@
     padding: 0 0.35rem;
     border-radius: var(--radius-pill);
     background: var(--accent);
-    color: var(--on-accent, #fff);
+    color: var(--accent-text);
     font-size: 0.75rem;
     text-align: center;
+  }
+  @media (max-width: 25rem) {
+    a {
+      padding: 0 var(--space-2);
+      font-size: var(--text-sm);
+    }
   }
 </style>

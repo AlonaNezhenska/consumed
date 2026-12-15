@@ -1,4 +1,4 @@
-import { pickGenre } from './helpers';
+import { openShelfView, pickGenre } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -20,20 +20,21 @@ async function noSideScroll(page: Page, label: string) {
 }
 
 test('reading now: notes and quotes, audiobooks, words read', async ({ page }) => {
+  // One long story from start to finish: about 25 seconds on a quiet machine.
+  test.setTimeout(90_000);
   await page.goto('/#/library');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
   const sheet = page.getByRole('dialog', { name: 'Add' });
   await sheet.getByLabel('Title').fill('Dune');
+  await sheet.getByText('More details').click();
   await sheet.locator('label.switch').click();
   await expect(sheet.getByRole('switch', { name: /Audiobook/ })).toBeChecked();
-  await sheet.getByText('More details').click();
   await sheet.getByRole('radio', { name: 'In progress' }).dispatchEvent('click');
   await sheet.getByLabel('Pages').fill('412');
   await expect(sheet.getByText('About 103,000 words')).toBeVisible();
-  await sheet.getByLabel('Category').fill('Science fiction');
+  await pickGenre(sheet, 'Science fiction');
   await noSideScroll(page, 'add sheet');
-  await pickGenre(sheet);
-  await sheet.getByRole('button', { name: 'Add to shelf' }).click();
+  await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet).toBeHidden();
 
   // "On the go" card → this book's notebook, which opens like a real one.
@@ -137,11 +138,12 @@ test('reading now: notes and quotes, audiobooks, words read', async ({ page }) =
 
   // Shelf: counted as read, unless audiobooks are left out.
   await page.goto('/#/shelf');
-  await expect(page.locator('.big').first()).toHaveText('103,000');
+  const totals = page.getByRole('region', { name: 'Totals' });
+  await expect(totals).toContainText('103,000 words read');
   await expect(page.getByRole('heading', { name: /Science fiction/ })).toBeVisible();
+  await totals.getByText('About these numbers').click();
   await page.getByRole('switch', { name: /Count audiobooks/ }).uncheck();
-  await expect(page.getByText('words read')).toBeVisible();
-  await expect(page.locator('.big').first()).toHaveText('0');
+  await expect(totals).not.toContainText('words read');
   await noSideScroll(page, 'shelf');
   await noViolations(page, 'shelf');
 });
@@ -154,19 +156,21 @@ test('shelf filters by type and AI setup is explained', async ({ page }) => {
     await sheet.getByLabel('Title').fill(title);
     await sheet.getByRole('radio', { name: type, exact: true }).dispatchEvent('click');
     await pickGenre(sheet);
-    await sheet.getByRole('button', { name: 'Add to shelf' }).click();
+    await sheet.getByRole('button', { name: 'Save' }).click();
     await expect(sheet).toBeHidden();
   }
   await page.goto('/#/shelf');
   const shelf = page.locator('.shelf');
   await expect(shelf.getByRole('link')).toHaveCount(3);
-  await page.getByRole('button', { name: /Book/ }).click();
-  await page.getByRole('button', { name: /Fan fiction/ }).click();
+  await openShelfView(page);
+  const view = page.getByRole('region', { name: 'View and filter' });
+  await view.getByRole('button', { name: /Book/ }).click();
+  await view.getByRole('button', { name: /Fan fiction/ }).click();
   await expect(shelf.getByRole('link')).toHaveCount(2);
-  await page.getByRole('button', { name: 'All' }).click();
+  await view.getByRole('button', { name: 'All' }).click();
   await expect(shelf.getByRole('link')).toHaveCount(3);
 
-  // AI sorting lives in Settings → Missing details now, not on the shelf.
+  // Gemma lives on the Missing details page, not on the shelf.
   await expect(page.getByRole('button', { name: /Sort into categories/ })).toHaveCount(0);
 
   await page.goto('/#/settings');

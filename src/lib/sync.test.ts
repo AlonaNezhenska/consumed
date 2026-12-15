@@ -123,3 +123,21 @@ describe('two-way file sync (M10)', () => {
     await testDb.delete();
   });
 });
+
+describe('the same thing added on two devices', () => {
+  it('becomes one, and links and collections follow it', async () => {
+    const { mergeLibraries: merge, realias } = await import('./sync');
+    const mine = makeItem({ title: 'Dune', updatedAt: 10 });
+    const theirs = makeItem({ title: 'Dune', updatedAt: 20, rating: 5 });
+    const sequel = makeItem({ title: 'Dune Messiah', links: [{ to: theirs.id, kind: 'prequel' }] });
+    theirs.links = [{ to: sequel.id, kind: 'sequel' }];
+    const r = merge([mine], [theirs, sequel]);
+    expect(r.merged).toHaveLength(2);
+    const dune = r.merged.find((i) => i.id === mine.id)!;
+    expect(dune.rating).toBe(5);
+    expect(dune.links).toEqual([{ to: sequel.id, kind: 'sequel' }]);
+    expect(r.merged.find((i) => i.id === sequel.id)!.links).toEqual([{ to: mine.id, kind: 'prequel' }]);
+    const [g] = realias([{ id: 'g', name: 'Dune', itemIds: [theirs.id, sequel.id], createdAt: 1, updatedAt: 1 }], r.aliases);
+    expect(g!.itemIds).toEqual([mine.id, sequel.id]);
+  });
+});

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { addItem, createGroup, linkItems, setCover, setMeta, unlinkItems } from './db';
   import { suggestName } from './groups';
-  import { ITEM_TYPES, TYPE_LABELS, today, type Item } from './model';
+  import { KIND_LABELS, kindOf, ITEM_TYPES, TYPE_LABELS, today, type Item } from './model';
   import { findByHint, hintKey, normTitle } from './meta';
   import { findCover } from './findCover';
   import { navigate, routeHash } from './router.svelte';
@@ -136,7 +136,7 @@
         <li>
           <span class="kind">{LINK_LABELS[l.kind]}</span>
           <a href={routeHash.item(l.other.id)} onclick={(e) => { e.preventDefault(); navigate(routeHash.item(l.other.id)); }}>{l.other.title}</a>
-          <span class="meta">{TYPE_LABELS[l.other.type]}{l.other.status === 'want' ? ' · want' : ''}</span>
+          <span class="meta">{KIND_LABELS[kindOf(l.other)]}{l.other.status === 'want' ? ' · want' : ''}</span>
           <button type="button" class="x" aria-label={`Remove link to ${l.other.title}`} disabled={busy} onclick={() => run(() => unlinkItems(item.id, l.other.id), `Unlinked “${l.other.title}”.`)}>✕</button>
         </li>
       {/each}
@@ -174,7 +174,7 @@
       {#if matches.length}
         <ul class="matches" aria-label="Matching items">
           {#each matches as m (m.id)}
-            <li><button type="button" disabled={busy} onclick={() => link(m)}>{m.title} <span class="meta">{TYPE_LABELS[m.type]}</span></button></li>
+            <li><button type="button" disabled={busy} onclick={() => link(m)}>{m.title} <span class="meta">{KIND_LABELS[kindOf(m)]}</span></button></li>
           {/each}
         </ul>
       {:else if query.trim()}

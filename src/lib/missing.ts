@@ -32,7 +32,7 @@ export function missingSummary(
     ['episodes', needsEpisodes, (k) => `${n(k, 'series', 'series')} without the number of episodes`],
     ['episode-length', (i) => i.type === 'series' && !i.minutes, (k) => `${n(k, 'series', 'series')} without an episode length`],
     ['animated', needsAnimated, (k) => `${n(k, 'film or series', 'films and series')} not marked animated or not`],
-    ['category', (i) => !i.genre || vagueGenre(i), (k) => `${n(k, 'thing', 'things')} without a category`],
+    ['category', (i) => !i.genre || vagueGenre(i), (k) => `${n(k, 'thing', 'things')} without a genre`],
     ['cover', (i) => !i.cover, (k) => `${n(k, 'thing', 'things')} without a cover`],
   ];
   const any = new Set<string>();
@@ -47,21 +47,3 @@ export function missingSummary(
   const ignoredItems = all.filter((i) => skip.has(i.id) && rules.some(([, test]) => test(i))).map((i) => i.id);
   return { lines, total: any.size, ignoredItems };
 }
-
-const DISMISS_KEY = 'consumed:missing-dismissed';
-
-/** The shelf notice stays hidden after "Ignore" until more things are missing than then. */
-export function noticeDismissedAt(): number {
-  const v = Number(localStorage.getItem(DISMISS_KEY));
-  return Number.isFinite(v) ? v : 0;
-}
-export function dismissNotice(total: number): void {
-  try {
-    localStorage.setItem(DISMISS_KEY, String(total));
-  } catch {
-    /* not remembered */
-  }
-}
-
-/** Asks Settings to scroll to the missing-details card when it opens. */
-export const GOTO_KEY = 'consumed:goto';

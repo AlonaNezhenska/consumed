@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { updateItem } from './db';
-  import { draftFromItem, draftToInput } from './draft';
-  import { STATUS_LABELS, today, type Item, type ItemStatus } from './model';
+  import { getItem, setStatus } from './db';
+  import { showToast } from './toasts.svelte';
+  import { STATUS_LABELS, type Item, type ItemStatus } from './model';
 
   /**
-   * Changing status in one tap, without opening Edit. Moving it on sets the
-   * date to today (started, finished…); that can still be changed in Edit.
+   * Changing status in one tap, without opening Edit, and Undo if it was a
+   * slip. Moving it on sets the date to today (started, finished…); going back
+   * to something you finished keeps the day you finished it.
    */
   interface Props {
     item: Item;
@@ -32,13 +33,20 @@
     if (busy || (status === item.status && rating === undefined)) return;
     busy = true;
     try {
-      const d = draftFromItem(item);
-      const moved = status !== item.status;
-      const saved = await updateItem(item.id, {
-        ...draftToInput({ ...d, status, ...(moved ? { dateFinished: today() } : {}), ...(rating !== undefined ? { rating } : {}) }),
-      });
-      onchanged(saved);
-      message = rating !== undefined ? `Rated ${rating} of 5.` : `Now: ${STATUS_LABELS[status]}.`;
+      const id = item.id;
+      const title = item.title;
+      const done = await setStatus(id, { status, ...(rating !== undefined ? { rating } : {}) });
+      if (!done) throw new Error('gone');
+      onchanged(done.saved);
+      showToast(rating !== undefined ? `Rated “${title}” ${rating} of 5` : `“${title}”: ${STATUS_LABELS[status]}`, {
+        label: 'Undo',
+        run: async () => {
+          await done.undo();
+          const back = await getItem(id);
+          if (back) onchanged(back);
+        },
+      }, 8000);
+      message = '';
     } catch {
       message = "Couldn't change that. Try again.";
     } finally {

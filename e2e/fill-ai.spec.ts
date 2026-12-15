@@ -24,18 +24,23 @@ test('Gemma suggests missing details and only approved ones are saved', async ({
   await page.goto('/#/settings');
   await page.locator('input[type=file][accept*=json]').setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup)) });
   await page.getByRole('button', { name: 'Import 1 item' }).click();
-  await page.reload();
+  await expect(page.locator('.toast')).toContainText('Imported 1 item');
+  await page.getByRole('link', { name: /Missing details \(1\)/ }).click();
 
   // Nothing is saved by asking.
-  await page.getByRole('button', { name: 'Ask gemma-4-31b-it' }).click();
+  await page.getByRole('button', { name: 'Ask Gemma' }).click();
   const review = page.getByRole('list', { name: 'Suggestions to approve' });
   await expect(review).toContainText('Obscure Cartoon Thing');
   expect(asked).toContain('models/gemma-4-31b-it:generateContent');
   expect(asked).toContain('needs: genre, episodes, minutes');
 
-  // Untick the episode count; keep the rest.
+  // Untick the episode count, correct the length; keep the rest.
   await review.getByRole('checkbox', { name: /Episodes/ }).uncheck();
-  await page.getByRole('button', { name: 'Apply 2 of 3' }).click();
+  await review.getByRole('textbox', { name: /^Minutes for/ }).fill('0');
+  await page.getByRole('button', { name: 'Save 2 of 3' }).click();
+  await expect(page.getByText(/doesn’t look right/)).toBeVisible();
+  await review.getByRole('textbox', { name: /^Minutes for/ }).fill('22');
+  await page.getByRole('button', { name: 'Save 2 of 3' }).click();
   await expect(page.getByText('Saved 2 details.')).toBeVisible();
 
   await page.goto('/#/shelf');

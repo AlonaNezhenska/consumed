@@ -16,6 +16,8 @@ Open **Settings → Sync across devices** to connect a single `consumed-sync.jso
 - **Untrusted input:** every sync file is size-limited (100 MB), schema-checked, allowlist-filtered, and re-validated item by item before anything is written to IndexedDB.
 - **Last-write-wins per item:** items are matched by `id` (or by `type + title + dateFinished` if added separately on two devices). Whichever copy has the newer `updatedAt` timestamp wins.
 - **Deletes sync too:** soft-deleted items (items in Recently deleted for 30 days) are included with their `deletedAt` timestamp so deleting an item on one device removes it on the other instead of bringing it back.
+- **Joined copies keep their links:** when the same thing was added on two devices, links and collections that pointed at either copy point at the one that stays.
+- **Collections, your own genres and universe names** are in the file too.
 - **No lock-in:** the sync file is standard consumed JSON, compatible with normal JSON backups.
 
 ## If a hosted sync backend is ever added later

@@ -4,8 +4,10 @@
   import type { Group } from './lib/groups';
   import type { Item } from './lib/model';
   import { emptyFilters, type Filters } from './lib/library';
-  import { goBack, goHome, navigate, routeHash, router, startRouter } from './lib/router.svelte';
+  import { goBack, navigate, routeHash, router, startRouter } from './lib/router.svelte';
   import AddSheet from './lib/AddSheet.svelte';
+  import MainBar from './lib/MainBar.svelte';
+  import TopMenu from './lib/TopMenu.svelte';
   import Library from './lib/Library.svelte';
   import HomeWall from './lib/HomeWall.svelte';
   import FilterBall from './lib/FilterBall.svelte';
@@ -14,6 +16,7 @@
   import ItemDetail from './lib/ItemDetail.svelte';
   import RecentlyDeleted from './lib/RecentlyDeleted.svelte';
   import Settings from './lib/Settings.svelte';
+  import MissingDetails from './lib/MissingDetails.svelte';
   import YearView from './lib/YearView.svelte';
   import Shelf from './lib/Shelf.svelte';
   import Collections from './lib/Collections.svelte';
@@ -30,7 +33,7 @@
   import { loadBackupPrefs, saveBackupPrefs, shouldRemind, snoozeMonth } from './lib/backup';
   import { postWidgetSnapshot } from './lib/widget';
   import { getSavedSyncHandle, loadSyncPrefs, syncWithHandle } from './lib/fileSync';
-  import { account, cloudStatus, startAccounts } from './lib/cloud/account.svelte';
+  import { account, startAccounts } from './lib/cloud/account.svelte';
   import { cloudSync } from './lib/cloud/cloudSync';
 
   let items = $state<Item[] | null>(null);
@@ -210,15 +213,21 @@
         row?.focus({ preventScroll: true });
       } else if (route.name === 'item' && !route.edit) {
         document.querySelector<HTMLElement>('.detail .title')?.focus({ preventScroll: true });
-      } else if (route.name === 'deleted' || route.name === 'settings' || route.name === 'year') {
+      } else if (route.name === 'deleted' || route.name === 'settings' || route.name === 'missing' || route.name === 'year') {
         document.getElementById('page-heading')?.focus({ preventScroll: true });
       }
     });
   });
 
   const title = $derived(
-    router.route.name === 'list' ? 'Library' : router.route.name === 'deleted' ? 'Recently deleted' : router.route.name === 'settings' ? 'Settings' : router.route.name === 'year' ? 'Your year' : router.route.name === 'shelf' ? 'Your shelf' : router.route.name === 'pile' ? 'Your pile' : router.route.name === 'collections' ? 'Collections' : router.route.name === 'universes' ? 'Universes' : router.route.name === 'notebook' || router.route.name === 'notebooks' ? 'Notebook' : router.route.name === 'item' ? (router.route.edit ? 'Edit' : 'Details') : 'consumed',
+    router.route.name === 'list' ? 'Library' : router.route.name === 'deleted' ? 'Recently deleted' : router.route.name === 'settings' ? 'Settings' : router.route.name === 'missing' ? 'Missing details' : router.route.name === 'year' ? 'Your year' : router.route.name === 'shelf' ? 'Shelf' : router.route.name === 'pile' || router.route.name === 'collections' || router.route.name === 'universes' ? 'Library' : router.route.name === 'notebook' || router.route.name === 'notebooks' ? 'Notebook' : router.route.name === 'item' ? (router.route.edit ? 'Edit' : 'Details') : 'consumed',
   );
+
+  /** The places in the bottom bar (and the Library's tabs): no Back button, the same top bar. */
+  const MAIN_PAGES = ['home', 'list', 'shelf', 'pile', 'collections', 'universes', 'notebooks'];
+  const isMain = $derived(MAIN_PAGES.includes(router.route.name));
+  /** Forms and the page editor need the room (and their own buttons) at the bottom. */
+  const showBar = $derived(!(router.route.name === 'item' && router.route.edit) && router.route.name !== 'notebook');
 
   function open(item: Item) {
     lastOpened = item.id;
@@ -307,45 +316,19 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<header class="top" class:sub={router.route.name !== 'home' && router.route.name !== 'list'} bind:clientHeight={headerHeight}>
-  {#if router.route.name !== 'home'}
-    <!-- From a single item or notebook, Back is one step; from any main page it's straight home. -->
-    <button type="button" class="back" onclick={() => (router.route.name === 'item' || router.route.name === 'notebook' ? goBack() : goHome())} aria-label={router.route.name === 'list' ? 'Home' : 'Back'}>
-      <span aria-hidden="true">‹</span> {router.route.name === 'list' ? 'Home' : 'Back'}
-    </button>
-  {/if}
-  {#if router.route.name === 'home' || router.route.name === 'list'}
-    <h1>{router.route.name === 'list' ? 'Library' : 'consumed'}</h1>
-    {#if router.route.name === 'home'}
-      <a class="icon-btn shelf-btn" href={routeHash.list} onclick={(e) => { e.preventDefault(); navigate(routeHash.list); }}>
-        <span aria-hidden="true">☰</span><span class="visually-hidden">Library</span>
-      </a>
-    {:else}
-      <a class="icon-btn shelf-btn" href={routeHash.home()} onclick={(e) => { e.preventDefault(); navigate(routeHash.home()); }}>
-        <span aria-hidden="true">✦</span><span class="visually-hidden">Home</span>
-      </a>
-    {/if}
+<header class="top" class:sub={!isMain} bind:clientHeight={headerHeight}>
+  {#if isMain}
+    <h1 id="page-heading" tabindex="-1">{title}</h1>
     {#if router.route.name === 'home' && items && items.length > 0}
       <button type="button" class="icon-btn" aria-pressed={homeListMode} onclick={() => (homeListMode = !homeListMode)}>
         <span aria-hidden="true">{homeListMode ? '◎' : '▤'}</span><span class="visually-hidden">Plain list</span>
       </button>
     {/if}
-    <a class="icon-btn" href={routeHash.shelf} onclick={(e) => { e.preventDefault(); navigate(routeHash.shelf); }}>
-      <span aria-hidden="true">📚</span><span class="visually-hidden">Your shelf</span>
-    </a>
-    <a class="icon-btn" href={routeHash.notebooks} onclick={(e) => { e.preventDefault(); navigate(routeHash.notebooks); }}>
-      <span aria-hidden="true">📔</span><span class="visually-hidden">Notebook</span>
-    </a>
-    <a class="icon-btn" href={routeHash.year} onclick={(e) => { e.preventDefault(); navigate(routeHash.year); }}>
-      <span aria-hidden="true">▦</span><span class="visually-hidden">Your year</span>
-    </a>
-    <a class="icon-btn" href={routeHash.settings} onclick={(e) => { e.preventDefault(); navigate(routeHash.settings); }} title={account.email ? `Signed in as ${account.email}` : undefined}>
-      <span aria-hidden="true">⚙</span><span class="visually-hidden">Settings{account.email ? ` (signed in as ${account.email})` : ''}</span>
-      {#if account.email}
-        <span class="who-badge" data-state={cloudStatus.state} aria-hidden="true" data-testid="account-badge">{account.email.charAt(0).toUpperCase()}</span>
-      {/if}
-    </a>
+    <TopMenu />
   {:else}
+    <button type="button" class="back" onclick={() => goBack()}>
+      <span aria-hidden="true">‹</span> Back
+    </button>
     <h1 id="page-heading" tabindex="-1">{title}</h1>
     <span aria-hidden="true"></span>
   {/if}
@@ -407,6 +390,7 @@
     <h2 class="visually-hidden">Your library</h2>
     <Library
       {items}
+      groups={stacks}
       bind:filters
       deletedCount={deleted.length}
       {celebrate}
@@ -437,6 +421,7 @@
           onsaved={onedited}
           ondelete={remove}
           library={items ?? []}
+          groups={stacks}
           onchanged={() => void refresh(true)}
         />
       {/key}
@@ -466,23 +451,15 @@
     {:else}
       <p class="message">Opening…</p>
     {/if}
+  {:else if router.route.name === 'missing'}
+    <MissingDetails {items} onopen={open} onchanged={() => refresh(true)} />
   {:else if router.route.name === 'settings'}
     <Settings all={[...items, ...deleted]} onimported={refresh} />
   {/if}
 </main>
 
-{#if router.route.name === 'list' || router.route.name === 'home'}
-  {#if router.route.name === 'home'}
-    {#if !filterOpen}
-      <button type="button" class="fab fab-round" onclick={() => sheet.open()} aria-keyshortcuts="N">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg><span class="visually-hidden">Add</span>
-      </button>
-    {/if}
-  {:else}
-    <button type="button" class="fab" onclick={() => sheet.open()} aria-keyshortcuts="N">
-      <span aria-hidden="true">＋</span> Add
-    </button>
-  {/if}
+{#if showBar}
+  <MainBar onadd={() => sheet.open()} hidden={router.route.name === 'home' && filterOpen} />
 {/if}
 
 {#if showOpening && items !== null}
@@ -559,11 +536,6 @@
     text-align: center;
   }
 
-  .shelf-btn {
-    margin-left: auto;
-    margin-right: 0;
-  }
-
   .memory {
     display: flex;
     gap: var(--space-3);
@@ -590,50 +562,10 @@
     place-items: center;
     width: var(--target);
     height: var(--target);
-    margin-right: calc(-1 * var(--space-2));
     border-radius: var(--radius-pill);
     color: var(--text-muted);
     font-size: 1.4rem;
     text-decoration: none;
-  }
-
-  .icon-btn:has(.who-badge) {
-    position: relative;
-  }
-
-  .who-badge {
-    position: absolute;
-    right: 2px;
-    bottom: 2px;
-    display: grid;
-    place-items: center;
-    width: 1.15rem;
-    height: 1.15rem;
-    border: 2px solid var(--bg);
-    border-radius: 50%;
-    background: var(--accent);
-    color: var(--accent-text);
-    font-size: 0.65rem;
-    font-weight: 800;
-    line-height: 1;
-  }
-
-  /* A ring shows the sync: pulsing while it runs, red if it failed. */
-  .who-badge[data-state='syncing'] {
-    box-shadow: 0 0 0 2px var(--accent);
-    animation: who-pulse 1.2s ease-in-out infinite;
-  }
-
-  .who-badge[data-state='error'] {
-    box-shadow: 0 0 0 2px var(--danger);
-  }
-
-  @keyframes who-pulse {
-    50% { box-shadow: 0 0 0 4px transparent; }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .who-badge[data-state='syncing'] { animation: none; }
   }
 
   button.icon-btn {
@@ -643,18 +575,6 @@
     font: inherit;
     font-size: 1.4rem;
     cursor: pointer;
-  }
-
-  /* Small phones: slightly narrower icons so the logo never runs into them. */
-  @media (max-width: 400px) {
-    .top:not(.sub) {
-      padding-inline: var(--space-3);
-    }
-    .icon-btn,
-    button.icon-btn {
-      width: 2.5rem;
-      font-size: 1.25rem;
-    }
   }
 
   .icon-btn[aria-pressed='true'] {
@@ -732,48 +652,4 @@
     cursor: pointer;
   }
 
-  .fab {
-    position: fixed;
-    left: 50%;
-    bottom: calc(var(--space-5) + env(safe-area-inset-bottom));
-    transform: translateX(-50%);
-    z-index: 20;
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: calc(var(--target) + 0.5rem);
-    padding: 0 var(--space-6);
-    border: 0;
-    border-radius: var(--radius-pill);
-    background: var(--accent);
-    color: var(--accent-text);
-    font-size: var(--text-md);
-    font-weight: 700;
-    box-shadow: var(--shadow);
-    cursor: pointer;
-  }
-
-  /* Home: just a round + in the bottom centre. */
-  .fab.fab-round {
-    width: 3.75rem;
-    height: 3.75rem;
-    min-height: 0;
-    padding: 0;
-    justify-content: center;
-    border-radius: 50%;
-  }
-
-  .fab.fab-round svg {
-    width: 1.6rem;
-    height: 1.6rem;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2.4;
-    stroke-linecap: round;
-  }
-
-  .fab span {
-    font-size: 1.25rem;
-    line-height: 1;
-  }
 </style>

@@ -1,6 +1,5 @@
 <script lang="ts">
-  import { setSeasons, updateItem } from './db';
-  import { draftFromItem, draftToInput } from './draft';
+  import { setSeasons, setStatus } from './db';
   import { MAX_EPISODES, nextUp, progressOf, seasonLabel, seasonNumber, toggleEpisode, toggleSeason, watchedUpTo, type Season } from './episodes';
   import { lookupSetting } from './lookupSetting.svelte';
   import type { Item } from './model';
@@ -41,8 +40,8 @@
   async function statusFollow(list: Season[]) {
     const p = progressOf(list);
     if (item.status === 'want' && p.watched > 0) {
-      const saved = await updateItem(item.id, { ...draftToInput({ ...draftFromItem(item), status: 'in_progress' }), seasons: list });
-      onchanged(saved);
+      const r = await setStatus(item.id, { status: 'in_progress' });
+      if (r) onchanged(r.saved);
     }
   }
 
@@ -67,8 +66,8 @@
   }
 
   async function markFinished() {
-    const saved = await updateItem(item.id, { ...draftToInput({ ...draftFromItem(item), status: 'finished' }), seasons });
-    onchanged(saved);
+    const r = await setStatus(item.id, { status: 'finished' });
+    if (r) onchanged(r.saved);
     message = 'Marked as finished.';
   }
 
