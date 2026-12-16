@@ -87,6 +87,41 @@ export function groupIndex(groups: readonly Group[]): Map<string, Group> {
   return m;
 }
 
+/** A collection as it stands on one shelf: all of it, or only the part that belongs there. */
+export interface Stack {
+  group: Group;
+  /** What this stack holds, in the collection's order. */
+  ids: string[];
+  /** Part of the collection stands on another shelf. */
+  part: boolean;
+}
+
+/**
+ * Where collections stand: the first shown member of each stack → the stack.
+ * With `shelfOf`, a collection whose finished things belong on different
+ * shelves gets a stack on each, holding only what belongs there.
+ */
+export function standStacks(
+  groups: readonly Group[],
+  finishedIds: ReadonlySet<string>,
+  shownIds: ReadonlySet<string>,
+  shelfOf?: (id: string) => string,
+): Map<string, Stack> {
+  const out = new Map<string, Stack>();
+  const add = (group: Group, ids: string[], part: boolean) => {
+    const first = ids.find((id) => shownIds.has(id));
+    if (first) out.set(first, { group, ids, part });
+  };
+  for (const g of groups) {
+    if (g.deletedAt) continue;
+    // Decided by everything finished, not by what the filters show, so a stack doesn't change size while filtering.
+    const shelves = new Set(shelfOf ? g.itemIds.filter((id) => finishedIds.has(id)).map(shelfOf) : []);
+    if (shelves.size < 2) add(g, g.itemIds, false);
+    else for (const s of shelves) add(g, g.itemIds.filter((id) => shelfOf!(id) === s), true);
+  }
+  return out;
+}
+
 /** Last write wins per group, like items. Returns what to save locally and whether the file needs writing. */
 export function mergeGroups(local: readonly Group[], remote: readonly Group[]): { merged: Group[]; toSave: Group[]; remoteChanged: boolean } {
   const byId = new Map(local.map((g) => [g.id, g]));

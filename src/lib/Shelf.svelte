@@ -20,7 +20,7 @@
   import DecorPanel from './decor/DecorPanel.svelte';
   import GroupView from './GroupView.svelte';
   import { addToGroup, combineGroups, createGroup } from './db';
-  import { groupIndex, suggestName, type Group } from './groups';
+  import { groupIndex, standStacks, suggestName, type Group, type Stack } from './groups';
   import { genreColor, inkOn, loadCustomGenreList, mainGenre, subgenreOf } from './genres';
   import { missingSummary } from './missing';
   import { missingIgnore } from './missingIgnore.svelte';
@@ -178,27 +178,21 @@
   const hasReading = $derived(shown.some((i) => i.type === 'book' || i.type === 'fanfiction' || i.type === 'article'));
   const hasWatching = $derived(shown.some((i) => i.type === 'movie' || i.type === 'series'));
 
-  // --- Groups: the members stand as one stack, where the first one shown would be ---
+  // --- Groups: the members stand as a stack, where the first one shown would be.
+  // On genre shelves a collection has a stack on every shelf it has things for. ---
   const byItem = $derived(groupIndex(stacks));
-  const stackAt = $derived.by(() => {
-    const shownIds = new Set(shown.map((i) => i.id));
-    const lead = new Map<string, Group>();
-    for (const g of stacks) {
-      if (g.deletedAt) continue;
-      const first = g.itemIds.find((id) => shownIds.has(id));
-      if (first) lead.set(first, g);
-    }
-    return lead;
-  });
+  const genreShelf = (i: Item | undefined) => (i?.genre?.trim() ? mainGenre(i.genre, custom) : '');
+  const shownIdSet = $derived(new Set(shown.map((i) => i.id)));
+  const doneIds = $derived(new Set(done.map((i) => i.id)));
+  const stackAt = $derived(standStacks(stacks, doneIds, shownIdSet, groupBy === 'genre' ? (id) => genreShelf(itemById.get(id)) : undefined));
   const visible = $derived(shown.filter((i) => !byItem.has(i.id) || stackAt.has(i.id)));
   const itemById = $derived(new Map(items.map((i) => [i.id, i])));
-  const membersOf = (g: Group) => g.itemIds.map((id) => itemById.get(id)).filter((i): i is Item => !!i && !i.deletedAt);
+  const membersOf = (s: Stack) => s.ids.map((id) => itemById.get(id)).filter((i): i is Item => !!i && !i.deletedAt);
   /** Books on a shelf, counting each one inside a collection's stack (only those the filters show). */
-  const shownIdSet = $derived(new Set(shown.map((i) => i.id)));
   const bookCount = (list: Item[]) =>
     list.reduce((n, i) => {
-      const g = stackAt.get(i.id);
-      return n + (g ? g.itemIds.filter((id) => shownIdSet.has(id)).length : 1);
+      const s = stackAt.get(i.id);
+      return n + (s ? s.ids.filter((id) => shownIdSet.has(id)).length : 1);
     }, 0);
 
   let openGroupId = $state<string | null>(null);
@@ -218,13 +212,13 @@
   let groupName = $state('');
   let groupMessage = $state('');
   const chosenItems = $derived(chosen.flatMap((id) => (stackAt.get(id) ? membersOf(stackAt.get(id)!) : itemById.get(id) ? [itemById.get(id)!] : [])));
-  const chosenStacks = $derived(chosen.map((id) => stackAt.get(id)).filter((g): g is Group => !!g));
+  const chosenStacks = $derived([...new Set(chosen.map((id) => stackAt.get(id)?.group).filter((g): g is Group => !!g))]);
   const choose = (id: string) => (chosen = chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
 
   // --- Right-click menu on a thing or a stack ---
-  let menuAt = $state<{ id: string; stack: Group | null; x: number; y: number } | null>(null);
+  let menuAt = $state<{ id: string; stack: Stack | null; x: number; y: number } | null>(null);
   let menuEl = $state<HTMLUListElement>();
-  async function openMenu(e: MouseEvent | PointerEvent, id: string, stack: Group | null = null) {
+  async function openMenu(e: MouseEvent | PointerEvent, id: string, stack: Stack | null = null) {
     e.preventDefault();
     if (bookDrag || decorating) return; // a touch hold is a drag, not a menu
     menuAt = { id, stack, x: Math.min(e.clientX, window.innerWidth - 230), y: Math.min(e.clientY, window.innerHeight - 200) };
@@ -309,7 +303,7 @@
     }
     const map = new Map<string, Item[]>();
     const keyOf = (i: Item) =>
-      groupBy === 'genre' ? (i.genre?.trim() ? mainGenre(i.genre, custom) : '') : groupBy === 'year' ? i.dateFinished.slice(0, 4) : kindOf(i);
+      groupBy === 'genre' ? genreShelf(i) : groupBy === 'year' ? i.dateFinished.slice(0, 4) : kindOf(i);
     for (const i of newestFirst) {
       const k = keyOf(i);
       map.set(k, [...(map.get(k) ?? []), i]);
@@ -417,7 +411,7 @@
   function groupUnder(x: number, y: number, self: string): string | null {
     const el = document.elementsFromPoint(x, y).map((n) => (n as HTMLElement).closest<HTMLElement>('[data-group]')).find(Boolean);
     const g = el?.dataset.group ?? null;
-    return g && g !== stackAt.get(self)?.id ? g : null;
+    return g && g !== stackAt.get(self)?.group.id ? g : null;
   }
 
   function itemUnder(x: number, y: number, self: string): string | null {
@@ -438,7 +432,7 @@
   async function joinItem(dragged: string, onto: string) {
     const target = itemById.get(onto);
     if (!target) return;
-    const own = stackAt.get(dragged);
+    const own = stackAt.get(dragged)?.group;
     try {
       if (own) {
         await addToGroup(own.id, [onto]);
@@ -469,9 +463,11 @@
     if (!target) return;
     const own = stackAt.get(dragged);
     try {
-      if (own) await combineGroups(into, own.id);
+      // Only part of a collection was dragged: only that part moves.
+      if (own?.part) await addToGroup(into, own.ids);
+      else if (own) await combineGroups(into, own.group.id);
       else await addToGroup(into, [dragged]);
-      say(own ? `Put “${own.name}” into “${target.name}”.` : `Added “${itemById.get(dragged)?.title ?? 'it'}” to “${target.name}”.`);
+      say(own?.part ? `Moved ${membersOf(own).length} from “${own.group.name}” to “${target.name}”.` : own ? `Put “${own.group.name}” into “${target.name}”.` : `Added “${itemById.get(dragged)?.title ?? 'it'}” to “${target.name}”.`);
       onchanged();
     } catch {
       say("Couldn't add that. Try again.");
@@ -960,16 +956,16 @@
                 >
                   {#if stack}
                     {@const ms = membersOf(stack)}
-                    {@const coverOf = stack.cover ? null : (stack.coverFrom ? itemById.get(stack.coverFrom) : ms[0]) ?? null}
+                    {@const coverOf = stack.group.cover ? null : (ms.find((m) => m.id === stack.group.coverFrom) ?? ms[0]) ?? null}
                     <button
                       type="button"
                       class="book stack-btn"
                       class:chosen={isChosen}
-                      class:drop-here={dropGroup === stack.id}
-                      data-group={stack.id}
+                      class:drop-here={dropGroup === stack.group.id}
+                      data-group={stack.group.id}
                       aria-pressed={selecting ? isChosen : undefined}
                       style:--c={`var(--type-${(coverOf ?? item).type})`}
-                      onclick={(e) => { if (justDragged) return; if (selecting) choose(item.id); else if (!decorating) void showGroup(stack, e.currentTarget); }}
+                      onclick={(e) => { if (justDragged) return; if (selecting) choose(item.id); else if (!decorating) void showGroup(stack.group, e.currentTarget); }}
                       oncontextmenu={(e) => openMenu(e, item.id, stack)}
                     ondragstart={(e) => e.preventDefault()}
                       onpointerdown={(e) => bookDown(e, item, id)}
@@ -982,7 +978,7 @@
                         {#each ms.filter((m) => m.id !== coverOf?.id).slice(0, 2) as b, k (b.id)}
                           <span class="behind" style:--k={k + 1}><MediaObject of={b} type={b.type} title={b.title} cover={b.cover} seed={b.id} /></span>
                         {/each}
-                        <span class="front"><MediaObject of={coverOf ?? item} type={(coverOf ?? item).type} title={stack.name} cover={stack.cover ?? coverOf?.cover} seed={stack.id} /></span>
+                        <span class="front"><MediaObject of={coverOf ?? item} type={(coverOf ?? item).type} title={stack.group.name} cover={stack.group.cover ?? coverOf?.cover} seed={stack.group.id} /></span>
                         {#if !decorating && !selecting}
                           <span class="fan" style:--n={Math.min(ms.length, 6)}>
                             {#each ms.slice(0, 6) as f, k (f.id)}
@@ -991,8 +987,8 @@
                           </span>
                         {/if}
                       </span>
-                      <span class="caption">{stack.name}</span>
-                      <span class="visually-hidden">, a collection of {ms.length}: {ms.map((m) => m.title).join(', ')}.{selecting ? '' : ' Opens the collection.'}</span>
+                      <span class="caption">{stack.group.name}</span>
+                      <span class="visually-hidden">, {stack.part ? `${ms.length} of the ${stack.group.itemIds.length} in this collection` : `a collection of ${ms.length}`}: {ms.map((m) => m.title).join(', ')}.{selecting ? '' : stack.part ? ' Opens the whole collection.' : ' Opens the collection.'}</span>
                       <span class="badge count-badge" class:digital={!PAPER.has((coverOf ?? item).type)} aria-hidden="true">{#if PAPER.has((coverOf ?? item).type)}{ms.length}{:else}{String(ms.length).padStart(3, '0')}{/if}</span>
                     </button>
                   {:else}
@@ -1068,9 +1064,9 @@
     {@const m = menuAt}
     {@const it = itemById.get(m.id)}
     {@const picked = chosen.includes(m.id)}
-    <ul class="shelf-menu" role="menu" aria-label={`Actions for ${m.stack?.name ?? it?.title ?? 'this'}`} bind:this={menuEl} onkeydown={menuKey} style:left={`${m.x}px`} style:top={`${m.y}px`}>
+    <ul class="shelf-menu" role="menu" aria-label={`Actions for ${m.stack?.group.name ?? it?.title ?? 'this'}`} bind:this={menuEl} onkeydown={menuKey} style:left={`${m.x}px`} style:top={`${m.y}px`}>
       {#if !selecting}
-        <li role="none"><button type="button" role="menuitem" tabindex="-1" onclick={() => menuDo(() => { const el = document.querySelector<HTMLElement>(`[data-item="${CSS.escape(m.id)}"] .book`); if (m.stack && el) void showGroup(m.stack, el); else if (it) onopen(it); })}>{m.stack ? 'Open collection' : 'Open'}</button></li>
+        <li role="none"><button type="button" role="menuitem" tabindex="-1" onclick={() => menuDo(() => { const el = document.querySelector<HTMLElement>(`[data-item="${CSS.escape(m.id)}"] .book`); if (m.stack && el) void showGroup(m.stack.group, el); else if (it) onopen(it); })}>{m.stack ? 'Open collection' : 'Open'}</button></li>
         <li role="none"><button type="button" role="menuitem" tabindex="-1" onclick={() => menuDo(() => selectSeveral(m.id))}>Select several…</button></li>
       {:else}
         <li role="none"><button type="button" role="menuitem" tabindex="-1" onclick={() => menuDo(() => choose(m.id))}>{picked ? 'Leave this out' : 'Choose this too'}</button></li>

@@ -63,7 +63,7 @@ Your own genres and the names you gave universes travel in backups and sync as `
 
 On screen these are **collections**; only the code says groups.
 
-Things that stand together on the shelf as one stack, like *Adventure Time*, *Distant Lands* and *Fionna and Cake*. Stored in their own table (`groups`, since schema 3) and carried in backups and sync files. See `src/lib/groups.ts`.
+Things that stand together on the shelf as one stack, like *Adventure Time*, *Distant Lands* and *Fionna and Cake*. Stored in their own table (`groups`, since schema 3) and carried in backups and sync files. See `src/lib/groups.ts`. On genre shelves one group can stand as several stacks, one per genre its finished members have; nothing extra is stored for that (`standStacks`).
 
 | Field | Type | Required | Notes |
 |---|---|---|---|

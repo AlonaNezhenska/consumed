@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
-import { addItem } from './helpers';
+import { addItem, openShelfView, pickGenre } from './helpers';
 
 test('group things on the shelf, open the group, divide it, combine it and ungroup', async ({ page }) => {
   await page.goto('/#/library');
@@ -69,4 +69,62 @@ test('linked things can be grouped from an item page', async ({ page }) => {
   await expect(conn).toContainText('Made the collection “Dune”');
   await page.goto('/#/shelf');
   await expect(page.getByRole('button', { name: /^Dune.*a collection of 2/ })).toBeVisible();
+});
+
+test('a collection with several genres stands on each genre shelf with its own share', async ({ page }) => {
+  await page.goto('/#/library');
+  const things: [string, string][] = [['Delta One', 'Horror'], ['Delta Two', 'Fantasy'], ['Delta Three', 'Horror'], ['Echo One', 'Fantasy'], ['Echo Two', 'Fantasy']];
+  for (const [title, genre] of things) {
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    const sheet = page.getByRole('dialog', { name: 'Add' });
+    await sheet.getByLabel('Title').fill(title);
+    await pickGenre(sheet, genre);
+    await sheet.getByRole('button', { name: 'Save' }).click();
+    await expect(sheet).toBeHidden();
+  }
+  await page.goto('/#/shelf');
+  for (const name of ['Delta', 'Echo']) {
+    await page.getByRole('button', { name: /Make a collection/ }).click();
+    for (const [t] of things.filter(([t]) => t.startsWith(name))) await page.getByRole('link', { name: new RegExp(`^${t}`) }).click();
+    const bar = page.getByRole('region', { name: 'Make a collection' });
+    await bar.getByLabel('Name for the collection').fill(name);
+    await bar.getByRole('button', { name: 'Make the collection' }).click();
+    await expect(page.getByRole('button', { name: new RegExp(`^${name}`) }).first()).toBeVisible();
+  }
+
+  const shelf = (name: string) => page.getByRole('region', { name: new RegExp(`^${name}`) });
+  const horror = shelf('Horror').getByRole('button', { name: /^Delta.*2 of the 3 in this collection: Delta One, Delta Three/ });
+  const fantasy = shelf('Fantasy').getByRole('button', { name: /^Delta.*1 of the 3 in this collection: Delta Two/ });
+  await expect(horror).toBeVisible();
+  await expect(fantasy).toBeVisible();
+  await expect(shelf('Horror').locator('h2 .count')).toHaveText('2');
+  await expect(shelf('Fantasy').locator('h2 .count')).toHaveText('3');
+
+  // Opening either one shows the whole collection.
+  await fantasy.click();
+  const view = page.getByRole('dialog', { name: 'Delta' });
+  await expect(view.getByRole('list', { name: 'In Delta' }).getByRole('listitem')).toHaveCount(3);
+  await page.keyboard.press('Escape');
+  await expect(view).toBeHidden();
+
+  // Shelves by year: one stack again.
+  await openShelfView(page);
+  await page.getByLabel('Shelves by').selectOption('year');
+  await expect(page.getByRole('button', { name: /^Delta.*a collection of 3/ })).toHaveCount(1);
+  await page.getByLabel('Shelves by').selectOption('genre');
+  await openShelfView(page);
+
+  // Dragging one stack into another collection takes only what's in that stack.
+  const echo = shelf('Fantasy').getByRole('button', { name: /^Echo/ });
+  await echo.scrollIntoViewIfNeeded();
+  const a = (await fantasy.boundingBox())!;
+  const b = (await echo.boundingBox())!;
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 3);
+  await page.mouse.down();
+  await page.mouse.move(a.x + a.width / 2 + 12, a.y + a.height / 3, { steps: 3 });
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(page.getByText('Moved 1 from “Delta” to “Echo”.')).toBeVisible();
+  await expect(shelf('Fantasy').getByRole('button', { name: /^Echo.*a collection of 3/ })).toBeVisible();
+  await expect(shelf('Horror').getByRole('button', { name: /^Delta.*a collection of 2/ })).toBeVisible();
 });
