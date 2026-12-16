@@ -7,7 +7,7 @@ Accounts are optional, and your library never leaves your device unless you sign
 | Risk | How |
 |---|---|
 | Script injection from stored or imported text | All text is rendered as text (Svelte `{value}`), never as HTML. `src/lib/safety.test.ts` fails the build if `{@html}`, `innerHTML`, `eval` or similar appear in the source |
-| A malicious import file | Treated as untrusted ([src/lib/portability.ts](../src/lib/portability.ts)): 100 MB limit, strict JSON shape, unknown fields reject the item, every item re-validated, nothing saved until you confirm the preview. Error messages never echo the file. Tested with a hostile file in `portability.test.ts` |
+| A malicious import file | Treated as untrusted ([src/lib/portability.ts](../src/lib/portability.ts)): 100 MB limit, strict JSON or CSV shape, unknown fields reject the item, every item re-validated, nothing saved until you confirm the preview, and nothing you already have is replaced unless you tick it. Error messages never echo the file. Tested with a hostile file in `portability.test.ts` |
 | Spreadsheet formula injection from CSV export | Cells starting with `= + - @`, tab or carriage return get a leading `'` |
 | Third-party scripts and tracking | None. No CDN, no analytics, no web fonts. Scripts, styles and images only from our own origin |
 | Search (off by default) | Only the typed text is sent, without cookies or referrer. Every source's response is parsed field by field with length limits into one shape ([src/lib/search](../src/lib/search)); dates, ids and links are checked against strict patterns. Covers only from allowlisted HTTPS hosts (including after redirects), only JPEG/PNG/WebP up to 2 MB, stored locally |

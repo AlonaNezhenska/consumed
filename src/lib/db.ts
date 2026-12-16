@@ -413,6 +413,43 @@ export async function fillEmpty(fills: readonly { id: string; patch: Partial<Ite
   return n;
 }
 
+export interface Replaced { id: string; key: keyof Item; from: unknown; to: unknown }
+
+/**
+ * Replaces details on things already here, after someone chose to (from an import).
+ * All or nothing. Returns what it replaced, so it can be undone.
+ */
+export async function replaceDetails(changes: readonly { id: string; key: keyof Item; to: unknown }[], database: ConsumedDB = db): Promise<Replaced[]> {
+  const byId = new Map<string, { key: keyof Item; to: unknown }[]>();
+  for (const { id, key, to } of changes) byId.set(id, [...(byId.get(id) ?? []), { key, to }]);
+  const done: Replaced[] = [];
+  await database.transaction('rw', database.items, async () => {
+    for (const [id, list] of byId) {
+      const mine = await database.items.get(id);
+      if (!mine || mine.deletedAt) continue;
+      const next: Record<string, unknown> = { ...mine, updatedAt: Date.now() };
+      for (const { key, to } of list) {
+        if (to === undefined) delete next[key];
+        else next[key] = to;
+      }
+      const check = validateItem(next as unknown as ItemInput);
+      if (!check.ok) throw new ValidationError(check.errors);
+      await database.items.put(next as unknown as Item);
+      done.push(...list.map(({ key, to }) => ({ id, key, from: mine[key], to })));
+    }
+  });
+  return done;
+}
+
+/** Puts back what replaceDetails changed, except what has been edited since. */
+export async function undoReplace(done: readonly Replaced[], database: ConsumedDB = db): Promise<number> {
+  const back: { id: string; key: keyof Item; to: unknown }[] = [];
+  for (const { id, key, from, to } of done) {
+    if ((await database.items.get(id))?.[key] === to) back.push({ id, key, to: from });
+  }
+  return new Set((await replaceDetails(back, database)).map((d) => d.id)).size;
+}
+
 /**
  * Applies merged items from a two-way sync in a single transaction.
  * Unlike importItems, this can update existing items and sync soft-deletes.

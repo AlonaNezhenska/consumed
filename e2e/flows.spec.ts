@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { addItem, fromMenu, openShelfView, pickGenre, toast } from './helpers';
@@ -223,4 +224,28 @@ test('link two items by hand, and the link reads right from both', async ({ page
   await conn.getByRole('link', { name: 'Dune', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Connections' })).toContainText('Followed by');
   await expect(page.getByRole('region', { name: 'Connections' }).getByRole('link', { name: 'Dune Messiah' })).toBeVisible();
+});
+
+test('a spreadsheet can update the genres of things you have, with Undo', async ({ page }) => {
+  const item = { id: '7d0b5d3e-1111-4222-8333-944455556661', type: 'book', title: 'Neuromancer', genre: 'Drama', tags: [], status: 'finished', dateFinished: '2026-01-01', createdAt: 1, updatedAt: 1 };
+  await page.goto('/#/settings');
+  const input = page.locator('input[type=file][accept*=json]');
+  await input.setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'consumed', schemaVersion: 4, items: [item] })) });
+  await page.getByRole('button', { name: 'Import 1 item' }).click();
+  await expect(toast(page)).toContainText('Imported 1 item');
+
+  await input.setInputFiles({ name: 's.csv', mimeType: 'text/csv', buffer: Buffer.from('type,title,dateFinished,genre\r\nbook,Neuromancer,2026-01-01,Cyberpunk\r\n') });
+  // Nothing is taken from the file until you say so.
+  await expect(page.getByRole('button', { name: 'Update', exact: true })).toBeDisabled();
+  await page.getByRole('checkbox', { name: 'Genre on 1 item' }).check();
+  await page.getByText('See what changes').click();
+  await expect(page.getByText('Neuromancer: Drama → Science fiction › Cyberpunk')).toBeVisible();
+  const axe = await new AxeBuilder({ page }).include('.preview').analyze();
+  expect(axe.violations).toEqual([]);
+  await page.getByRole('button', { name: 'Update 1 item' }).click();
+  await expect(toast(page)).toContainText('Updated 1 item');
+  await toast(page).getByRole('button', { name: 'Undo' }).click();
+  await expect(toast(page)).toContainText('Put 1 item back');
+  await page.goto('/#/shelf');
+  await expect(page.getByRole('heading', { name: /^Drama/ })).toBeVisible();
 });
