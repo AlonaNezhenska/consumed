@@ -3,7 +3,7 @@ import {
   ConsumedDB, addItem, addToGroup, allGroups, combineGroups, createGroup, listGroups, purgeExpired, putGroups,
   removeFromGroup, renameGroup, setGroupCoverFrom, softDelete, splitGroup, ungroup,
 } from './db';
-import { cleanGroup, groupIndex, mergeGroups, settle, suggestName, type Group } from './groups';
+import { cleanGroup, groupIndex, mergeGroups, settle, standStacks, suggestName, type Group } from './groups';
 import { groupsFromFile, groupsToFile, previewImport, toExportWithCovers } from './portability';
 import { parseSyncFile, toSyncFile } from './sync';
 
@@ -116,5 +116,32 @@ describe('groups', () => {
     await putGroups(groups, e);
     // The item isn't there, so the group has nothing in it and goes.
     expect(await listGroups(e)).toEqual([]);
+  });
+});
+
+describe('where collections stand', () => {
+  const g: Group = { id: 'g', name: 'G', itemIds: ['a', 'b', 'c', 'plan'], createdAt: 1, updatedAt: 1 };
+  const shelf: Record<string, string> = { a: 'Romance', b: 'Drama', c: 'Romance', plan: '' };
+  const shelfOf = (id: string) => shelf[id] ?? '';
+  const finished = new Set(['a', 'b', 'c']);
+
+  it('a stack on every shelf it has finished things for, each with its own', () => {
+    const at = standStacks([g], finished, finished, shelfOf);
+    expect([...at].map(([lead, s]) => [lead, s.ids, s.part])).toEqual([['a', ['a', 'c'], true], ['b', ['b'], true]]);
+  });
+
+  it('one whole stack when it all belongs on one shelf, or shelves are not by genre', () => {
+    expect([...standStacks([g], finished, finished)]).toEqual([['a', { group: g, ids: g.itemIds, part: false }]]);
+    const two = { ...g, itemIds: ['a', 'c', 'plan'] };
+    expect([...standStacks([two], finished, finished, shelfOf)]).toEqual([['a', { group: two, ids: two.itemIds, part: false }]]);
+  });
+
+  it('filters change where a stack starts, not what it holds', () => {
+    const at = standStacks([g], finished, new Set(['c']), shelfOf);
+    expect([...at].map(([lead, s]) => [lead, s.ids])).toEqual([['c', ['a', 'c']]]);
+  });
+
+  it('a deleted collection stands nowhere', () => {
+    expect(standStacks([{ ...g, deletedAt: 2 }], finished, finished, shelfOf).size).toBe(0);
   });
 });
