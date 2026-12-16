@@ -1,5 +1,10 @@
 # Changelog
 
+## 16 December 2026
+
+- **Import** also reads the spreadsheet (CSV) from Settings, including one saved again in Excel or Sheets.
+- **Updating what you have:** when a file has different details, Import lists them and you tick what to take, such as the genre. There's a list of every change, and Undo.
+
 ## 15 December 2026
 
 - **Getting around:** one bar on every main page: Home, Library, Add, Shelf, Notebook. Your year and Settings are in the menu at the top right. The Library holds everything, the Pile, Collections and Universes. Back from a main page goes home in one step.

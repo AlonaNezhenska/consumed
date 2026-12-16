@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { allGroups, fillEmpty, importItems, listGroups, putGroups } from './db';
+  import { allGroups, fillEmpty, importItems, listGroups, putGroups, replaceDetails, undoReplace } from './db';
   import type { Group } from './groups';
-  import type { Item } from './model';
+  import { STATUS_LABELS, type Item, type ItemStatus } from './model';
+  import { genreLabel } from './genres';
   import {
     MAX_IMPORT_BYTES, describePreview, exportFileName, previewImport, toCSV, toExportWithCovers,
-    type Fill, type ImportItem,
+    type Change, type ChangeKey, type Fill, type ImportItem,
   } from './portability';
   import { loadBackupPrefs, saveBackupPrefs } from './backup';
   import { mergeShared, readShared, takeShared, type Shared } from './shared';
@@ -14,14 +15,44 @@
   interface Props {
     /** Everything in storage, including Recently deleted (for duplicate checks). */
     all: Item[];
-    onimported: () => void;
+    onimported: () => void | Promise<void>;
   }
   let { all, onimported }: Props = $props();
 
   const active = $derived(all.filter((i) => i.deletedAt === undefined));
 
   let fileInput: HTMLInputElement;
-  let preview = $state.raw<{ fresh: ImportItem[]; duplicates: number; invalid: number; groups: Group[]; fills: Fill[]; shared?: Shared } | null>(null);
+  let preview = $state.raw<{ fresh: ImportItem[]; duplicates: number; invalid: number; groups: Group[]; fills: Fill[]; changes: Change[]; shared?: Shared } | null>(null);
+  /** Which details to take from the file on things already here. None, until chosen. */
+  let take = $state<string[]>([]);
+  const LENGTH: readonly ChangeKey[] = ['pages', 'words', 'minutes', 'episodes'];
+  const groupOf = (k: ChangeKey) => (LENGTH.includes(k) ? 'length' : k);
+  const GROUP_LABELS: Record<string, string> = { genre: 'Genre', creator: 'Author or maker', status: 'Status', dateFinished: 'Date', rating: 'Rating', length: 'Length', note: 'Note' };
+  const countItems = (list: readonly Change[]) => new Set(list.map((c) => c.id)).size;
+  const choices = $derived(
+    Object.keys(GROUP_LABELS)
+      .map((group) => ({ group, n: countItems(preview?.changes.filter((c) => groupOf(c.key) === group) ?? []) }))
+      .filter((c) => c.n > 0),
+  );
+  const taken = $derived(preview?.changes.filter((c) => take.includes(groupOf(c.key))) ?? []);
+  const MAX_SHOWN = 1000;
+  function shown(c: Change, v: string | number | undefined): string {
+    if (v === undefined) return 'empty';
+    if (c.key === 'genre') return genreLabel(String(v));
+    if (c.key === 'status') return STATUS_LABELS[v as ItemStatus];
+    return LENGTH.includes(c.key) ? `${v} ${c.key}` : String(v);
+  }
+  const things = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`;
+  const buttonText = $derived.by(() => {
+    if (!preview) return '';
+    const parts = [
+      ...(preview.fresh.length ? [`import ${things(preview.fresh.length)}`] : []),
+      ...(taken.length ? [`update ${things(countItems(taken))}`] : []),
+      ...(preview.fills.length ? [preview.fresh.length || taken.length ? `fill in ${preview.fills.length}` : `fill in details on ${preview.fills.length}`] : []),
+    ];
+    const text = parts.length > 2 ? `${parts[0]}, ${parts[1]} and ${parts[2]}` : parts.join(' and ');
+    return text ? text[0]!.toUpperCase() + text.slice(1) : 'Update';
+  });
   let importError = $state('');
   let importing = $state(false);
   let previewBox = $state<HTMLElement>();
@@ -71,6 +102,7 @@
   async function onFile() {
     importError = '';
     preview = null;
+    take = [];
     const file = fileInput.files?.[0];
     fileInput.value = '';
     if (!file) return;
@@ -93,6 +125,7 @@
     if (!preview || importing) return;
     importing = true;
     try {
+      const replaced = await replaceDetails(taken);
       const n = await importItems(preview.fresh);
       const filled = await fillEmpty(preview.fills);
       // Groups from the file that aren't here yet; existing ones are left as they are.
@@ -101,8 +134,17 @@
       // Your own genres and universe names: added, and what's set here stays.
       if (preview.shared) takeShared({ ...mergeShared(readShared(), { ...preview.shared, at: 0 }), at: Date.now() });
       preview = null;
-      onimported();
-      showToast(`Imported ${n} ${n === 1 ? 'item' : 'items'}${filled ? `, filled in details on ${filled}` : ''}`);
+      await onimported();
+      const updated = new Set(replaced.map((r) => r.id)).size;
+      const said = [...(n || !updated ? [`Imported ${things(n)}`] : []), ...(updated ? [`${n ? 'updated' : 'Updated'} ${things(updated)}`] : []), ...(filled ? [`filled in details on ${filled}`] : [])].join(', ');
+      showToast(said, updated ? {
+        label: 'Undo',
+        run: async () => {
+          const back = await undoReplace(replaced);
+          await onimported();
+          showToast(`Put ${things(back)} back`);
+        },
+      } : undefined, updated ? 20_000 : undefined);
     } catch {
       importError = "Couldn't import. Nothing was changed.";
     } finally {
@@ -139,19 +181,38 @@
 
   <div class="card">
     <h3>Import</h3>
-    <p class="note">Add items from a consumed backup. You'll see what will change before anything is saved.</p>
+    <p class="note">Add items from a consumed backup or spreadsheet, or update the ones you have. You'll see what will change before anything is saved.</p>
     <label class="secondary file">
-      Choose a backup file…
-      <input type="file" accept=".json,application/json" bind:this={fileInput} onchange={onFile} class="visually-hidden" />
+      Choose a file…
+      <input type="file" accept=".json,.csv,application/json,text/csv" bind:this={fileInput} onchange={onFile} class="visually-hidden" />
     </label>
     {#if importError}<p class="error" role="alert">{importError}</p>{/if}
     {#if preview}
       <div class="preview" tabindex="-1" bind:this={previewBox} role="region" aria-labelledby="preview-title">
         <p id="preview-title"><strong>{describePreview(preview)}.</strong></p>
-        {#if preview.fresh.length > 0 || preview.fills.length > 0}
+        {#if choices.length}
+          <fieldset>
+            <legend>Some details are different from yours. Tick what to take from the file:</legend>
+            {#each choices as c (c.group)}
+              <label class="switch"><input type="checkbox" value={c.group} bind:group={take} /> {GROUP_LABELS[c.group]} on {things(c.n)}</label>
+            {/each}
+          </fieldset>
+          {#if taken.length}
+            <details>
+              <summary>See what changes</summary>
+              <ul>
+                {#each taken.slice(0, MAX_SHOWN) as c (c.id + c.key)}
+                  <li><strong>{c.title}</strong>: {shown(c, c.from)} → {shown(c, c.to)}</li>
+                {/each}
+              </ul>
+              {#if taken.length > MAX_SHOWN}<p class="note">And {taken.length - MAX_SHOWN} more.</p>{/if}
+            </details>
+          {/if}
+        {/if}
+        {#if preview.fresh.length > 0 || preview.fills.length > 0 || choices.length > 0}
           <div class="row">
-            <button type="button" class="primary" onclick={confirmImport} disabled={importing}>
-              {#if preview.fresh.length}Import {preview.fresh.length} {preview.fresh.length === 1 ? 'item' : 'items'}{preview.fills.length ? ` and fill in ${preview.fills.length}` : ''}{:else}Fill in details on {preview.fills.length}{/if}
+            <button type="button" class="primary" onclick={confirmImport} disabled={importing || (!preview.fresh.length && !preview.fills.length && !taken.length)}>
+              {buttonText}
             </button>
             <button type="button" class="secondary" onclick={() => (preview = null)}>Cancel</button>
           </div>
@@ -268,6 +329,41 @@
 
   .preview p {
     margin: 0;
+  }
+
+  fieldset {
+    margin: var(--space-3) 0 0;
+    padding: 0;
+    border: 0;
+  }
+
+  legend {
+    padding: 0;
+    font-size: var(--text-sm);
+  }
+
+  summary {
+    display: flex;
+    align-items: center;
+    min-height: var(--target);
+    color: var(--accent);
+    font-weight: 700;
+    font-size: var(--text-sm);
+    cursor: pointer;
+  }
+
+  .preview ul {
+    max-height: 20rem;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+    font-size: var(--text-sm);
+  }
+
+  .preview li {
+    padding: var(--space-1) 0;
+    overflow-wrap: anywhere;
   }
 
   .switch {

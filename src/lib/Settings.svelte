@@ -13,7 +13,7 @@
 
   interface Props {
     all: Item[];
-    onimported: () => void;
+    onimported: () => void | Promise<void>;
   }
   let { all, onimported }: Props = $props();
 

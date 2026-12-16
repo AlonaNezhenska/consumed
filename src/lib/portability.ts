@@ -5,9 +5,10 @@
  * preview and saves only after the user confirms.
  */
 import { cleanShared, isEmptyShared, readShared, type Shared } from './shared';
-import { SCHEMA_VERSION, isRenameOf, newId, validateItem, type Item } from './model';
+import { SCHEMA_VERSION, isRenameOf, isValidDate, newId, today, validateItem, type Item } from './model';
 import { mapImages, validatePages } from './notebook/page';
 import { fold } from './library';
+import { readCsv } from './csv';
 import { MAX_GROUPS, cleanGroup, type Group } from './groups';
 
 // Covers are included, at roughly 50 KB each, so 100 MB fits about 2,000 of them.
@@ -138,12 +139,25 @@ export type ImportItem = Omit<Item, 'deletedAt'>;
 
 export type ImportPreview =
   | { ok: false; message: string }
-  | { ok: true; fresh: ImportItem[]; duplicates: number; invalid: number; groups: Group[]; fills: Fill[]; shared?: Shared };
+  | { ok: true; fresh: ImportItem[]; duplicates: number; invalid: number; groups: Group[]; fills: Fill[]; changes: Change[]; shared?: Shared };
 
 /** Details a file has for something already in your library where yours is empty. */
 export interface Fill {
   id: string;
   patch: Partial<Pick<Item, FillKey | 'title'>>;
+}
+
+/** What a file may replace on things you already have, if you say so. */
+export const CHANGE_KEYS = ['genre', 'creator', 'status', 'dateFinished', 'rating', 'pages', 'words', 'minutes', 'episodes', 'note'] as const;
+export type ChangeKey = (typeof CHANGE_KEYS)[number];
+
+/** One detail that's different in the file. Nothing happens to it unless you choose to take it. */
+export interface Change {
+  id: string;
+  title: string;
+  key: ChangeKey;
+  from?: string | number;
+  to: string | number;
 }
 
 type FillKey = 'words' | 'pages' | 'minutes' | 'episodes' | 'genre' | 'creator' | 'cover' | 'animated';
@@ -160,10 +174,16 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
   if (text.length > MAX_IMPORT_BYTES) return { ok: false, message: 'That file is too big to import (100 MB at most).' };
 
   let data: unknown;
+  let csv = false;
   try {
     data = JSON.parse(text);
   } catch {
-    return { ok: false, message: "That file isn't a consumed export." };
+    const rows = readCsv(text);
+    if (!rows) return { ok: false, message: "That file isn't a consumed export." };
+    // Saved in an old encoding, every accent and Cyrillic letter is lost.
+    if (text.includes('\uFFFD')) return { ok: false, message: 'Some letters in that spreadsheet are damaged. Save it again as “CSV UTF-8”, then import it.' };
+    csv = true;
+    data = { app: 'consumed', schemaVersion: SCHEMA_VERSION, items: rows };
   }
   if (typeof data !== 'object' || data === null || Array.isArray(data)) {
     return { ok: false, message: "That file isn't a consumed export." };
@@ -184,6 +204,18 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
   const byId = new Map(existing.map((i) => [i.id, i]));
   const byKey = new Map(existing.filter((i) => i.deletedAt === undefined).map((i) => [dupKey(i), i]));
   const fills: Fill[] = [];
+  const changes: Change[] = [];
+  const compared = new Set<string>();
+  // Spreadsheet rows have no id. One with a new date is still the same thing,
+  // as long as its type and title appear once here and once in the file.
+  const nameOf = (i: { type?: unknown; title?: unknown }) => `${String(i.type)}|${fold(String(i.title))}`;
+  const once = <T extends { type?: unknown; title?: unknown }>(list: readonly T[]) => {
+    const seen = new Map<string, T | null>();
+    for (const i of list) seen.set(nameOf(i), seen.has(nameOf(i)) ? null : i);
+    return seen;
+  };
+  const mineByName = csv ? once(existing.filter((i) => i.deletedAt === undefined)) : null;
+  const rowByName = csv ? once(file.items as Record<string, unknown>[]) : null;
   const fresh: ImportItem[] = [];
   let duplicates = 0;
   let invalid = 0;
@@ -200,7 +232,14 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
       invalid++;
       continue;
     }
-    const r = raw as Record<string, unknown>;
+    let r = raw as Record<string, unknown>;
+    const sameName = (rowByName?.get(nameOf(r)) && mineByName?.get(nameOf(r))) || null;
+    if (csv) {
+      const d = r.dateFinished;
+      // Yours already has a date and tags, so a missing or odd one here doesn't matter.
+      if (sameName) r = { ...r, dateFinished: typeof d === 'string' && isValidDate(d) ? d : sameName.dateFinished, tags: [], status: r.status ?? sameName.status };
+      else r = { ...r, dateFinished: d ?? today(new Date(now)) };
+    }
     const check = validateItem({
       type: r.type, title: r.title, creator: r.creator, status: r.status,
       dateFinished: r.dateFinished, rating: r.rating, note: r.note, tags: r.tags,
@@ -216,11 +255,12 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
     }
     const id = typeof r.id === 'string' && UUID_RE.test(r.id) ? r.id.toLowerCase() : null;
     const key = dupKey(check.value);
-    if ((id && ids.has(id)) || keys.has(key)) {
+    if ((id && ids.has(id)) || keys.has(key) || sameName) {
       duplicates++;
       // Already here: only fill what's empty on yours, never change what you've set.
-      const mine = (id && byId.get(id)) || byKey.get(key);
-      if (mine && !mine.deletedAt) {
+      const mine = (id && byId.get(id)) || byKey.get(key) || sameName;
+      if (mine && !mine.deletedAt && !compared.has(mine.id)) {
+        compared.add(mine.id);
         const theirs: Partial<Item> = { ...check.value, ...(cover ? { cover } : {}) };
         const patch: Fill['patch'] = {};
         for (const k of FILL_KEYS) {
@@ -230,6 +270,13 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
         }
         if (theirs.title && isRenameOf(theirs.title, mine.title)) patch.title = theirs.title;
         if (Object.keys(patch).length) fills.push({ id: mine.id, patch });
+        for (const k of CHANGE_KEYS) {
+          const to = theirs[k];
+          if (to === undefined || to === '' || to === mine[k] || k in patch || (k === 'status' && r.status === undefined)) continue;
+          // Line breaks can change when a spreadsheet is saved again.
+          if (k === 'note' && String(to).replace(/\r\n?/g, '\n') === (mine.note ?? '').replace(/\r\n?/g, '\n').trim()) continue;
+          changes.push({ id: mine.id, title: mine.title, key: k, ...(mine[k] !== undefined ? { from: mine[k] } : {}), to });
+        }
       }
       continue;
     }
@@ -248,7 +295,7 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
   }
 
   const shared = cleanShared(file.shared, now);
-  return { ok: true, fresh, duplicates, invalid, groups: groupsFromFile(file.groups, now), fills, ...(shared ? { shared } : {}) };
+  return { ok: true, fresh, duplicates, invalid, groups: groupsFromFile(file.groups, now), fills, changes, ...(shared ? { shared } : {}) };
 }
 
 export function describePreview(p: { fresh: unknown[]; duplicates: number; invalid: number; fills?: unknown[] }): string {

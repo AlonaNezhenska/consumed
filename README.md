@@ -54,7 +54,7 @@ npm run e2e      # browser tests + accessibility checks (first time: npx playwri
   - **Gemma on your computer:** install [Ollama](https://ollama.com), run `ollama pull gemma3`, and start Ollama with `OLLAMA_ORIGINS` set to the app's address. Nothing leaves your device.
 
   Then press **Ask Gemma** on the Missing details page (linked from Settings and the shelf). You see every suggestion, and can change or untick it before anything is saved.
-- **Backups:** Settings → Your data → Back up (JSON) saves everything, covers and notes included. Import shows what will change before saving.
+- **Backups:** Settings → Your data → Back up (JSON) saves everything, covers and notes included. Import takes that file or the spreadsheet (CSV), and shows what will change before saving. Things you already have are only changed where you tick it (genre, status, rating and so on), with Undo.
 
 ## Keyboard
 
