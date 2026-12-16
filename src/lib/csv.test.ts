@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { readCsv } from './csv';
-import { ConsumedDB, importItems, listItems, replaceDetails, undoReplace, updateItem } from './db';
+import { ConsumedDB, addToGroup, createGroup, fileAway, importItems, listGroups, listItems, replaceDetails, undoFileAway, undoReplace, updateItem } from './db';
 import type { Item } from './model';
 import { previewImport, toCSV } from './portability';
 
@@ -65,6 +65,18 @@ describe('updating what you have', () => {
   });
 });
 
+describe('collections in a spreadsheet', () => {
+  const group = (name: string, itemIds: string[]) => ({ id: crypto.randomUUID(), name, itemIds, createdAt: 1, updatedAt: 1 });
+
+  it('go out and come back, and only real moves are offered', () => {
+    const [a, b, c] = [item(), item({ title: 'Emma' }), item({ title: 'Ulysses' })];
+    const csv = toCSV([a, b, c], [group('Desert', [a.id]), group('Balls', [b.id])]);
+    expect(preview(csv, []).moves).toMatchObject([{ title: 'Dune', to: 'Desert', fresh: true }, { title: 'Emma', to: 'Balls', fresh: true }]);
+    const p = previewImport(csv, [a, b, c], NOW, [group('desert', [a.id]), group('Austen', [b.id, c.id])]);
+    expect(p.ok && p.moves).toEqual([{ id: b.id, title: 'Emma', from: 'Austen', to: 'Balls', fresh: false }]);
+  });
+});
+
 describe('saving the updates', () => {
   const dbs: ConsumedDB[] = [];
   const fresh = () => {
@@ -84,6 +96,27 @@ describe('saving the updates', () => {
     expect(await undoReplace(done, d)).toBe(1);
     expect((await d.items.get(a.id))?.genre).toBe('Horror');
     expect('genre' in (await d.items.get(b.id))!).toBe(false);
+  });
+
+  it('puts things in collections by name, and Undo puts them back', async () => {
+    const d = fresh();
+    const [a, b, c] = [item(), item({ title: 'Emma' }), item({ title: 'Ulysses' })];
+    await importItems([a, b, c], d);
+    await createGroup('Austen', [b.id], d);
+    await createGroup('Long', [c.id], d);
+    const state = async () => (await listGroups(d)).map((g) => [g.name, g.itemIds]).sort();
+    const start = await state();
+    const done = await fileAway([{ id: a.id, to: 'long' }, { id: b.id, to: 'New' }], d);
+    expect(await state()).toEqual([['Long', [c.id, a.id]], ['New', [b.id]]]);
+    await undoFileAway(done, d);
+    expect(await state()).toEqual(start);
+
+    // One you've changed since stays as you left it.
+    const again = await fileAway([{ id: a.id, to: 'Sand' }], d);
+    await new Promise((r) => setTimeout(r, 5));
+    await addToGroup(again[0]!.after.id, [c.id], d);
+    await undoFileAway(again, d);
+    expect((await state()).find(([n]) => n === 'Sand')).toEqual(['Sand', [a.id, c.id]]);
   });
 
   it('saves nothing if one value is bad', async () => {

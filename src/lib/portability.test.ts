@@ -95,9 +95,9 @@ describe('CSV', () => {
     const csv = toCSV([item({ title: '=cmd', tags: ['a', 'b'] }), item({ deletedAt: 1 })]);
     expect(csv.charCodeAt(0)).toBe(0xfeff);
     const lines = csv.slice(1).trimEnd().split(String.fromCharCode(13, 10));
-    expect(lines[0]).toBe('type,title,creator,status,dateFinished,rating,genre,tags,audiobook,animated,pages,words,minutes,episodes,note');
+    expect(lines[0]).toBe('type,title,creator,status,dateFinished,rating,genre,tags,audiobook,animated,pages,words,minutes,episodes,note,collection');
     expect(lines).toHaveLength(2);
-    expect(lines[1]).toBe(`book,'=cmd,,finished,2026-12-01,,,"a, b",,,,,,,`);
+    expect(lines[1]).toBe(`book,'=cmd,,finished,2026-12-01,,,"a, b",,,,,,,,`);
   });
 });
 

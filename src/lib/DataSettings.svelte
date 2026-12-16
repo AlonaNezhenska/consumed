@@ -1,12 +1,12 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { allGroups, fillEmpty, importItems, listGroups, putGroups, replaceDetails, undoReplace } from './db';
+  import { allGroups, fileAway, fillEmpty, importItems, listGroups, putGroups, replaceDetails, undoFileAway, undoReplace } from './db';
   import type { Group } from './groups';
   import { STATUS_LABELS, type Item, type ItemStatus } from './model';
   import { genreLabel } from './genres';
   import {
     MAX_IMPORT_BYTES, describePreview, exportFileName, previewImport, toCSV, toExportWithCovers,
-    type Change, type ChangeKey, type Fill, type ImportItem,
+    type Change, type ChangeKey, type Fill, type ImportItem, type Move,
   } from './portability';
   import { loadBackupPrefs, saveBackupPrefs } from './backup';
   import { mergeShared, readShared, takeShared, type Shared } from './shared';
@@ -22,7 +22,7 @@
   const active = $derived(all.filter((i) => i.deletedAt === undefined));
 
   let fileInput: HTMLInputElement;
-  let preview = $state.raw<{ fresh: ImportItem[]; duplicates: number; invalid: number; groups: Group[]; fills: Fill[]; changes: Change[]; shared?: Shared } | null>(null);
+  let preview = $state.raw<{ fresh: ImportItem[]; duplicates: number; invalid: number; groups: Group[]; fills: Fill[]; changes: Change[]; moves: Move[]; shared?: Shared } | null>(null);
   /** Which details to take from the file on things already here. None, until chosen. */
   let take = $state<string[]>([]);
   const LENGTH: readonly ChangeKey[] = ['pages', 'words', 'minutes', 'episodes'];
@@ -35,6 +35,15 @@
       .filter((c) => c.n > 0),
   );
   const taken = $derived(preview?.changes.filter((c) => take.includes(groupOf(c.key))) ?? []);
+  // Collections: things of yours move only if chosen; new things go straight in.
+  const movable = $derived(preview?.moves.filter((m) => !m.fresh) ?? []);
+  const moving = $derived(take.includes('collection') ? movable : []);
+  const collectionCount = (list: readonly Move[]) => new Set(list.map((m) => m.to.toLowerCase())).size;
+  const touched = $derived(new Set([...taken, ...moving].map((c) => c.id)).size);
+  const lines = $derived([
+    ...taken.map((c) => ({ key: c.id + c.key, title: c.title, from: shown(c, c.from), to: shown(c, c.to) })),
+    ...moving.map((m) => ({ key: `${m.id}collection`, title: m.title, from: m.from ?? 'no collection', to: m.to })),
+  ]);
   const MAX_SHOWN = 1000;
   function shown(c: Change, v: string | number | undefined): string {
     if (v === undefined) return 'empty';
@@ -47,8 +56,8 @@
     if (!preview) return '';
     const parts = [
       ...(preview.fresh.length ? [`import ${things(preview.fresh.length)}`] : []),
-      ...(taken.length ? [`update ${things(countItems(taken))}`] : []),
-      ...(preview.fills.length ? [preview.fresh.length || taken.length ? `fill in ${preview.fills.length}` : `fill in details on ${preview.fills.length}`] : []),
+      ...(touched ? [`update ${things(touched)}`] : []),
+      ...(preview.fills.length ? [preview.fresh.length || touched ? `fill in ${preview.fills.length}` : `fill in details on ${preview.fills.length}`] : []),
     ];
     const text = parts.length > 2 ? `${parts[0]}, ${parts[1]} and ${parts[2]}` : parts.join(' and ');
     return text ? text[0]!.toUpperCase() + text.slice(1) : 'Update';
@@ -94,8 +103,8 @@
     showToast(`Exported ${active.length} ${active.length === 1 ? 'item' : 'items'}`);
   }
 
-  function exportCSV() {
-    download(toCSV(all), 'text/csv;charset=utf-8', exportFileName('csv'));
+  async function exportCSV() {
+    download(toCSV(all, await listGroups()), 'text/csv;charset=utf-8', exportFileName('csv'));
     showToast('Exported a spreadsheet');
   }
 
@@ -111,7 +120,7 @@
       importError = 'That file is too big to import (100 MB at most).';
       return;
     }
-    const result = previewImport(await file.text(), all);
+    const result = previewImport(await file.text(), all, Date.now(), await listGroups());
     if (!result.ok) {
       importError = result.message;
       return;
@@ -124,10 +133,16 @@
   async function confirmImport() {
     if (!preview || importing) return;
     importing = true;
+    let saved = false;
     try {
+      // Counted now: closing the preview below empties both lists.
+      const updated = touched;
       const replaced = await replaceDetails(taken);
+      saved = replaced.length > 0;
       const n = await importItems(preview.fresh);
+      saved ||= n > 0;
       const filled = await fillEmpty(preview.fills);
+      const filed = await fileAway([...preview.moves.filter((m) => m.fresh), ...moving]);
       // Groups from the file that aren't here yet; existing ones are left as they are.
       const have = new Set((await allGroups()).map((g) => g.id));
       await putGroups(preview.groups.filter((g) => !have.has(g.id) && !g.deletedAt));
@@ -135,18 +150,19 @@
       if (preview.shared) takeShared({ ...mergeShared(readShared(), { ...preview.shared, at: 0 }), at: Date.now() });
       preview = null;
       await onimported();
-      const updated = new Set(replaced.map((r) => r.id)).size;
       const said = [...(n || !updated ? [`Imported ${things(n)}`] : []), ...(updated ? [`${n ? 'updated' : 'Updated'} ${things(updated)}`] : []), ...(filled ? [`filled in details on ${filled}`] : [])].join(', ');
       showToast(said, updated ? {
         label: 'Undo',
         run: async () => {
-          const back = await undoReplace(replaced);
+          await undoReplace(replaced);
+          await undoFileAway(filed);
           await onimported();
-          showToast(`Put ${things(back)} back`);
+          showToast(`Put ${things(updated)} back`);
         },
       } : undefined, updated ? 20_000 : undefined);
     } catch {
-      importError = "Couldn't import. Nothing was changed.";
+      importError = saved ? "Couldn't finish. Part of the file was saved; choose it again to see what's left." : "Couldn't import. Nothing was changed.";
+      if (saved) await onimported();
     } finally {
       importing = false;
     }
@@ -190,28 +206,31 @@
     {#if preview}
       <div class="preview" tabindex="-1" bind:this={previewBox} role="region" aria-labelledby="preview-title">
         <p id="preview-title"><strong>{describePreview(preview)}.</strong></p>
-        {#if choices.length}
+        {#if choices.length || movable.length}
           <fieldset>
             <legend>Some details are different from yours. Tick what to take from the file:</legend>
             {#each choices as c (c.group)}
               <label class="switch"><input type="checkbox" value={c.group} bind:group={take} /> {GROUP_LABELS[c.group]} on {things(c.n)}</label>
             {/each}
+            {#if movable.length}
+              <label class="switch"><input type="checkbox" value="collection" bind:group={take} /> Put {things(movable.length)} in {collectionCount(movable)} {collectionCount(movable) === 1 ? 'collection' : 'collections'}</label>
+            {/if}
           </fieldset>
-          {#if taken.length}
+          {#if lines.length}
             <details>
               <summary>See what changes</summary>
               <ul>
-                {#each taken.slice(0, MAX_SHOWN) as c (c.id + c.key)}
-                  <li><strong>{c.title}</strong>: {shown(c, c.from)} → {shown(c, c.to)}</li>
+                {#each lines.slice(0, MAX_SHOWN) as l (l.key)}
+                  <li><strong>{l.title}</strong>: {l.from} → {l.to}</li>
                 {/each}
               </ul>
-              {#if taken.length > MAX_SHOWN}<p class="note">And {taken.length - MAX_SHOWN} more.</p>{/if}
+              {#if lines.length > MAX_SHOWN}<p class="note">And {lines.length - MAX_SHOWN} more.</p>{/if}
             </details>
           {/if}
         {/if}
-        {#if preview.fresh.length > 0 || preview.fills.length > 0 || choices.length > 0}
+        {#if preview.fresh.length > 0 || preview.fills.length > 0 || choices.length > 0 || movable.length > 0}
           <div class="row">
-            <button type="button" class="primary" onclick={confirmImport} disabled={importing || (!preview.fresh.length && !preview.fills.length && !taken.length)}>
+            <button type="button" class="primary" onclick={confirmImport} disabled={importing || (!preview.fresh.length && !preview.fills.length && !touched)}>
               {buttonText}
             </button>
             <button type="button" class="secondary" onclick={() => (preview = null)}>Cancel</button>

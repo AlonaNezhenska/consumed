@@ -5,7 +5,7 @@
  */
 export type CsvRow = Record<string, unknown>;
 
-const TEXT = ['title', 'creator', 'genre', 'note'];
+const TEXT = ['title', 'creator', 'genre', 'note', 'collection'];
 const NUMBERS = ['rating', 'pages', 'words', 'minutes', 'episodes'];
 
 /** Rows of cells. Quoted cells may hold separators, quotes ("") and line breaks. */

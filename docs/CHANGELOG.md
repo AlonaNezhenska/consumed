@@ -4,6 +4,7 @@
 
 - **Import** also reads the spreadsheet (CSV) from Settings, including one saved again in Excel or Sheets.
 - **Updating what you have:** when a file has different details, Import lists them and you tick what to take, such as the genre. There's a list of every change, and Undo.
+- **Collections in the spreadsheet:** the CSV has a collection column. Fill it in and import the file to sort many things into collections at once.
 
 ## 15 December 2026
 
