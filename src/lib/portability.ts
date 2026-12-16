@@ -9,7 +9,7 @@ import { SCHEMA_VERSION, isRenameOf, isValidDate, newId, today, validateItem, ty
 import { mapImages, validatePages } from './notebook/page';
 import { fold } from './library';
 import { readCsv } from './csv';
-import { MAX_GROUPS, cleanGroup, type Group } from './groups';
+import { MAX_GROUPS, MAX_GROUP_NAME, cleanGroup, groupIndex, type Group } from './groups';
 
 // Covers are included, at roughly 50 KB each, so 100 MB fits about 2,000 of them.
 export const MAX_IMPORT_BYTES = 100 * 1024 * 1024;
@@ -109,7 +109,7 @@ export function dataUrlToBlob(v: unknown): Blob | null {
 
 const CSV_COLUMNS = [
   'type', 'title', 'creator', 'status', 'dateFinished', 'rating', 'genre', 'tags',
-  'audiobook', 'animated', 'pages', 'words', 'minutes', 'episodes', 'note',
+  'audiobook', 'animated', 'pages', 'words', 'minutes', 'episodes', 'note', 'collection',
 ] as const;
 
 /**
@@ -122,10 +122,11 @@ export function csvCell(value: unknown): string {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-export function toCSV(items: Item[]): string {
+export function toCSV(items: Item[], groups: readonly Group[] = []): string {
+  const inGroup = groupIndex(groups);
   const rows = items
     .filter((i) => i.deletedAt === undefined)
-    .map((i) => CSV_COLUMNS.map((c) => csvCell(c === 'tags' ? i.tags.join(', ') : c === 'audiobook' || c === 'animated' ? (i[c] ? 'yes' : '') : i[c])).join(','));
+    .map((i) => CSV_COLUMNS.map((c) => csvCell(c === 'collection' ? inGroup.get(i.id)?.name : c === 'tags' ? i.tags.join(', ') : c === 'audiobook' || c === 'animated' ? (i[c] ? 'yes' : '') : i[c])).join(','));
   // Byte-order mark so Excel reads accents correctly.
   return '﻿' + [CSV_COLUMNS.join(','), ...rows].join('\r\n') + '\r\n';
 }
@@ -139,7 +140,7 @@ export type ImportItem = Omit<Item, 'deletedAt'>;
 
 export type ImportPreview =
   | { ok: false; message: string }
-  | { ok: true; fresh: ImportItem[]; duplicates: number; invalid: number; groups: Group[]; fills: Fill[]; changes: Change[]; shared?: Shared };
+  | { ok: true; fresh: ImportItem[]; duplicates: number; invalid: number; groups: Group[]; fills: Fill[]; changes: Change[]; moves: Move[]; shared?: Shared };
 
 /** Details a file has for something already in your library where yours is empty. */
 export interface Fill {
@@ -160,6 +161,16 @@ export interface Change {
   to: string | number;
 }
 
+/** A spreadsheet row that names a collection its thing isn't in yet. */
+export interface Move {
+  id: string;
+  title: string;
+  from?: string;
+  to: string;
+  /** New from this file, so there's nothing of yours to change. */
+  fresh: boolean;
+}
+
 type FillKey = 'words' | 'pages' | 'minutes' | 'episodes' | 'genre' | 'creator' | 'cover' | 'animated';
 const FILL_KEYS: FillKey[] = ['words', 'pages', 'minutes', 'episodes', 'genre', 'creator', 'cover', 'animated'];
 
@@ -170,7 +181,7 @@ const dupKey = (i: { type: string; title: string; dateFinished: string }) =>
  * Reads an export file and works out what importing it would do.
  * Messages are fixed strings; nothing from the file is echoed back.
  */
-export function previewImport(text: string, existing: Item[], now = Date.now()): ImportPreview {
+export function previewImport(text: string, existing: Item[], now = Date.now(), stacks: readonly Group[] = []): ImportPreview {
   if (text.length > MAX_IMPORT_BYTES) return { ok: false, message: 'That file is too big to import (100 MB at most).' };
 
   let data: unknown;
@@ -205,6 +216,8 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
   const byKey = new Map(existing.filter((i) => i.deletedAt === undefined).map((i) => [dupKey(i), i]));
   const fills: Fill[] = [];
   const changes: Change[] = [];
+  const moves: Move[] = [];
+  const inGroup = groupIndex(stacks);
   const compared = new Set<string>();
   // Spreadsheet rows have no id. One with a new date is still the same thing,
   // as long as its type and title appear once here and once in the file.
@@ -228,13 +241,18 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
     // Own keys only, and every key must be known. This also rejects
     // "__proto__" and "constructor" tricks.
     const keysOfRaw = Object.keys(raw);
-    if (keysOfRaw.some((k) => !ALLOWED_KEYS.has(k))) {
+    if (keysOfRaw.some((k) => !ALLOWED_KEYS.has(k) && !(csv && k === 'collection'))) {
       invalid++;
       continue;
     }
     let r = raw as Record<string, unknown>;
     const sameName = (rowByName?.get(nameOf(r)) && mineByName?.get(nameOf(r))) || null;
+    let collection = '';
     if (csv) {
+      const { collection: c, ...rest } = r;
+      r = rest;
+      if (typeof c === 'string') collection = c.replace(/\s+/g, ' ').trim();
+      if (collection.length > MAX_GROUP_NAME) collection = '';
       const d = r.dateFinished;
       // Yours already has a date and tags, so a missing or odd one here doesn't matter.
       if (sameName) r = { ...r, dateFinished: typeof d === 'string' && isValidDate(d) ? d : sameName.dateFinished, tags: [], status: r.status ?? sameName.status };
@@ -270,6 +288,8 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
         }
         if (theirs.title && isRenameOf(theirs.title, mine.title)) patch.title = theirs.title;
         if (Object.keys(patch).length) fills.push({ id: mine.id, patch });
+        const from = inGroup.get(mine.id)?.name;
+        if (collection && fold(collection) !== fold(from ?? '')) moves.push({ id: mine.id, title: mine.title, ...(from ? { from } : {}), to: collection, fresh: false });
         for (const k of CHANGE_KEYS) {
           const to = theirs[k];
           if (to === undefined || to === '' || to === mine[k] || k in patch || (k === 'status' && r.status === undefined)) continue;
@@ -283,6 +303,7 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
     const finalId = id ?? newId();
     ids.add(finalId);
     keys.add(key);
+    if (collection) moves.push({ id: finalId, title: check.value.title, to: collection, fresh: true });
     fresh.push({
       ...check.value,
       id: finalId,
@@ -295,7 +316,7 @@ export function previewImport(text: string, existing: Item[], now = Date.now()):
   }
 
   const shared = cleanShared(file.shared, now);
-  return { ok: true, fresh, duplicates, invalid, groups: groupsFromFile(file.groups, now), fills, changes, ...(shared ? { shared } : {}) };
+  return { ok: true, fresh, duplicates, invalid, groups: groupsFromFile(file.groups, now), fills, changes, moves, ...(shared ? { shared } : {}) };
 }
 
 export function describePreview(p: { fresh: unknown[]; duplicates: number; invalid: number; fills?: unknown[] }): string {

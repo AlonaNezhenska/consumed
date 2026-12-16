@@ -234,18 +234,29 @@ test('a spreadsheet can update the genres of things you have, with Undo', async 
   await page.getByRole('button', { name: 'Import 1 item' }).click();
   await expect(toast(page)).toContainText('Imported 1 item');
 
-  await input.setInputFiles({ name: 's.csv', mimeType: 'text/csv', buffer: Buffer.from('type,title,dateFinished,genre\r\nbook,Neuromancer,2026-01-01,Cyberpunk\r\n') });
+  await input.setInputFiles({ name: 's.csv', mimeType: 'text/csv', buffer: Buffer.from('type,title,dateFinished,genre,collection\r\nbook,Neuromancer,2026-01-01,Cyberpunk,Sprawl\r\n') });
   // Nothing is taken from the file until you say so.
   await expect(page.getByRole('button', { name: 'Update', exact: true })).toBeDisabled();
   await page.getByRole('checkbox', { name: 'Genre on 1 item' }).check();
+  await page.getByRole('checkbox', { name: 'Put 1 item in 1 collection' }).check();
   await page.getByText('See what changes').click();
   await expect(page.getByText('Neuromancer: Drama → Science fiction › Cyberpunk')).toBeVisible();
+  await expect(page.getByText('Neuromancer: no collection → Sprawl')).toBeVisible();
   const axe = await new AxeBuilder({ page }).include('.preview').analyze();
   expect(axe.violations).toEqual([]);
   await page.getByRole('button', { name: 'Update 1 item' }).click();
   await expect(toast(page)).toContainText('Updated 1 item');
   await toast(page).getByRole('button', { name: 'Undo' }).click();
   await expect(toast(page)).toContainText('Put 1 item back');
+
+  // Only the collection this time: it has Undo as well.
+  await input.setInputFiles({ name: 's.csv', mimeType: 'text/csv', buffer: Buffer.from('type,title,dateFinished,collection\r\nbook,Neuromancer,2026-01-01,Sprawl\r\n') });
+  await page.getByRole('checkbox', { name: 'Put 1 item in 1 collection' }).check();
+  await page.getByRole('button', { name: 'Update 1 item' }).click();
+  await expect(toast(page)).toContainText('Updated 1 item');
+  await expect(toast(page).getByRole('button', { name: 'Undo' })).toBeVisible();
+  await page.goto('/#/collections');
+  await expect(page.getByRole('list', { name: 'Your collections' })).toContainText('Sprawl');
   await page.goto('/#/shelf');
   await expect(page.getByRole('heading', { name: /^Drama/ })).toBeVisible();
 });

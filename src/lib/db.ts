@@ -1,5 +1,5 @@
 import { Dexie, type EntityTable } from 'dexie';
-import { isExpired } from './library';
+import { fold, isExpired } from './library';
 import { LENGTH_FIELDS, LIMITS, SCHEMA_VERSION, isRenameOf, newId, today, validateItem, type Item, type ItemStatus, type ItemInput, type FieldError } from './model';
 import { INVERSE, cleanLinks, cleanMeta, type ItemLink } from './meta';
 import type { LinkKind } from './search/types';
@@ -324,6 +324,49 @@ export async function addToGroup(id: string, itemIds: readonly string[], databas
   await database.transaction('rw', database.groups, database.items, async () => {
     await release(itemIds, id, database, Date.now());
     await changeGroup(id, (g) => ({ ...g, itemIds: [...new Set([...g.itemIds, ...itemIds])].slice(0, MAX_GROUP_ITEMS) }), database);
+  });
+}
+
+/** What fileAway changed: each collection before and after (before is missing for a new one). */
+export interface Filed { before?: Group; after: Group }
+
+/**
+ * Puts things into collections by name, making the ones that aren't there yet.
+ * All or nothing. Returns what it changed, so it can be undone.
+ */
+export async function fileAway(moves: readonly { id: string; to: string }[], database: ConsumedDB = db): Promise<Filed[]> {
+  if (!moves.length) return [];
+  const byName = new Map<string, { name: string; ids: string[] }>();
+  for (const { id, to } of moves) {
+    const name = cleanName(to);
+    const entry = byName.get(fold(name)) ?? { name, ids: [] };
+    entry.ids.push(id);
+    byName.set(fold(name), entry);
+  }
+  return database.transaction('rw', database.groups, database.items, async () => {
+    const before = new Map((await listGroups(database)).map((g) => [g.id, g]));
+    for (const [key, { name, ids }] of byName) {
+      const there = (await listGroups(database)).find((g) => fold(g.name) === key);
+      if (new Set([...(there?.itemIds ?? []), ...ids]).size > MAX_GROUP_ITEMS) throw new Error('Too many things in one collection.');
+      if (there) await addToGroup(there.id, ids, database);
+      else await createGroup(name, ids, database);
+    }
+    return (await database.groups.toArray())
+      .filter((g) => (before.has(g.id) ? before.get(g.id)!.updatedAt !== g.updatedAt || before.get(g.id)!.itemIds.join() !== g.itemIds.join() : !g.deletedAt))
+      .map((after) => ({ ...(before.has(after.id) ? { before: before.get(after.id)! } : {}), after }));
+  });
+}
+
+/** Puts collections back as they were before fileAway, except ones edited since. */
+export async function undoFileAway(done: readonly Filed[], database: ConsumedDB = db): Promise<void> {
+  await database.transaction('rw', database.groups, database.items, async () => {
+    const now = Date.now();
+    for (const { before, after } of done) {
+      const g = await database.groups.get(after.id);
+      if (!g || g.updatedAt !== after.updatedAt || g.itemIds.join() !== after.itemIds.join()) continue;
+      await database.groups.put(before ? { ...before, updatedAt: now } : { ...g, itemIds: [], deletedAt: now, updatedAt: now });
+    }
+    await tidyGroups(database, now);
   });
 }
 
