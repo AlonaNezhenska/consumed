@@ -22,7 +22,10 @@ const HEX_RE = /^#[0-9a-f]{6}$/i;
 export const isHex = (v: unknown): v is `#${string}` => typeof v === 'string' && HEX_RE.test(v);
 /** CSS colour for a pen: its palette variable, or the custom colour itself. */
 export const penColor = (pen: Pen) => (isHex(pen) ? pen : `var(--pen-${pen})`);
-const isPen = (v: unknown): v is Pen => isHex(v) || (typeof v === 'string' && (PENS as readonly string[]).includes(v));
+const PEN_HEX: Record<string, string> = { ink: '#2b2620', red: '#9e2a2b', olive: '#5f6b2a', navy: '#2c3e6b', rose: '#b0466f', gold: '#8a6a14' };
+/** The pen's colour itself, for controls outside the page. */
+export const penHex = (pen: Pen): string => (isHex(pen) ? pen : PEN_HEX[pen] ?? '#2b2620');
+export const isPen = (v: unknown): v is Pen => isHex(v) || (typeof v === 'string' && (PENS as readonly string[]).includes(v));
 export const PEN_LABELS: Record<Pen, string> = {
   ink: 'Black ink', red: 'Red', olive: 'Olive', navy: 'Navy', rose: 'Rose', gold: 'Gold',
 };
@@ -253,7 +256,6 @@ export function firstPage(item: { title: string; creator?: string; cover?: Blob 
   ];
   if (item.creator) blocks.push(newText({ x: 10, y: 17, w: 70, size: 2, font: 'hand', pen: 'olive', runs: [{ t: `by ${item.creator.slice(0, 200)}` }], z: 3 }));
   if (item.cover) blocks.push(newImage(item.cover, { x: 52, y: 26, w: 38, r: 4, frame: 'tape', z: 2 }));
-  blocks.push(newText({ x: 8, y: item.cover ? 30 : 28, w: item.cover ? 40 : 80, size: 2, z: 4 }));
   return { id: uuid(), paper: 'grid', blocks, strokes: [] };
 }
 
@@ -269,7 +271,47 @@ export function isUnused(page: Page, item: { title: string; creator?: string; co
 }
 
 export function blankPage(paper: Paper = 'dots', bg?: string): Page {
-  return { id: uuid(), paper, ...(bg ? { bg } : {}), blocks: [newText({ x: 8, y: 6, w: 84 })], strokes: [] };
+  return { id: uuid(), paper, ...(bg ? { bg } : {}), blocks: [], strokes: [] };
+}
+
+/** The same page again, as a page of its own. */
+export function duplicatePage(p: Page): Page {
+  return {
+    ...p, id: uuid(),
+    blocks: p.blocks.map((b) => (b.kind === 'text' ? { ...b, id: uuid(), runs: b.runs.map((r) => ({ ...r })) } : { ...b, id: uuid() })),
+    strokes: p.strokes.map((s) => ({ ...s, p: [...s.p] })),
+  };
+}
+
+/** Everything written on a page, one line per text box, top to bottom. */
+export function pageText(p: Page): string {
+  return p.blocks
+    .filter((b): b is TextBlock => b.kind === 'text')
+    .sort((a, b) => a.y - b.y || a.x - b.x)
+    .map((b) => plainText(b.runs).trim())
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** A text box where the page was tapped, wide enough to write in and inside the page. */
+export function textAt(x: number, y: number, z: number, style: Partial<TextBlock> = {}): TextBlock {
+  const left = Math.round(Math.min(62, Math.max(3, x)) * 10) / 10;
+  return newText({ ...style, x: left, y: Math.round(Math.min(93, Math.max(2, y - 2.5)) * 10) / 10, w: Math.round((96 - left) * 10) / 10, z });
+}
+
+/**
+ * Where a cropped photo goes, so what's left of it stays where it was.
+ * `part` is the crop as shares of the old photo; `tall` is the old height / width.
+ * A photo that filled the page fills it again.
+ */
+export function placeCropped(b: ImageBlock, image: Blob, part: { x: number; y: number; w: number; h: number }, tall: number): ImageBlock {
+  const now = (tall * part.h) / part.w;
+  if (b.frame === 'plain' && b.y === 0 && b.r === 0 && (b.w >= 99 || Math.abs(b.w * tall * 0.75 - 100) < 1)) {
+    const { x, w } = photoPage(image, now).blocks[0]!;
+    return { ...b, image, x, w };
+  }
+  const round = (v: number) => Math.round(v * 10) / 10;
+  return { ...b, image, x: round(b.x + b.w * part.x), y: round(b.y + b.w * tall * 0.75 * part.y), w: round(Math.max(6, b.w * part.w)) };
 }
 
 /** True for dark paper, where light ink reads better. */

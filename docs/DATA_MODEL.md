@@ -53,7 +53,7 @@ Exports (M4) include `schemaVersion`, so imports from older versions can be migr
 
 `genres.ts` holds the built-in genres, the subgenres of each, other spellings (`sci-fi`) and the colours. A subgenre's colour is a shade of its genre's. Your own genres (`{ name, color, parent? }`) are kept in the browser's storage; with a `parent` they act as a subgenre of it.
 
-Your own genres and the names you gave universes travel in backups and sync as `shared` (`{ at, genres, universeNames }`, see `shared.ts`). Online they are one extra row in `groups`, `consumed-shared`, which also carries the `schemaVersion`: a copy of the app older than that stops syncing and asks to be updated.
+Your own genres and the names you gave universes travel in backups and sync as `shared` (`{ at, genres, universeNames, notebooks }`, see `shared.ts`). `notebooks` holds each notebook's cover, layout and paper for new pages by item id (`notebook/settings.ts`), each with its own `at`, so the newest wins per notebook. They are not fields on the item because older copies of the app refuse an item with a field they don't know, but skip unknown parts of `shared`. Online they are one extra row in `groups`, `consumed-shared`, which also carries the `schemaVersion`: a copy of the app older than that stops syncing and asks to be updated.
 
 ## Types on screen
 

@@ -4,14 +4,19 @@
   import { navigate, routeHash } from '../router.svelte';
   import Book from './Book.svelte';
   import PageCanvas from './PageCanvas.svelte';
-  import { loadCover } from './notebookColor';
+  import NotebookSettings from './NotebookSettings.svelte';
+  import PageOverview from './PageOverview.svelte';
+  import { EVERYTHING, changeSettings, settingsOf, type NotebookSettings as Settings } from './settings';
   import { spreadsOf, type Page } from './page';
 
   /** Every notebook page, book after book, newest first, to leaf through. */
-  let { items }: { items: Item[] } = $props();
+  let { items, onchanged }: { items: Item[]; onchanged: () => void } = $props();
 
   type Entry = { item: Item; page: Page; n: number };
-  let twoUp = $state(true);
+  let settings = $state(settingsOf(EVERYTHING));
+  const twoUp = $derived(settings.layout === 'two');
+  let overview = $state<'pages' | 'search' | null>(null);
+  let settingsOpen = $state(false);
   // Pages written one at a time are paired into two-page spreads to read.
   // Each book starts on a left page, so an odd last page gets a blank partner.
   const entries = $derived.by(() => {
@@ -22,15 +27,21 @@
     return twoUp ? spreadsOf(groups).flat() : groups.flat();
   });
   let index = $state(0);
-  const color = loadCover();
   const current = $derived(entries[index] ?? entries[index - 1] ?? null);
 
-  function setView(two: boolean) {
-    const at = entries[index] ?? entries[index - 1];
-    twoUp = two;
-    const i = at ? entries.indexOf(at) : 0;
-    index = Math.max(0, i);
+  const same = (a: Entry | null | undefined, b: Entry) => a?.item.id === b.item.id && a.n === b.n;
+  function show(e: Entry | null) {
+    if (e) index = Math.max(0, entries.findIndex((x) => same(x, e)));
   }
+  function setSettings(change: Partial<Omit<Settings, 'at'>>) {
+    const at = current;
+    changeSettings(EVERYTHING, change);
+    settings = settingsOf(EVERYTHING);
+    show(at); // the same page, wherever it is now
+    onchanged();
+  }
+  /** Real pages only: the blank partner of an odd last page has nothing to find. */
+  const listed = $derived(entries.filter((e): e is Entry => !!e).map((e) => ({ page: e.page, label: `${e.item.title}, page ${e.n + 1}`, group: e.item.title, entry: e })));
 </script>
 
 {#if entries.length === 0}
@@ -39,12 +50,12 @@
     <p class="muted">Open any book, film or series and tap “Open notebook” to write, stick photos and draw.</p>
   </div>
 {:else}
-  <div class="view" role="group" aria-label="View">
-    <button type="button" aria-pressed={twoUp} onclick={() => setView(true)}>Two pages</button>
-    <button type="button" aria-pressed={!twoUp} onclick={() => setView(false)}>One page</button>
+  <div class="view nb-ui">
+    <button type="button" onclick={() => (overview = 'search')}>Find a page</button>
+    <button type="button" onclick={() => (settingsOpen = true)}>Notebook settings</button>
   </div>
   {#key twoUp}
-    <Book count={entries.length} bind:index spread={twoUp ? 'two' : 'one'} {color} coverTitle="My notebook">
+    <Book count={entries.length} bind:index spread={twoUp ? 'two' : 'one'} color={settings.cover} coverTitle="My notebook" onoverview={() => (overview = 'pages')}>
       {#snippet page(i)}
         {@const e = entries[i]}
         {#if e}
@@ -67,6 +78,18 @@
     </p>
   {/if}
 {/if}
+
+{#if overview}
+  <PageOverview
+    entries={listed}
+    current={listed.findIndex((l) => same(current, l.entry))}
+    search={overview === 'search'}
+    placeholder="Search titles and what you wrote"
+    onopen={(i) => { show(listed[i]!.entry); overview = null; }}
+    onclose={() => (overview = null)}
+  />
+{/if}
+{#if settingsOpen}<NotebookSettings {settings} onchange={setSettings} onclose={() => (settingsOpen = false)} />{/if}
 
 <style>
   .empty {
@@ -103,23 +126,6 @@
     justify-content: center;
     gap: var(--space-2);
     margin-bottom: var(--space-3);
-  }
-
-  .view button {
-    min-height: 2.5rem;
-    padding: 0 var(--space-4);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    background: var(--surface);
-    color: var(--text);
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .view button[aria-pressed='true'] {
-    border-color: var(--accent);
-    box-shadow: inset 0 0 0 1px var(--accent);
-    background: var(--surface-2);
   }
 
   .blank-page {

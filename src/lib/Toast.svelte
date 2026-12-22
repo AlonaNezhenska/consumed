@@ -3,8 +3,10 @@
 
   interface Props {
     raised?: boolean;
+    /** Above the bar of an open notebook. */
+    overBar?: boolean;
   }
-  let { raised = false }: Props = $props();
+  let { raised = false, overBar = false }: Props = $props();
 
   async function act() {
     const action = toastState.current?.action;
@@ -27,7 +29,7 @@
 <svelte:window onkeydown={onKeydown} />
 
 <!-- Always in the page so screen readers announce changes to it. -->
-<div class="region" class:raised role="status" aria-live="polite">
+<div class="region" class:raised class:over-bar={overBar} role="status" aria-live="polite">
   {#if toastState.current}
     {#key toastState.current.id}
       <div class="toast">
@@ -51,6 +53,11 @@
     padding: 0 var(--space-4);
     pointer-events: none;
     z-index: 30;
+  }
+
+  .region.over-bar {
+    bottom: calc(6.5rem + env(safe-area-inset-bottom));
+    z-index: 70;
   }
 
   .region.raised {

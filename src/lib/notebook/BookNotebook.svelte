@@ -1,187 +1,328 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { flushSync, onDestroy, onMount, tick, untrack } from 'svelte';
   import { saveNotebook } from '../db';
-  import type { Item } from '../model';
-  import { ImageError, prepareCover, type CroppedPhoto } from '../image';
+  import { newId, type Item } from '../model';
+  import { ImageError, cropPhoto, type CroppedPhoto } from '../image';
+  import BlockTools from './BlockTools.svelte';
   import Book from './Book.svelte';
+  import ColorDots from './ColorDots.svelte';
+  import NotebookSettings from './NotebookSettings.svelte';
   import PageCanvas from './PageCanvas.svelte';
+  import PageOverview from './PageOverview.svelte';
   import PhotoCrop from './PhotoCrop.svelte';
   import ReadPage from './ReadPage.svelte';
+  import type { Marks } from './TextBox.svelte';
+  import { History, copyBlock, type Step } from './history';
   import {
-    ALIGNS, FONTS, FONT_LABELS, FRAMES, FRAME_LABELS, NOTE_COLORS, PAGE_LIMITS, PAPERS, PAPER_COLORS, PAPER_LABELS, PENS, PEN_LABELS, STICKERS,
-    blankPage, firstPage, isHex, isUnused, newImage, newSticker, newText, photoPage, textPages, type Align, type Block, type Page, type Pen, type ReadPiece,
+    PAGE_LIMITS, PENS, PEN_LABELS, STICKERS,
+    blankPage, duplicatePage, firstPage, isUnused, newImage, newSticker, penHex, photoPage, placeCropped, plainText, textAt, textPages,
+    type Block, type ImageBlock, type Page, type Pen, type ReadPiece,
   } from './page';
-  import { COVERS, COVER_HEX, COVER_LABELS, coverHex, loadCover, loadLayout, saveCover, saveLayout, type CoverColor, type Layout } from './notebookColor';
+  import { WHOLE, type Rect } from './photoCrop';
+  import { changeSettings, lastTextStyle, rememberTextStyle, settingsOf, type NotebookSettings as Settings } from './settings';
 
-  /** One book's notebook, editable. */
+  /**
+   * One item's notebook, to write in. What you see is the notebook and one small
+   * bar; everything else shows only when it's about something you've picked.
+   */
   interface Props {
     item: Item;
     start?: number;
     onsaved: () => void;
+    onback: () => void;
   }
-  let { item, start = 0, onsaved }: Props = $props();
+  let { item, start = 0, onsaved, onback }: Props = $props();
 
   let pages = $state<Page[]>(untrack(() => (item.notebook?.length ? structuredClone($state.snapshot(item.notebook)) : [firstPage(item)])));
   let index = $state(untrack(() => Math.min(start, pages.length - 1)));
-  let tool = $state<'select' | 'pen' | 'eraser'>('select');
-  let pen = $state<Pen>('ink');
-  let penSize = $state(4);
   let selected = $state<string | null>(null);
   let editing = $state<string | null>(null);
-  let status = $state('');
-  let color = $state<CoverColor>(loadCover());
-  let stickersOpen = $state(false);
-  let fileInput = $state<HTMLInputElement>();
-  let layout = $state<Layout>(untrack(() => loadLayout(item.id)));
+  let marks = $state<Marks | null>(null);
 
-  /** First page of what's on screen: the left page of a spread, or the page itself. */
-  const viewBase = $derived(layout === 'two' ? index - (index % 2) : index);
-  const onScreen = (i: number) => (layout === 'two' ? i === viewBase || i === viewBase + 1 : i === index);
+  /** Drawing is the only mode; otherwise you pick things up and write. */
+  let drawing = $state(false);
+  let erasing = $state(false);
+  let pen = $state<Pen>('ink');
+  let penSize = $state(4);
 
-  function setLayout(l: Layout) {
-    layout = l;
-    saveLayout(item.id, l);
-    // A spread needs a right-hand page to write on.
-    if (l === 'two' && viewBase + 1 >= pages.length && pages.length < PAGE_LIMITS.pages) {
-      pages.push(blankPage(page.paper, page.bg));
-      changed();
-    }
-  }
-
-  function setPaperColor(hex: string, all = false) {
-    for (const p of all ? pages : [page]) p.bg = hex === '#fbf7ee' ? undefined : hex;
-    changed();
-  }
-
-  function setCover(c: CoverColor) {
-    color = c;
-    saveCover(c);
-  }
+  let panel = $state<'photo' | 'sticker' | 'add' | null>(null);
+  let overview = $state<'pages' | 'search' | null>(null);
+  let settingsOpen = $state(false);
+  let settings = $state(untrack(() => settingsOf(item.id)));
 
   const page = $derived(pages[index]!);
   const block = $derived(page?.blocks.find((b) => b.id === selected) ?? null);
+  /** First page of what's on screen: the left page of a spread, or the page itself. */
+  const viewBase = $derived(settings.layout === 'two' ? index - (index % 2) : index);
+  const onScreen = (i: number) => (settings.layout === 'two' ? i === viewBase || i === viewBase + 1 : i === index);
   const topZ = () => Math.max(0, ...page.blocks.map((b) => b.z)) + 1;
 
+  // --- Messages: one line above the bar, with Undo or the next step when there is one. ---
+  let notice = $state<{ text: string; label?: string; run?: () => void } | null>(null);
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  function say(text: string, label?: string, run?: () => void) {
+    notice = { text, label, run };
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => (notice = null), run ? 12_000 : 4000);
+  }
+
   // --- Saving: a moment after the last change, and when leaving. ---
+  let saved = $state('');
   let timer: ReturnType<typeof setTimeout> | undefined;
   let dirty = false;
-  function changed() {
+  /** What's stored, to notice when sync brings another version. */
+  const lookOf = (ps: Page[] | undefined) => JSON.stringify(ps ?? [], (_, v: unknown) => (v instanceof Blob ? `${v.type}:${v.size}` : v));
+  let stored = untrack(() => lookOf(item.notebook));
+  let savedAt = untrack(() => item.updatedAt);
+  let saving = false;
+
+  // --- Undo ---
+  const history = new History(untrack(() => pages));
+  let canUndo = $state(false);
+  let canRedo = $state(false);
+  /** Goes up with every undo, so text being written is redrawn. */
+  let version = $state(0);
+
+  /**
+   * Call after every change. `key` joins quick changes of one kind into one undo
+   * step; `all` when more than the page you're on may have changed.
+   */
+  function changed(key?: string, all = false) {
+    if (!history.record(pages, { key, only: all ? undefined : index })) return;
+    notice = null; // it was about the change before
+    [canUndo, canRedo] = [history.canUndo, history.canRedo];
+    saveSoon();
+  }
+  function saveSoon() {
     dirty = true;
-    status = 'Saving…';
+    saved = 'Saving…';
     clearTimeout(timer);
     timer = setTimeout(save, 600);
   }
   async function save() {
     if (!dirty) return;
     dirty = false;
+    saving = true;
+    const at = Date.now();
     try {
-      await saveNotebook(item.id, $state.snapshot(pages) as Page[]);
-      status = 'Saved';
+      stored = lookOf(await saveNotebook(item.id, $state.snapshot(pages) as Page[]));
+      savedAt = at;
+      saved = dirty ? 'Saving…' : 'Saved';
       onsaved();
     } catch {
-      status = "Couldn't save. Your last change may be lost.";
+      dirty = true;
+      saved = 'Not saved';
+      say('Couldn’t save your last change.', 'Try again', () => void save());
+    } finally {
+      saving = false;
     }
   }
   onDestroy(() => {
     clearTimeout(timer);
+    clearTimeout(noticeTimer);
+    if (editing) tidy(editing);
     void save();
   });
 
-  // --- Adding things ---
-  function addText() {
+  function take(step: Step | null) {
+    if (!step) return;
+    pages = step.pages;
+    index = step.index;
+    if (selected && !page.blocks.some((b) => b.id === selected)) selected = null;
+    if (editing && !page.blocks.some((b) => b.id === editing)) editing = null;
+    version += 1;
+    notice = null;
+    [canUndo, canRedo] = [history.canUndo, history.canRedo];
+    saveSoon();
+  }
+  const undo = () => take(history.undo());
+  const redo = () => take(history.redo());
+
+  // Sync brought a newer copy while this one is open and saved: show it. Undo goes back.
+  $effect(() => {
+    const incoming = item.notebook;
+    const at = item.updatedAt;
+    untrack(() => {
+      // Not over something being saved, and never an older copy than the one saved here.
+      if (dirty || saving || at < savedAt || !incoming?.length) return;
+      const look = lookOf(incoming);
+      if (look === stored) return;
+      stored = look;
+      pages = structuredClone($state.snapshot(incoming)) as Page[];
+      index = Math.min(index, pages.length - 1);
+      selected = editing = null;
+      version += 1;
+      history.record(pages);
+      [canUndo, canRedo] = [history.canUndo, history.canRedo];
+      say('Updated from your other device.');
+    });
+  });
+
+  // --- Writing ---
+  /** A box left empty isn't kept. */
+  function tidy(id: string) {
+    const p = pages.find((x) => x.blocks.some((b) => b.id === id));
+    const b = p?.blocks.find((x) => x.id === id);
+    if (!p || b?.kind !== 'text' || plainText(b.runs).trim()) return;
+    p.blocks = p.blocks.filter((x) => x.id !== id);
+    if (selected === id) selected = null;
+    changed(`text:${id}`, true);
+  }
+  let wrote: string | null = null;
+  $effect(() => {
+    const now = editing;
+    untrack(() => {
+      if (wrote && wrote !== now) tidy(wrote);
+      wrote = now;
+      if (now) void tick().then(keepInView);
+    });
+  });
+
+  function writeAt(x: number, y: number) {
     if (page.blocks.length >= PAGE_LIMITS.blocks) return full();
-    const b = newText({ x: 12, y: 40 + Math.random() * 20, z: topZ() });
-    page.blocks.push(b);
-    tool = 'select';
+    const b = textAt(x, y, topZ(), { size: 3, ...lastTextStyle() });
+    page.blocks.push(b); // counts as a change once something is written
+    panel = null;
+    drawing = false;
     selected = b.id;
     editing = b.id;
-    changed();
+    flushSync(); // so a phone opens its keyboard for this tap
   }
 
-  function addSticker(s: string) {
-    if (page.blocks.length >= PAGE_LIMITS.blocks) return full();
-    const b = newSticker(s, { x: 20 + Math.random() * 55, y: 10 + Math.random() * 70, r: Math.round(Math.random() * 30 - 15), z: topZ() });
-    page.blocks.push(b);
-    stickersOpen = false;
-    tool = 'select';
-    selected = b.id;
-    changed();
+  /** The Write button: below what's on the page already, if there's room. */
+  function write() {
+    const el = shell?.querySelector(`.pg-wrap[data-n="${index}"] .page`);
+    const r = el?.getBoundingClientRect();
+    const bottom = r ? Math.max(0, ...[...el!.querySelectorAll('.block')].map((b) => ((b.getBoundingClientRect().bottom - r.top) / r.height) * 100)) : 0;
+    if (editing) editing = null;
+    flushSync();
+    writeAt(8, (bottom < 86 ? Math.max(6, bottom + 3) : 45) + 2.5);
   }
 
-  async function addPhoto(e: Event) {
+  function full() {
+    say('This page is full.', 'New page', () => addBlank());
+  }
+
+  // --- Photos and stickers ---
+  let hereInput = $state<HTMLInputElement>();
+  let fullInput = $state<HTMLInputElement>();
+  let scanInput = $state<HTMLInputElement>();
+  const imagesIn = (ps: Page[]) => ps.reduce((n, p) => n + p.blocks.filter((b) => b.kind === 'image').length, 0);
+  const tooManyPhotos = `A notebook can hold ${PAGE_LIMITS.images} photos.`;
+  const tooManyPages = `A notebook can have ${PAGE_LIMITS.pages} pages.`;
+
+  function filesOf(e: Event, most: number): File[] {
     const input = e.currentTarget as HTMLInputElement;
-    const files = [...(input.files ?? [])].slice(0, 6);
+    const files = [...(input.files ?? [])].slice(0, most);
     input.value = '';
-    const images = pages.reduce((n, p) => n + p.blocks.filter((b) => b.kind === 'image').length, 0);
+    panel = null;
+    return files;
+  }
+  const problem = (err: unknown) => (err instanceof ImageError ? err.message : 'That photo couldn’t be added.');
+
+  /** Photos next to what's on the page, small enough to fit. */
+  async function addHere(e: Event) {
+    const files = filesOf(e, 6);
+    const on = page.id;
     for (const [i, file] of files.entries()) {
-      if (images + i >= PAGE_LIMITS.images) {
-        status = `A notebook can hold ${PAGE_LIMITS.images} photos.`;
-        break;
-      }
+      if (imagesIn(pages) >= PAGE_LIMITS.images) return say(tooManyPhotos);
       try {
-        const image = await prepareCover(file, 1000);
-        const b = newImage(image, { x: 10 + i * 8 + Math.random() * 30, y: 15 + i * 8 + Math.random() * 35, w: 45, r: Math.round(Math.random() * 10 - 5), z: topZ() });
+        const [photo] = await cropPhoto(file, [WHOLE], 1000);
+        const at = pages.findIndex((p) => p.id === on);
+        if (!photo || at < 0) return;
+        index = at;
+        if (page.blocks.length >= PAGE_LIMITS.blocks) return full();
+        // At most half the page tall, and wholly inside it.
+        const w = Math.round(Math.min(45, 50 / (photo.tall * 0.75)));
+        const h = w * photo.tall * 0.75;
+        const b = newImage(photo.image, { x: Math.min(92 - w, 24 + i * 8), y: Math.min(94 - h, 22 + i * 8), w, r: i % 2 ? 3 : -3, z: topZ() });
         page.blocks.push(b);
+        drawing = false;
+        editing = null;
         selected = b.id;
-        tool = 'select';
         changed();
       } catch (err) {
-        status = err instanceof ImageError ? err.message : 'That photo couldn’t be added.';
+        say(problem(err));
       }
     }
   }
 
-  // --- Photos of a paper notebook ---
-  let pageInput = $state<HTMLInputElement>();
-  /** Picked photos still to be cropped, one at a time. */
-  let photos = $state.raw<File[]>([]);
-  let photoAt = $state(0);
   /**
-   * Pages made from this pick, in order. The first takes the page you're on if
-   * nothing is on it yet; otherwise they go in after it.
+   * Photos as whole pages: on the page you're on if nothing of yours is on it
+   * yet, otherwise on new pages after it. Says where the first is, and how many went in.
    */
-  let photosAdded = 0;
-  let photosFrom = 0;
-
-  function pickPhotoPages(e: Event) {
-    const input = e.currentTarget as HTMLInputElement;
-    const files = [...(input.files ?? [])].slice(0, 10);
-    input.value = '';
-    photosAdded = 0;
-    photosFrom = isUnused(page, item) ? index : index + 1;
-    const limit = photoLimit();
-    if (limit) return void (status = limit);
-    photoAt = 0;
-    photos = files;
-  }
-  /** Why no more photo pages fit, if they don't. */
-  function photoLimit(): string {
-    const takesPage = !photosAdded && photosFrom === index;
-    if (!takesPage && pages.length >= PAGE_LIMITS.pages) return `A notebook can have ${PAGE_LIMITS.pages} pages.`;
-    const images = pages.reduce((n, p) => n + p.blocks.filter((b) => b.kind === 'image').length, 0);
-    return images >= PAGE_LIMITS.images ? `A notebook can hold ${PAGE_LIMITS.images} photos.` : '';
-  }
-  function addPhotoPages(cropped: CroppedPhoto[]) {
-    for (const c of cropped) {
-      const limit = photoLimit();
-      if (limit) return finishPhotos(limit);
-      pages.splice(photosFrom + photosAdded, !photosAdded && photosFrom === index ? 1 : 0, photoPage(c.image, c.tall));
-      photosAdded += 1;
-      changed();
+  function placePages(photos: CroppedPhoto[], after: number): { first: number; put: number } {
+    const empty = isUnused(pages[after]!, item);
+    const first = empty ? after : after + 1;
+    let put = 0;
+    for (const photo of photos) {
+      if (imagesIn(pages) >= PAGE_LIMITS.images) {
+        say(tooManyPhotos);
+        break;
+      }
+      const made = photoPage(photo.image, photo.tall);
+      if (empty && !put) pages[after] = { ...made, id: pages[after]!.id };
+      else if (pages.length >= PAGE_LIMITS.pages) {
+        say(tooManyPages);
+        break;
+      } else pages.splice(first + put, 0, made);
+      put += 1;
     }
-    nextPhoto();
+    return { first, put };
   }
-  function nextPhoto() {
-    if (photoAt + 1 < photos.length) photoAt += 1;
-    else finishPhotos();
+
+  async function addFull(e: Event) {
+    const files = filesOf(e, 10);
+    const on = page.id;
+    const photos: CroppedPhoto[] = [];
+    for (const file of files) {
+      try {
+        photos.push(...(await cropPhoto(file, [WHOLE], 1600)));
+      } catch (err) {
+        say(problem(err));
+      }
+    }
+    const at = pages.findIndex((p) => p.id === on);
+    if (photos.length && at >= 0) finishPages(photos, at);
   }
-  function finishPhotos(limit = '') {
-    photos = [];
-    if (!photosAdded) return void (status = limit);
-    index = photosFrom;
-    selected = null;
-    const made = photosAdded === 1 ? 'Added a page from your photo.' : `Added ${photosAdded} pages from your photos.`;
-    status = `${made} ${limit || 'To turn the writing into text, tap the photo, then Read the text.'}`;
+
+  function finishPages(photos: CroppedPhoto[], after: number, scanned = false) {
+    drawing = false;
+    selected = editing = null;
+    const { first: at, put: n } = placePages(photos, after);
+    if (!n) return;
+    index = at;
+    changed(undefined, true);
+    const first = page.blocks[0];
+    const text = n === 1 ? 'Added a page from your photo.' : `Added ${n} pages from your photos.`;
+    if (scanned && first?.kind === 'image') say(text, 'Read the text', () => (reading = first.image));
+    else if (n === photos.length) say(text);
+  }
+
+  // Page from photo: cropped to the page first, one photo at a time.
+  let scans = $state.raw<File[]>([]);
+  let scanAt = $state(0);
+  let scanned: CroppedPhoto[] = [];
+  function pickScans(e: Event) {
+    scanned = [];
+    scanAt = 0;
+    scans = filesOf(e, 10);
+  }
+  function nextScan() {
+    if (scanAt + 1 < scans.length) return void (scanAt += 1);
+    scans = [];
+    if (scanned.length) finishPages(scanned, index, true);
+  }
+
+  let cropping = $state<ImageBlock | null>(null);
+  function cropped(photo: CroppedPhoto | undefined, part: Rect) {
+    const id = cropping?.id;
+    cropping = null;
+    const at = page.blocks.findIndex((b) => b.id === id);
+    const old = page.blocks[at];
+    if (!photo || old?.kind !== 'image') return;
+    page.blocks[at] = placeCropped(old, photo.image, part, (photo.tall * part.w) / part.h);
+    changed();
   }
 
   let reading = $state<Blob | null>(null);
@@ -189,589 +330,536 @@
   function addRead(pieces: ReadPiece[]) {
     reading = null;
     const made = textPages(pieces, 'lines', page.bg).slice(0, PAGE_LIMITS.pages - pages.length);
-    if (!made.length) return void (status = `A notebook can have ${PAGE_LIMITS.pages} pages.`);
+    if (!made.length) return say(tooManyPages);
     pages.splice(index + 1, 0, ...made);
     index += 1;
     selected = null;
+    changed(undefined, true);
+    say(made.length === 1 ? 'Added the text on the next page.' : `Added the text on the next ${made.length} pages.`);
+  }
+
+  function addSticker(s: string) {
+    if (page.blocks.length >= PAGE_LIMITS.blocks) return full();
+    const b = newSticker(s, { x: 20 + Math.random() * 55, y: 10 + Math.random() * 70, r: Math.round(Math.random() * 30 - 15), z: topZ() });
+    page.blocks.push(b);
+    panel = null;
+    selected = b.id;
     changed();
-    status = made.length === 1 ? 'Added the text on the next page.' : `Added the text on the next ${made.length} pages.`;
   }
 
-  function full() {
-    status = 'This page is full. Add a new page.';
-  }
-
-  // --- Changing the selected block ---
-  function update(f: (b: Block) => void) {
+  // --- The thing that's selected ---
+  function update(change: (b: Block) => void, key?: string) {
     if (!block) return;
-    f(block);
+    change(block);
+    if (block.kind === 'text') rememberTextStyle(block);
+    changed(key && `${key}:${block.id}`);
+  }
+  function layer(to: 'front' | 'back') {
+    if (!block) return;
+    if (to === 'front') block.z = topZ();
+    else {
+      // Room below the lowest: everything else moves up one if it has to.
+      const low = Math.min(...page.blocks.map((b) => b.z));
+      if (low > 0) block.z = low - 1;
+      else {
+        for (const b of page.blocks) b.z += 1;
+        block.z = 0;
+      }
+    }
     changed();
   }
-  const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
-
+  function duplicate() {
+    if (!block) return;
+    if (page.blocks.length >= PAGE_LIMITS.blocks) return full();
+    if (block.kind === 'image' && imagesIn(pages) >= PAGE_LIMITS.images) return say(tooManyPhotos);
+    const b = { ...copyBlock(block), id: newId(), x: Math.min(90, block.x + 5), y: Math.min(90, block.y + 5), z: topZ() };
+    page.blocks.push(b);
+    editing = null;
+    selected = b.id;
+    changed();
+  }
   function remove() {
     if (!block) return;
+    const what = { text: 'Text', image: 'Photo', sticker: 'Sticker' }[block.kind];
     page.blocks = page.blocks.filter((b) => b.id !== selected);
-    selected = null;
-    editing = null;
+    selected = editing = null;
     changed();
+    say(`${what} deleted.`, 'Undo', undo);
+  }
+  function letGo() {
+    selected = editing = null;
   }
 
   // --- Pages ---
-  function addPage() {
-    const n = layout === 'two' ? 2 : 1;
-    if (pages.length + n > PAGE_LIMITS.pages) return (status = `A notebook can have ${PAGE_LIMITS.pages} pages.`);
-    // In two-page mode a new spread goes after the one on screen.
-    const at = layout === 'two' ? Math.min(pages.length, viewBase + 2) : index + 1;
-    pages.splice(at, 0, ...Array.from({ length: n }, () => blankPage(page.paper, page.bg)));
+  const newPage = () => blankPage(settings.paper ?? page.paper, settings.bg ?? page.bg);
+  function addBlank() {
+    panel = null;
+    const n = settings.layout === 'two' ? 2 : 1;
+    if (pages.length + n > PAGE_LIMITS.pages) return say(tooManyPages);
+    // With two pages side by side, a new pair goes after the pair on screen.
+    const at = n === 2 ? Math.min(pages.length, viewBase + 2) : index + 1;
+    pages.splice(at, 0, ...Array.from({ length: n }, newPage));
     index = at;
-    selected = null;
-    changed();
+    letGo();
+    changed(undefined, true);
   }
 
-  let confirmDelete = $state(false);
-  function deletePage() {
-    if (!confirmDelete) {
-      confirmDelete = true;
-      return;
-    }
-    confirmDelete = false;
-    if (pages.length === 1) pages[0] = blankPage();
+  let pageNote = $state('');
+  function movePage(from: number, to: number) {
+    const here = page.id;
+    pages.splice(to, 0, ...pages.splice(from, 1));
+    index = pages.findIndex((p) => p.id === here);
+    changed(undefined, true);
+    pageNote = `Page ${from + 1} is now page ${to + 1}.`;
+  }
+  function copyOfPage(i: number) {
+    if (pages.length >= PAGE_LIMITS.pages) return void (pageNote = tooManyPages);
+    if (imagesIn(pages) + imagesIn([pages[i]!]) > PAGE_LIMITS.images) return void (pageNote = tooManyPhotos);
+    pages.splice(i + 1, 0, duplicatePage($state.snapshot(pages[i]!) as Page));
+    if (index > i) index += 1;
+    changed(undefined, true);
+    pageNote = `Page ${i + 1} duplicated.`;
+  }
+  function deletePage(i: number) {
+    letGo();
+    if (pages.length === 1) pages[0] = newPage();
     else {
-      pages.splice(index, 1);
-      index = Math.max(0, index - 1);
+      pages.splice(i, 1);
+      if (index > i || index >= pages.length) index = Math.max(0, index - 1);
     }
-    selected = null;
-    changed();
+    changed(undefined, true);
+    pageNote = `Page ${i + 1} deleted.`;
+  }
+  function goTo(i: number) {
+    index = i;
+    overview = null;
+  }
+  function openOverview(how: 'pages' | 'search') {
+    letGo();
+    panel = null;
+    pageNote = '';
+    overview = how;
   }
 
-  function undoStroke() {
-    page.strokes = page.strokes.slice(0, -1);
-    changed();
+  // --- Settings ---
+  function setSettings(change: Partial<Omit<Settings, 'at'>>) {
+    changeSettings(item.id, change);
+    settings = settingsOf(item.id);
+    // Two pages side by side need a right-hand page to write on.
+    if (change.layout === 'two' && viewBase + 1 >= pages.length && pages.length < PAGE_LIMITS.pages) {
+      pages.push(newPage());
+      changed(undefined, true);
+    }
+    onsaved();
+  }
+  function setPaperColor(hex: string) {
+    page.bg = hex === '#fbf7ee' ? undefined : hex;
+    changed(`page-colour:${page.id}`);
+  }
+  function everyPage() {
+    const { paper, bg } = page;
+    for (const p of pages) [p.paper, p.bg] = [paper, bg];
+    changed(undefined, true);
+    settingsOpen = false;
+    say('Every page has this paper now.', 'Undo', undo);
   }
 
+  // Turning to another page lets go of what was selected.
   $effect(() => {
-    // Turning to another page or spread clears the selection.
     void viewBase;
-    untrack(() => {
-      selected = null;
-      editing = null;
-      confirmDelete = false;
-    });
+    untrack(letGo);
   });
+  // Picking something puts the other panels away.
+  $effect(() => {
+    if (selected) untrack(() => (panel = null));
+  });
+
+  function draw(on: boolean) {
+    letGo();
+    panel = null;
+    erasing = false;
+    drawing = on;
+  }
+
+  function onKey(e: KeyboardEvent) {
+    const el = e.target as HTMLElement | null;
+    if (el?.closest('dialog, input:not([type="range"]), textarea, select')) return;
+    const k = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === 'z' || k === 'y')) {
+      e.preventDefault();
+      if (k === 'y' || e.shiftKey) redo();
+      else undo();
+    } else if (e.key === 'Escape' && !e.defaultPrevented) {
+      if (panel) panel = null;
+      else if (drawing) draw(false);
+      else letGo();
+    }
+  }
+
+  // --- Keeping what you write above the phone's keyboard ---
+  let shell = $state<HTMLDivElement>();
+  let dock = $state<HTMLDivElement>();
+  let keyboard = $state(0);
+  function keepInView() {
+    if (!editing) return;
+    const box = shell?.querySelector('.text.editing');
+    if (!box || !dock) return;
+    const sel = document.getSelection();
+    const caret = sel?.rangeCount && box.contains(sel.anchorNode) ? sel.getRangeAt(0).getBoundingClientRect() : null;
+    const r = caret?.height ? caret : box.getBoundingClientRect();
+    const floor = dock.getBoundingClientRect().top - 12;
+    const roof = (shell?.querySelector('header')?.getBoundingClientRect().bottom ?? 0) + 8;
+    if (r.bottom > floor) window.scrollBy(0, r.bottom - floor);
+    else if (r.top < roof) window.scrollBy(0, r.top - roof);
+  }
+  onMount(() => {
+    const v = window.visualViewport;
+    if (!v) return;
+    const fit = () => {
+      // Zoomed in with two fingers is not a keyboard.
+      keyboard = v.scale > 1.05 ? 0 : Math.max(0, Math.round(window.innerHeight - v.height - v.offsetTop));
+      void tick().then(keepInView);
+    };
+    v.addEventListener('resize', fit);
+    return () => v.removeEventListener('resize', fit);
+  });
+
+  /** Pressing a control doesn't end writing or lose the selected words. */
+  function keepFocus(e: MouseEvent) {
+    if (editing && (e.target as HTMLElement).closest('button')) e.preventDefault();
+  }
 </script>
 
-<div class="editor">
-  <fieldset class="layout">
-    <legend>Write on</legend>
-    <label><input type="radio" name="nb-layout" checked={layout === 'one'} onchange={() => setLayout('one')} /> <span class="pg one" aria-hidden="true"></span> One page</label>
-    <label><input type="radio" name="nb-layout" checked={layout === 'two'} onchange={() => setLayout('two')} /> <span class="pg two" aria-hidden="true"></span> Two pages</label>
-  </fieldset>
+<svelte:window onkeydown={onKey} />
 
-  <div class="toolbar" role="toolbar" aria-label="Notebook tools">
-    <fieldset class="tools">
-      <legend class="visually-hidden">Tool</legend>
-      <label class="tool"><input type="radio" bind:group={tool} value="select" /> <span aria-hidden="true">✋</span> Move</label>
-      <label class="tool"><input type="radio" bind:group={tool} value="pen" /> <span aria-hidden="true">✎</span> Draw</label>
-      <label class="tool"><input type="radio" bind:group={tool} value="eraser" /> <span aria-hidden="true">⌫</span> Erase</label>
-    </fieldset>
-    <span class="sep" aria-hidden="true"></span>
-    <button type="button" onclick={addText}><span aria-hidden="true">T</span> Text</button>
-    <button type="button" onclick={() => fileInput?.click()}><span aria-hidden="true">🖼</span> Photo</button>
-    <input bind:this={fileInput} class="visually-hidden" type="file" accept="image/*" multiple tabindex="-1" aria-label="Add photos" onchange={addPhoto} />
-    <button type="button" aria-expanded={stickersOpen} onclick={() => (stickersOpen = !stickersOpen)}><span aria-hidden="true">★</span> Sticker</button>
-  </div>
-
-  {#if stickersOpen}
-    <div class="stickers" role="group" aria-label="Stickers">
-      {#each STICKERS as s (s)}
-        <button type="button" onclick={() => addSticker(s)}><span aria-hidden="true">{s}</span><span class="visually-hidden">Add sticker {s}</span></button>
-      {/each}
+<div class="shell" bind:this={shell} style:--kb={`${keyboard}px`} class:typing={keyboard > 80}>
+  <header class="nb-ui">
+    <button type="button" class="plain back" onclick={onback}><span aria-hidden="true">‹</span> <span class="back-word">Back</span></button>
+    <div class="title">
+      <h1 id="page-heading" tabindex="-1">{item.title}</h1>
+      <span class="saved" role="status">{saved}</span>
     </div>
-  {/if}
+    <button type="button" class="plain" disabled={!canUndo} onclick={undo} title="Undo (Ctrl+Z)"><span aria-hidden="true">↶</span><span class="visually-hidden">Undo</span></button>
+    <button type="button" class="plain" disabled={!canRedo} onclick={redo} title="Redo (Ctrl+Shift+Z)"><span aria-hidden="true">↷</span><span class="visually-hidden">Redo</span></button>
+    <button type="button" class="plain" onclick={() => openOverview('search')} title="Search this notebook">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M15.5 15.5 21 21" /></svg><span class="visually-hidden">Search this notebook</span>
+    </button>
+    <button type="button" class="plain" onclick={() => { letGo(); settingsOpen = true; }} title="Notebook settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg><span class="visually-hidden">Notebook settings</span>
+    </button>
+  </header>
 
-  {#if tool !== 'select'}
-    <div class="toolbar sub" role="group" aria-label="Pen">
-      {#if tool === 'pen'}
-        {#each PENS as p (p)}
-          <button type="button" class={`ink-dot pen-${p}`} aria-pressed={pen === p} onclick={() => (pen = p)}>
-            <span class="visually-hidden">{PEN_LABELS[p]}</span>
-          </button>
-        {/each}
-        <label class="custom-color" title="Any colour">
-          <input type="color" value={isHex(pen) ? pen : '#2b2620'} oninput={(e) => (pen = (e.currentTarget as HTMLInputElement).value as Pen)} />
-          <span class="visually-hidden">Any pen colour</span>
-        </label>
-        <label class="size">Size <input type="range" min="2" max="24" bind:value={penSize} /></label>
-      {/if}
-      <button type="button" onclick={undoStroke} disabled={page.strokes.length === 0}>Undo stroke</button>
-    </div>
-  {:else if block}
-    <div class="toolbar sub" role="group" aria-label="Selected item">
-      <button type="button" onclick={() => update((b) => (b.r = clamp(b.r - 5, -45, 45)))}><span aria-hidden="true">↺</span><span class="visually-hidden">Rotate left</span></button>
-      <button type="button" onclick={() => update((b) => (b.r = clamp(b.r + 5, -45, 45)))}><span aria-hidden="true">↻</span><span class="visually-hidden">Rotate right</span></button>
-      <button type="button" onclick={() => update((b) => (b.w = clamp(b.w - 5, 6, 120)))}><span aria-hidden="true">−</span><span class="visually-hidden">Narrower</span></button>
-      <button type="button" onclick={() => update((b) => (b.w = clamp(b.w + 5, 6, 120)))}><span aria-hidden="true">＋</span><span class="visually-hidden">Wider</span></button>
-      <button type="button" onclick={() => update((b) => (b.z = topZ()))}>To front</button>
-      <button type="button" onclick={() => update((b) => (b.z = Math.max(0, Math.min(...page.blocks.map((x) => x.z)) - 1)))}>To back</button>
-      {#if block.kind === 'text'}
-        <label class="pick">Font
-          <select value={block.font} onchange={(e) => update((b) => b.kind === 'text' && (b.font = (e.currentTarget as HTMLSelectElement).value as never))}>
-            {#each FONTS as f (f)}<option value={f}>{FONT_LABELS[f]}</option>{/each}
-          </select>
-        </label>
-        <button type="button" onclick={() => update((b) => b.kind === 'text' && (b.size = clamp(b.size - 1, 1, 5)))}>A<span class="visually-hidden"> smaller</span><span aria-hidden="true">−</span></button>
-        <button type="button" onclick={() => update((b) => b.kind === 'text' && (b.size = clamp(b.size + 1, 1, 5)))}>A<span class="visually-hidden"> bigger</span><span aria-hidden="true">+</span></button>
-        {#each PENS as p (p)}
-          <button type="button" class={`ink-dot pen-${p}`} aria-pressed={block.pen === p} onclick={() => update((b) => b.kind === 'text' && (b.pen = p))}>
-            <span class="visually-hidden">Text colour {PEN_LABELS[p]}</span>
-          </button>
-        {/each}
-        <label class="custom-color" title="Any colour">
-          <input type="color" value={isHex(block.pen) ? block.pen : '#2b2620'} oninput={(e) => update((b) => b.kind === 'text' && (b.pen = (e.currentTarget as HTMLInputElement).value as Pen))} />
-          <span class="visually-hidden">Any text colour</span>
-        </label>
-        <span class="seg" role="group" aria-label="Alignment">
-          {#each ALIGNS as a (a)}
-            <button type="button" aria-pressed={(block.align ?? 'left') === a} onclick={() => update((b) => b.kind === 'text' && (b.align = a === 'left' ? undefined : (a as Align)))}>
-              <span aria-hidden="true">{a === 'left' ? '⯇' : a === 'center' ? '≡' : '⯈'}</span><span class="visually-hidden">Align {a}</span>
-            </button>
-          {/each}
-        </span>
-        <span class="seg" role="group" aria-label="Note paper">
-          <button type="button" aria-pressed={!block.note} onclick={() => update((b) => b.kind === 'text' && delete b.note)}>No note</button>
-          {#each NOTE_COLORS as n (n.hex)}
-            <button type="button" class="swatch-btn" style:--sw={n.hex} aria-pressed={block.note === n.hex} onclick={() => update((b) => b.kind === 'text' && (b.note = n.hex))}>
-              <span class="visually-hidden">{n.label}</span>
-            </button>
-          {/each}
-        </span>
-        <button type="button" onclick={() => (editing = block!.id)}>Write</button>
-      {:else if block.kind === 'image'}
-        <label class="pick">Frame
-          <select value={block.frame} onchange={(e) => update((b) => b.kind === 'image' && (b.frame = (e.currentTarget as HTMLSelectElement).value as never))}>
-            {#each FRAMES as f (f)}<option value={f}>{FRAME_LABELS[f]}</option>{/each}
-          </select>
-        </label>
-        <button type="button" onclick={() => block?.kind === 'image' && (reading = block.image)}><span aria-hidden="true">Aa</span> Read the text</button>
-      {/if}
-      <button type="button" class="danger" onclick={remove}>Remove</button>
-    </div>
-  {:else}
-    <p class="hint">Tap anything to move it. Tap a text box twice to write, then select words to highlight them or save them as a quote.</p>
-  {/if}
-
-  <Book count={pages.length} bind:index spread={layout} {color} coverTitle={item.title} swipe={false}>
+  <Book count={pages.length} bind:index spread={settings.layout} color={settings.cover} coverTitle={item.title} swipe={false} onoverview={() => openOverview('pages')}>
     {#snippet page(i)}
-      <!-- In two-page mode, touching a page makes it the one the tools work on. -->
+      <!-- With two pages side by side, touching one makes it the page you're on. -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="pg-wrap" class:active={layout === 'two' && i === index} onpointerdowncapture={() => { if (layout === 'two' && onScreen(i)) index = i; }} onfocusin={() => { if (layout === 'two' && onScreen(i)) index = i; }}>
-      <PageCanvas
-        bind:page={pages[i]!}
-        editable={onScreen(i)}
-        label={`${item.title}, page ${i + 1}`}
-        {tool}
-        {pen}
-        {penSize}
-        bind:selected
-        bind:editing
-        onchange={changed}
-      />
+      <div class="pg-wrap" data-n={i} onpointerdowncapture={() => { if (onScreen(i)) index = i; }} onfocusin={() => { if (onScreen(i)) index = i; }}>
+        <PageCanvas
+          bind:page={pages[i]!}
+          editable={onScreen(i)}
+          label={`${item.title}, page ${i + 1}`}
+          tool={drawing ? (erasing ? 'eraser' : 'pen') : 'select'}
+          {pen}
+          {penSize}
+          bind:selected
+          bind:editing
+          hint={isUnused(pages[i]!, item)}
+          {version}
+          onchange={(key) => changed(key)}
+          onwrite={writeAt}
+          onmarks={(m) => (marks = m)}
+        />
       </div>
     {/snippet}
   </Book>
 
-  <div class="toolbar pages-bar" role="group" aria-label="Pages">
-    <button type="button" onclick={addPage}><span aria-hidden="true">＋</span> {layout === 'two' ? 'New spread' : 'New page'}</button>
-    <button type="button" onclick={() => pageInput?.click()}><span aria-hidden="true">📷</span> Page from a photo</button>
-    <input bind:this={pageInput} class="visually-hidden" type="file" accept="image/*" multiple tabindex="-1" aria-label="Photos of notebook pages" onchange={pickPhotoPages} />
-    <button type="button" class="danger" onclick={deletePage}>{confirmDelete ? 'Tap again to delete this page' : 'Delete page'}</button>
-  </div>
+  <input bind:this={hereInput} class="visually-hidden" type="file" accept="image/*" multiple tabindex="-1" aria-hidden="true" data-pick="here" onchange={addHere} />
+  <input bind:this={fullInput} class="visually-hidden" type="file" accept="image/*" multiple tabindex="-1" aria-hidden="true" data-pick="full" onchange={addFull} />
+  <input bind:this={scanInput} class="visually-hidden" type="file" accept="image/*" multiple tabindex="-1" aria-hidden="true" data-pick="scan" onchange={pickScans} />
 
-  <details class="custom" open>
-    <summary>Customise</summary>
-    <div class="custom-body">
-      <div class="row">
-        <span class="row-label">Paper</span>
-        <span class="seg" role="group" aria-label="Paper pattern">
-          {#each PAPERS as p (p)}
-            <button type="button" aria-pressed={page.paper === p} onclick={() => { page.paper = p; changed(); }}>{PAPER_LABELS[p]}</button>
-          {/each}
-        </span>
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div class="dock nb-ui" bind:this={dock} onmousedown={keepFocus}>
+    <p class="notice" role="status">
+      {#if notice}
+        <span>{notice.text}</span>
+        {#if notice.label}<button type="button" onclick={() => { const run = notice?.run; notice = null; run?.(); }}>{notice.label}</button>{/if}
+      {/if}
+    </p>
+
+    {#if drawing}
+      <div class="controls" role="group" aria-label="Drawing">
+        <button type="button" aria-pressed={!erasing} onclick={() => (erasing = false)}>Pen</button>
+        <button type="button" aria-pressed={erasing} onclick={() => (erasing = true)}>Erase</button>
+        {#if !erasing}
+          <label class="size">Size <input type="range" min="2" max="24" bind:value={penSize} /></label>
+        {/if}
+        <button type="button" class="primary" onclick={() => draw(false)}>Done</button>
       </div>
-      <div class="row">
-        <span class="row-label">Page colour</span>
-        <span class="swatches" role="group" aria-label="Page colour">
-          {#each PAPER_COLORS as c (c.hex)}
-            <button type="button" class="swatch-btn" style:--sw={c.hex} aria-pressed={(page.bg ?? '#fbf7ee') === c.hex} onclick={() => setPaperColor(c.hex)}>
-              <span class="visually-hidden">{c.label}</span>
-            </button>
+      {#if !erasing}
+        <ColorDots label="Pen colour" colors={PENS.map((p) => ({ value: p, hex: penHex(p), label: PEN_LABELS[p] }))} value={pen} hex={penHex(pen)} anyLabel="Any pen colour" onpick={(v) => (pen = v as Pen)} />
+      {/if}
+    {:else if block}
+      {#key block.id}
+        <BlockTools
+          {block}
+          {marks}
+          onupdate={update}
+          onlayer={layer}
+          onduplicate={duplicate}
+          ondelete={remove}
+          oncrop={() => block.kind === 'image' && (cropping = block)}
+          onread={() => block.kind === 'image' && (reading = block.image)}
+          ondone={letGo}
+        />
+      {/key}
+    {:else}
+      {#if panel === 'photo'}
+        <div class="choices" role="group" aria-label="Photo">
+          <button type="button" onclick={() => hereInput?.click()}><strong>On this page</strong><small>Next to what’s here</small></button>
+          <button type="button" onclick={() => fullInput?.click()}><strong>Full page</strong><small>{isUnused(page, item) ? 'Fills this empty page' : 'On a new page after this one'}</small></button>
+        </div>
+      {:else if panel === 'add'}
+        <div class="choices" role="group" aria-label="Add page">
+          <button type="button" onclick={addBlank}><strong>{settings.layout === 'two' ? 'Two blank pages' : 'Blank page'}</strong><small>After this one</small></button>
+          <button type="button" onclick={() => scanInput?.click()}><strong>Page from photo</strong><small>Your paper notebook, cropped</small></button>
+        </div>
+      {:else if panel === 'sticker'}
+        <div class="stickers" role="group" aria-label="Stickers">
+          {#each STICKERS as s (s)}
+            <button type="button" class="plain" onclick={() => addSticker(s)}><span aria-hidden="true">{s}</span><span class="visually-hidden">Add sticker {s}</span></button>
           {/each}
-          <label class="custom-color" title="Any colour">
-            <input type="color" value={page.bg ?? '#fbf7ee'} onchange={(e) => setPaperColor((e.currentTarget as HTMLInputElement).value)} />
-            <span class="visually-hidden">Any page colour</span>
-          </label>
-        </span>
-        <button type="button" class="link" onclick={() => setPaperColor(page.bg ?? '#fbf7ee', true)}>Use on every page</button>
+        </div>
+      {/if}
+      <div class="bar" role="toolbar" aria-label="Notebook tools">
+        <button type="button" class="plain" onclick={write}><span class="icon" aria-hidden="true">T</span>Write</button>
+        <button type="button" class="plain" aria-expanded={panel === 'photo'} onclick={() => (panel = panel === 'photo' ? null : 'photo')}><span class="icon" aria-hidden="true">🖼</span>Photo</button>
+        <button type="button" class="plain" onclick={() => draw(true)}><span class="icon" aria-hidden="true">✎</span>Draw</button>
+        <button type="button" class="plain" aria-expanded={panel === 'sticker'} onclick={() => (panel = panel === 'sticker' ? null : 'sticker')}><span class="icon" aria-hidden="true">★</span>Sticker</button>
+        <button type="button" class="plain" aria-expanded={panel === 'add'} onclick={() => (panel = panel === 'add' ? null : 'add')}><span class="icon" aria-hidden="true">＋</span>Add page</button>
       </div>
-      <div class="row">
-        <span class="row-label">Cover</span>
-        <span class="swatches" role="group" aria-label="Cover colour">
-          {#each COVERS as c (c)}
-            <button type="button" class="swatch-btn" style:--sw={COVER_HEX[c]} aria-pressed={coverHex(color) === COVER_HEX[c]} onclick={() => setCover(c)}>
-              <span class="visually-hidden">{COVER_LABELS[c]}</span>
-            </button>
-          {/each}
-          <label class="custom-color" title="Any colour">
-            <input type="color" value={coverHex(color)} onchange={(e) => setCover((e.currentTarget as HTMLInputElement).value as CoverColor)} />
-            <span class="visually-hidden">Any cover colour</span>
-          </label>
-        </span>
-      </div>
-    </div>
-  </details>
-  <p class="status" role="status">{status}</p>
-  {#each photos.slice(photoAt, photoAt + 1) as file (photoAt)}
-    <PhotoCrop {file} at={photoAt + 1} of={photos.length} onadd={addPhotoPages} onskip={nextPhoto} />
-  {/each}
-  {#if reading}<ReadPage image={reading} onadd={addRead} onclose={() => (reading = null)} />{/if}
+    {/if}
+  </div>
 </div>
 
+{#if overview}
+  <PageOverview
+    entries={pages.map((p, i) => ({ page: p, label: `page ${i + 1}` }))}
+    current={index}
+    search={overview === 'search'}
+    placeholder="Search this notebook"
+    onopen={goTo}
+    onmove={movePage}
+    onduplicate={copyOfPage}
+    ondelete={deletePage}
+    canUndo={canUndo && !!pageNote}
+    onundo={() => { undo(); pageNote = 'Undone.'; }}
+    message={pageNote}
+    onclose={() => (overview = null)}
+  />
+{/if}
+{#if settingsOpen}
+  <NotebookSettings
+    {settings}
+    onchange={setSettings}
+    {page}
+    onpaper={(p) => { page.paper = p; changed(); }}
+    onpapercolor={setPaperColor}
+    oneverypage={everyPage}
+    onclose={() => (settingsOpen = false)}
+  />
+{/if}
+{#each scans.slice(scanAt, scanAt + 1) as file (scanAt)}
+  <PhotoCrop {file} at={scanAt + 1} of={scans.length} onadd={(c) => { scanned.push(...c); nextScan(); }} onskip={nextScan} />
+{/each}
+{#if cropping}<PhotoCrop file={cropping.image} one onadd={([photo], part) => cropped(photo, part)} onskip={() => (cropping = null)} />{/if}
+{#if reading}<ReadPage image={reading} onadd={addRead} onclose={() => (reading = null)} />{/if}
+
 <style>
-  .editor {
+  .shell {
+    /* As large as fits between the header and the bar, but never tiny. */
+    --book-one: min(36rem, max(21rem, calc((100dvh - 15rem) * 0.75)));
+    --book-two: min(72rem, max(40rem, calc((100dvh - 15rem) * 1.5)));
+    min-height: calc(100dvh - var(--space-3));
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
+    padding-bottom: var(--kb);
   }
 
-  .toolbar {
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 60;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2);
+    margin: 0 calc(-1 * var(--space-3));
+    padding: calc(var(--space-1) + env(safe-area-inset-top)) var(--space-1) var(--space-1);
+    background: var(--bg);
   }
 
-  .toolbar button,
-  .tool {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    min-height: var(--target);
-    min-width: var(--target);
-    justify-content: center;
-    padding: 0 var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    background: var(--surface);
-    color: var(--text);
-    font-weight: 600;
-    cursor: pointer;
+  header button {
+    padding: 0 var(--space-2);
+    font-size: 1.25rem;
   }
 
-  .toolbar button:disabled {
-    opacity: 0.45;
+  header .back {
+    color: var(--accent);
+    font-size: var(--text-md);
   }
 
-  .tools {
-    display: flex;
-    gap: var(--space-2);
+  header svg {
+    width: 1.35rem;
+    height: 1.35rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+
+  .title {
+    flex: 1;
+    min-width: 0;
+    padding: 0 var(--space-1);
+  }
+
+  h1 {
     margin: 0;
-    padding: 0;
-    border: 0;
+    overflow: hidden;
+    font: 700 var(--text-md) / 1.25 var(--font-display);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .tool input {
+  h1:focus {
+    outline: none;
+  }
+
+  .saved {
+    display: block;
+    min-height: 1.1em;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    line-height: 1.1;
+  }
+
+  /* The bar stays at the bottom, above a phone's keyboard. */
+  .dock {
+    position: sticky;
+    bottom: calc(var(--kb) + var(--space-2) + env(safe-area-inset-bottom));
+    z-index: 60;
+    display: grid;
+    gap: var(--space-2);
+    align-self: center;
+    margin-top: auto;
+    width: max-content;
+    max-width: 100%;
+    padding: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: 1.6rem;
+    background: var(--surface);
+    box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+  }
+
+  .bar {
+    display: flex;
+    justify-content: center;
+  }
+
+  .bar button {
+    flex-direction: column;
+    gap: 0;
+    min-width: 4rem;
+    padding: var(--space-1) var(--space-1);
+    border-radius: 1.1rem;
+    font-size: 0.75rem;
+  }
+
+  .icon {
+    font-size: 1.2rem;
+    line-height: 1.35;
+  }
+
+  .notice {
+    display: flex;
+    gap: var(--space-3);
+    align-items: center;
+    justify-content: center;
+    max-width: 30rem;
+    margin: 0 auto;
+    padding: 0 var(--space-2);
+    font-size: var(--text-sm);
+  }
+
+  .notice:empty,
+  .notice:not(:has(span)) {
     position: absolute;
-    opacity: 0;
-    pointer-events: none;
+    overflow: hidden;
   }
 
-  .tool:has(input:checked) {
-    border-color: var(--accent);
-    background: var(--surface-2);
-    box-shadow: inset 0 0 0 1px var(--accent);
+  .choices {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-2);
   }
 
-  .tool:has(input:focus-visible) {
-    outline: 3px solid var(--focus);
-    outline-offset: 2px;
+  .choices button {
+    flex-direction: column;
+    gap: 0;
+    min-height: 3.75rem;
+    border-radius: 1.1rem;
+    white-space: normal;
   }
 
-  .sep {
-    width: 1px;
-    height: 28px;
-    background: var(--border);
+  .choices small {
+    color: var(--text-muted);
+    font-weight: 400;
   }
 
   .stickers {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-1);
-    padding: var(--space-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface);
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--target), 1fr));
+    width: min(30rem, calc(100vw - 4rem));
+    max-height: 12rem;
+    overflow-y: auto;
   }
 
   .stickers button {
-    width: var(--target);
-    height: var(--target);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
+    padding: 0;
     font-size: 1.5rem;
-    cursor: pointer;
-  }
-
-  .stickers button:hover {
-    background: var(--surface-2);
-  }
-
-  .ink-dot {
-    padding: 0 !important;
-    width: var(--target);
-    background: var(--ink, #000) !important;
-    border: 3px solid var(--surface) !important;
-    box-shadow: 0 0 0 1px var(--border);
-  }
-
-  .ink-dot[aria-pressed='true'] {
-    box-shadow: 0 0 0 3px var(--accent);
-  }
-
-  .pen-ink { --ink: #2b2620; }
-  .pen-red { --ink: #9e2a2b; }
-  .pen-olive { --ink: #5f6b2a; }
-  .pen-navy { --ink: #2c3e6b; }
-  .pen-rose { --ink: #b0466f; }
-  .pen-gold { --ink: #8a6a14; }
-
-  .pick {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    font-size: var(--text-sm);
-    font-weight: 600;
-  }
-
-  .pick select {
-    min-height: var(--target);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--bg);
-    padding: 0 var(--space-2);
   }
 
   .size {
     display: inline-flex;
-    align-items: center;
     gap: var(--space-2);
-    font-size: var(--text-sm);
-  }
-
-  .danger {
-    border-color: var(--danger) !important;
-    color: var(--danger) !important;
-  }
-
-  /* One page / two pages switch */
-  .layout {
-    display: flex;
     align-items: center;
-    gap: var(--space-2);
-    margin: 0;
-    padding: 0.25rem;
-    border: 0;
-    border-radius: var(--radius-pill);
-    background: var(--surface-2);
-    width: max-content;
-    max-width: 100%;
-  }
-
-  .layout legend {
-    float: left;
-    padding: 0 var(--space-2) 0 var(--space-3);
-    color: var(--text-muted);
     font-size: var(--text-sm);
     font-weight: 600;
   }
 
-  .layout label {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: calc(var(--target) - 0.5rem);
-    padding: 0 var(--space-3);
-    border-radius: var(--radius-pill);
-    font-weight: 600;
-    white-space: nowrap;
-    cursor: pointer;
+  .size input {
+    width: 7rem;
+    accent-color: var(--accent);
   }
 
-  .layout input {
-    position: absolute;
-    opacity: 0;
-    pointer-events: none;
-  }
+  @media (max-width: 40rem) {
+    .shell {
+      --book-two: 100%;
+    }
 
-  .layout label:has(input:checked) {
-    background: var(--surface);
-    box-shadow: 0 1px 4px rgb(0 0 0 / 0.12);
-  }
+    .back-word {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
 
-  .layout label:has(input:focus-visible) {
-    outline: 3px solid var(--focus);
-  }
+    header .back {
+      font-size: 1.6rem;
+    }
 
-  /* Little page icons: one sheet, or an open spread. */
-  .pg {
-    display: inline-block;
-    height: 1.1rem;
-    border: 1.5px solid currentColor;
-    border-radius: 2px;
-  }
-
-  .pg.one {
-    width: 0.85rem;
-  }
-
-  .pg.two {
-    width: 1.6rem;
-    background: linear-gradient(90deg, transparent calc(50% - 0.75px), currentColor calc(50% - 0.75px) calc(50% + 0.75px), transparent calc(50% + 0.75px));
-  }
-
-  .pg-wrap.active {
-    box-shadow: 0 0 0 3px var(--nb-focus);
-    position: relative;
-    z-index: 1;
-  }
-
-  /* Customise panel */
-  .custom {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--surface);
-  }
-
-  .custom summary {
-    min-height: var(--target);
-    display: flex;
-    align-items: center;
-    padding: 0 var(--space-4);
-    font-weight: 700;
-    cursor: pointer;
-  }
-
-  .custom-body {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    padding: 0 var(--space-4) var(--space-4);
-  }
-
-  .row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-  }
-
-  .row-label {
-    min-width: 6.5rem;
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-    font-weight: 600;
-  }
-
-  .seg {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 0.25rem;
-  }
-
-  .seg button,
-  .pages-bar button,
-  .row .link {
-    min-height: 2.5rem;
-    padding: 0 var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-pill);
-    background: var(--surface);
-    color: var(--text);
-    font-weight: 600;
-    cursor: pointer;
-  }
-
-  .seg button[aria-pressed='true'] {
-    border-color: var(--accent);
-    box-shadow: inset 0 0 0 1px var(--accent);
-    background: var(--surface-2);
-  }
-
-  .row .link {
-    border-style: dashed;
-    color: var(--text-muted);
-  }
-
-  .swatches {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.35rem;
-  }
-
-  .swatch-btn {
-    width: 2.25rem;
-    min-width: 2.25rem !important;
-    height: 2.25rem;
-    min-height: 2.25rem !important;
-    padding: 0 !important;
-    border: 2px solid var(--surface) !important;
-    border-radius: 50% !important;
-    background: var(--sw) !important;
-    box-shadow: 0 0 0 1px var(--border);
-    cursor: pointer;
-  }
-
-  .swatch-btn[aria-pressed='true'] {
-    box-shadow: 0 0 0 3px var(--accent);
-  }
-
-  /* Any colour: the native picker, drawn as a rainbow dot. */
-  .custom-color {
-    position: relative;
-    display: inline-grid;
-    place-items: center;
-    width: 2.25rem;
-    height: 2.25rem;
-    border-radius: 50%;
-    background: conic-gradient(#f44, #fd4, #4d6, #4cf, #64f, #f4c, #f44);
-    box-shadow: 0 0 0 1px var(--border);
-    cursor: pointer;
-  }
-
-  .custom-color input {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    opacity: 0;
-    cursor: pointer;
-  }
-
-  .custom-color:has(input:focus-visible) {
-    outline: 3px solid var(--focus);
-    outline-offset: 2px;
-  }
-
-  .hint,
-  .status {
-    margin: 0;
-    color: var(--text-muted);
-    font-size: var(--text-sm);
-  }
-
-  .status:empty {
-    display: none;
+    .dock {
+      width: 100%;
+    }
   }
 </style>
