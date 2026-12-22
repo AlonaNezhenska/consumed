@@ -60,11 +60,30 @@ describe('pages from photos of a paper notebook', () => {
     expect(validatePages([p], (v) => (v instanceof Blob ? v : null))).toHaveLength(1);
   });
 
+  it('a photo taller than the page is narrowed and centred, so its bottom is not cut off', () => {
+    const at = (tall: number) => photoPage(new Blob(['x'], { type: 'image/jpeg' }), tall).blocks[0]!;
+    expect(at(8 / 3)).toMatchObject({ x: 25, y: 0, w: 50 });
+    expect(at(0.5)).toMatchObject({ x: 0, w: 100 });
+  });
+
   it('reads only pieces of plain text from the answer', () => {
     const answer = 'Sure!\n{"pieces": [{"kind": "heading", "text": "  Глава 3 "}, {"kind": "list", "text": "a\\r\\nb"}, {"kind": "quote", "text": "«Fear\\tis»"}, {"text": 5}, {"kind": "text", "text": ""}]}';
     expect(parseRead(answer)).toEqual([{ kind: 'heading', text: 'Глава 3' }, { kind: 'text', text: 'a\nb' }, { kind: 'quote', text: 'Fear is' }]);
     expect(parseRead('no json')).toEqual([]);
     expect(parseRead('{"pieces": "x"}')).toEqual([]);
+  });
+
+  it('takes a sentence for text and a piece in quotation marks for a quote', () => {
+    const read = (kind: string, text: string) => parseRead(JSON.stringify({ pieces: [{ kind, text }] }))[0];
+    expect(read('heading', 'word '.repeat(15).trim())?.kind).toBe('text');
+    expect(read('heading', 'Chapter one')?.kind).toBe('heading');
+    expect(read('text', '"We want to be happy."')).toEqual({ kind: 'quote', text: 'We want to be happy.' });
+    expect(read('text', '"Yes" and "no"')).toEqual({ kind: 'text', text: '"Yes" and "no"' });
+  });
+
+  it('leaves room for a heading that wraps between long words', () => {
+    const [h, t] = textPages([{ kind: 'heading', text: 'Extraordinarily complicated circumstances' }, { kind: 'text', text: 'After' }])[0]!.blocks;
+    expect(t!.y - h!.y).toBeGreaterThanOrEqual(3 * 6.5);
   });
 
   it('lays the text out top to bottom, going on to more pages when it is long', () => {

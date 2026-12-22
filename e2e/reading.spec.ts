@@ -202,6 +202,10 @@ test('a photo of a paper page becomes a page, and its writing can be read into t
     return c.toDataURL('image/jpeg').split(',')[1]!;
   });
   await page.getByLabel('Photos of notebook pages').setInputFiles({ name: 'page.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpg, 'base64') });
+  const crop = page.getByRole('dialog', { name: 'Page from a photo' });
+  await expect(crop.getByRole('radio', { name: 'One page' })).toBeChecked();
+  await crop.getByRole('button', { name: 'Add page' }).click();
+  await expect(crop).toBeHidden();
   await expect(page.locator('.where')).toHaveText('2 of 2');
   const photoPage = book.getByRole('group', { name: 'Paper Pages, page 2' });
   await expect(photoPage.locator('.block.image img')).toBeVisible();
@@ -229,4 +233,70 @@ test('a photo of a paper page becomes a page, and its writing can be read into t
   await expect(textPage.locator('mark.quote')).toHaveText('All we have to decide');
   await expect(textPage).not.toContainText('Chapter one');
   await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+});
+
+test('a photo of an open notebook is cropped and split at the fold into two pages', async ({ page }) => {
+  await page.goto('/#/library');
+  await addItem(page, 'Open Pages', 'Book');
+  await page.getByRole('link', { name: /Open Pages/ }).first().click();
+  await page.getByRole('main').getByRole('link', { name: /Open notebook/ }).or(page.getByRole('main').getByRole('button', { name: /Open notebook/ })).first().click();
+  const book = page.getByRole('region', { name: 'Open Pages' });
+  await expect(book.getByRole('group', { name: 'Open Pages, page 1' })).toBeVisible();
+
+  // A black table, a red left page (100–500) and a blue right page (500–900).
+  const jpg = await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = 1000; c.height = 600;
+    const x = c.getContext('2d')!;
+    x.fillStyle = '#000'; x.fillRect(0, 0, 1000, 600);
+    x.fillStyle = '#f00'; x.fillRect(100, 0, 400, 600);
+    x.fillStyle = '#00f'; x.fillRect(500, 0, 400, 600);
+    return c.toDataURL('image/jpeg').split(',')[1]!;
+  });
+  const file = (name: string) => ({ name, mimeType: 'image/jpeg', buffer: Buffer.from(jpg, 'base64') });
+  await page.getByLabel('Photos of notebook pages').setInputFiles([file('a.jpg'), file('b.jpg')]);
+
+  const crop = page.getByRole('dialog', { name: /Page from a photo · 1 of 2/ });
+  await expect(crop.getByRole('radio', { name: 'Two pages' })).toBeChecked();
+  await noViolations(page, 'crop a photo');
+
+  // The left edge by dragging its corner, the right one with the arrow keys.
+  const stage = (await crop.locator('.stage').boundingBox())!;
+  const corner = crop.getByRole('button', { name: /Top left corner/ });
+  const c = (await corner.boundingBox())!;
+  const [cx, cy] = [c.x + c.width / 2, c.y + c.height / 2];
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + stage.width * 0.05, cy, { steps: 3 });
+  await page.mouse.move(cx + stage.width * 0.12, cy, { steps: 3 });
+  await page.mouse.up();
+  await crop.getByRole('button', { name: /Top right corner/ }).focus();
+  for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowLeft');
+  await crop.getByRole('slider', { name: 'Fold between the pages' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
+  await crop.getByRole('button', { name: 'Add two pages' }).click();
+
+  // The second photo is left out.
+  await page.getByRole('dialog', { name: /2 of 2/ }).getByRole('button', { name: 'Skip this photo' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(page.locator('.where')).toContainText('of 3');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+
+  // Each side is its own page: only red on the left one, only blue on the right one.
+  const colours = (n: number) => book.getByRole('group', { name: `Open Pages, page ${n}` }).locator('.block.image img').evaluate(async (el) => {
+    const img = el as HTMLImageElement;
+    await img.decode();
+    const k = document.createElement('canvas');
+    k.width = img.naturalWidth; k.height = img.naturalHeight;
+    const x = k.getContext('2d')!;
+    x.drawImage(img, 0, 0);
+    return [0.05, 0.5, 0.95].map((s) => {
+      const [r, , b] = x.getImageData(Math.floor(k.width * s), 50, 1, 1).data;
+      return r! > 200 && b! < 60 ? 'red' : b! > 200 && r! < 60 ? 'blue' : 'other';
+    });
+  });
+  expect(await colours(2)).toEqual(['red', 'red', 'red']);
+  if (!(await book.getByRole('group', { name: 'Open Pages, page 3' }).isVisible())) await page.getByRole('button', { name: /Next/ }).click();
+  expect(await colours(3)).toEqual(['blue', 'blue', 'blue']);
 });
