@@ -166,4 +166,26 @@
     justify-content: flex-end;
     gap: var(--space-2);
   }
+
+  .row button {
+    min-height: var(--target);
+    padding: 0 var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--text);
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .row .primary {
+    border-color: transparent;
+    background: var(--accent);
+    color: var(--accent-text);
+  }
+
+  .row button:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
 </style>

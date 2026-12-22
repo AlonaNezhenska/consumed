@@ -365,9 +365,13 @@ export async function mapImages<T>(pages: Page[], f: (b: Blob) => Promise<T>): P
 
 // --- Pages from photos of a paper notebook --------------------------------
 
-/** A page that is a photo of a real one, edge to edge, with room to write on top. */
-export function photoPage(image: Blob): Page {
-  return { id: uuid(), paper: 'plain', blocks: [newImage(image, { x: 0, y: 0, w: 100, r: 0, z: 0, frame: 'plain' })], strokes: [] };
+/**
+ * A page that is a photo of a real one, edge to edge, with room to write on top.
+ * A photo taller than the page (`tall` = height / width) is narrowed so all of it shows.
+ */
+export function photoPage(image: Blob, tall = 4 / 3): Page {
+  const w = Math.min(100, Math.round((400 / 3 / tall) * 100) / 100);
+  return { id: uuid(), paper: 'plain', blocks: [newImage(image, { x: (100 - w) / 2, y: 0, w, r: 0, z: 0, frame: 'plain' })], strokes: [] };
 }
 
 /** One piece of what was read from a photo, in reading order. */
@@ -376,10 +380,28 @@ export interface ReadPiece {
   text: string;
 }
 
+/** How many lines a text takes when it wraps between words. */
+function wrapped(line: string, perLine: number): number {
+  let lines = 1;
+  let used = 0;
+  for (const word of line.split(' ')) {
+    if (used && used + 1 + word.length > perLine) {
+      lines += 1;
+      used = 0;
+    }
+    used += (used ? 1 : 0) + word.length;
+    while (used > perLine) {
+      lines += 1;
+      used -= perLine;
+    }
+  }
+  return lines;
+}
+
 /** How tall a piece stands, in % of the page, written across 84% of its width. */
 function heightOf(p: ReadPiece): number {
-  const [perLine, lineH] = p.kind === 'heading' ? [24, 6.5] : [45, 3.45];
-  const lines = p.text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / perLine)), 0);
+  const [perLine, lineH] = p.kind === 'heading' ? [19, 6.5] : [42, 3.45];
+  const lines = p.text.split('\n').reduce((n, l) => n + wrapped(l, perLine), 0);
   return lines * lineH + 3;
 }
 
@@ -436,10 +458,13 @@ export function parseRead(answer: string): ReadPiece[] {
   let total = 0;
   for (const p of list.slice(0, 60)) {
     if (!isObj(p) || typeof p.text !== 'string') continue;
-    const kind = oneOf(READ_KINDS, p.kind) ? p.kind : 'text';
+    let kind = oneOf(READ_KINDS, p.kind) ? p.kind : 'text';
     let text = p.text.replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' ').trim().slice(0, 4000);
+    // A whole sentence is not a heading, and a piece that is all in quotation marks is a quote.
+    if (kind === 'heading' && text.length > 60) kind = 'text';
+    if (kind === 'text' && /^[«“„"][^«»“”„"]+[»”“"][.,]?$/.test(text)) kind = 'quote';
     // A quote is shown with its own marks, so the ones copied from the page go.
-    if (kind === 'quote') text = text.replace(/^[«“„"'‘]+\s*|\s*[»”"'’]+$/g, '');
+    if (kind === 'quote') text = text.replace(/^[«“„"'‘]+\s*|\s*[»”“"'’]+[.,]?$/g, '');
     if (!text || total + text.length > PAGE_LIMITS.text) continue;
     total += text.length;
     out.push({ kind, text });
@@ -451,8 +476,8 @@ export function parseRead(answer: string): ReadPiece[] {
 export const READ_PROMPT = [
   'Read the handwriting on this notebook page.',
   'Write down every word exactly as written, in its own language. Do not translate, correct or summarise.',
-  'Go in reading order. Make a new piece for each heading, each paragraph or list, and each quotation.',
-  'Join the lines of a paragraph into one; keep line breaks only between list items. Write [?] for a word you cannot read. Leave out drawings and decorations.',
+  'Go in reading order. Make a new piece for each heading, each paragraph, each whole list, and each quotation. A heading is a short title; a sentence is text. A quote is only what stands in quotation marks on the page; keep the marks.',
+  'Join the lines of a paragraph into one; keep line breaks only between list items. Write [?] for a word you cannot read. Leave out crossed-out words, drawings and decorations; write an arrow between words as →.',
   'Reply with JSON only, like {"pieces": [{"kind": "heading", "text": "..."}, {"kind": "text", "text": "..."}, {"kind": "quote", "text": "..."}]}.',
   'If there is no writing, reply {"pieces": []}.',
 ].join('\n');

@@ -8,26 +8,57 @@ const MAX_SIDE = 600;
 
 export class ImageError extends Error {}
 
-export async function prepareCover(file: Blob, maxSide = MAX_SIDE): Promise<Blob> {
+async function open(file: Blob): Promise<ImageBitmap> {
   if (!file.type.startsWith('image/')) throw new ImageError('That file isn’t an image.');
   if (file.size === 0 || file.size > MAX_PICK_BYTES) throw new ImageError('That image is too big (25 MB at most).');
-  let bitmap: ImageBitmap;
   try {
-    bitmap = await createImageBitmap(file);
+    return await createImageBitmap(file);
   } catch {
     throw new ImageError('That image couldn’t be opened. Try a JPEG or PNG.');
   }
-  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-  const w = Math.max(1, Math.round(bitmap.width * scale));
-  const h = Math.max(1, Math.round(bitmap.height * scale));
+}
+
+/** Saves part of the picture as a JPEG, its longer side at most `maxSide`. */
+async function save(bitmap: ImageBitmap, x: number, y: number, w: number, h: number, maxSide: number): Promise<Blob> {
+  const scale = Math.min(1, maxSide / Math.max(w, h));
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = Math.max(1, Math.round(w * scale));
+  canvas.height = Math.max(1, Math.round(h * scale));
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new ImageError('That image couldn’t be opened.');
-  ctx.drawImage(bitmap, 0, 0, w, h);
-  bitmap.close();
+  ctx.drawImage(bitmap, x, y, w, h, 0, 0, canvas.width, canvas.height);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
   if (!blob) throw new ImageError('That image couldn’t be saved.');
   return blob;
+}
+
+export async function prepareCover(file: Blob, maxSide = MAX_SIDE): Promise<Blob> {
+  const bitmap = await open(file);
+  try {
+    return await save(bitmap, 0, 0, bitmap.width, bitmap.height, maxSide);
+  } finally {
+    bitmap.close();
+  }
+}
+
+export interface CroppedPhoto {
+  image: Blob;
+  /** Height divided by width. */
+  tall: number;
+}
+
+/** Cuts parts out of one photo, each given as shares (0 to 1) of its width and height. */
+export async function cropPhoto(file: Blob, parts: readonly { x: number; y: number; w: number; h: number }[], maxSide: number): Promise<CroppedPhoto[]> {
+  const bitmap = await open(file);
+  try {
+    const out: CroppedPhoto[] = [];
+    for (const p of parts) {
+      const w = p.w * bitmap.width;
+      const h = p.h * bitmap.height;
+      out.push({ image: await save(bitmap, p.x * bitmap.width, p.y * bitmap.height, w, h, maxSide), tall: h / w });
+    }
+    return out;
+  } finally {
+    bitmap.close();
+  }
 }
