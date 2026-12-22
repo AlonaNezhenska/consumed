@@ -5,9 +5,10 @@
   import { ImageError, prepareCover } from '../image';
   import Book from './Book.svelte';
   import PageCanvas from './PageCanvas.svelte';
+  import ReadPage from './ReadPage.svelte';
   import {
     ALIGNS, FONTS, FONT_LABELS, FRAMES, FRAME_LABELS, NOTE_COLORS, PAGE_LIMITS, PAPERS, PAPER_COLORS, PAPER_LABELS, PENS, PEN_LABELS, STICKERS,
-    blankPage, firstPage, isHex, newImage, newSticker, newText, type Align, type Block, type Page, type Pen,
+    blankPage, firstPage, isHex, newImage, newSticker, newText, photoPage, textPages, type Align, type Block, type Page, type Pen, type ReadPiece,
   } from './page';
   import { COVERS, COVER_HEX, COVER_LABELS, coverHex, loadCover, loadLayout, saveCover, saveLayout, type CoverColor, type Layout } from './notebookColor';
 
@@ -127,6 +128,54 @@
         status = err instanceof ImageError ? err.message : 'That photo couldn’t be added.';
       }
     }
+  }
+
+  // --- Photos of a paper notebook ---
+  let pageInput = $state<HTMLInputElement>();
+  /** Each photo becomes a page of its own, after the one on screen. Kept large enough to read. */
+  async function addPhotoPages(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const files = [...(input.files ?? [])].slice(0, 10);
+    input.value = '';
+    let images = pages.reduce((n, p) => n + p.blocks.filter((b) => b.kind === 'image').length, 0);
+    let added = 0;
+    for (const file of files) {
+      if (pages.length >= PAGE_LIMITS.pages) {
+        status = `A notebook can have ${PAGE_LIMITS.pages} pages.`;
+        break;
+      }
+      if (images >= PAGE_LIMITS.images) {
+        status = `A notebook can hold ${PAGE_LIMITS.images} photos.`;
+        break;
+      }
+      try {
+        const p = photoPage(await prepareCover(file, 1600));
+        pages.splice(index + 1, 0, p);
+        index += 1;
+        images += 1;
+        added += 1;
+      } catch (err) {
+        status = err instanceof ImageError ? err.message : 'That photo couldn’t be added.';
+      }
+    }
+    if (added) {
+      selected = null;
+      changed();
+      status = `${added === 1 ? 'Added a page from your photo.' : `Added ${added} pages from your photos.`} To turn the writing into text, tap the photo, then Read the text.`;
+    }
+  }
+
+  let reading = $state<Blob | null>(null);
+  /** What was read from a photo goes on new pages right after it. */
+  function addRead(pieces: ReadPiece[]) {
+    reading = null;
+    const made = textPages(pieces, 'lines', page.bg).slice(0, PAGE_LIMITS.pages - pages.length);
+    if (!made.length) return void (status = `A notebook can have ${PAGE_LIMITS.pages} pages.`);
+    pages.splice(index + 1, 0, ...made);
+    index += 1;
+    selected = null;
+    changed();
+    status = made.length === 1 ? 'Added the text on the next page.' : `Added the text on the next ${made.length} pages.`;
   }
 
   function full() {
@@ -285,6 +334,7 @@
             {#each FRAMES as f (f)}<option value={f}>{FRAME_LABELS[f]}</option>{/each}
           </select>
         </label>
+        <button type="button" onclick={() => block?.kind === 'image' && (reading = block.image)}><span aria-hidden="true">Aa</span> Read the text</button>
       {/if}
       <button type="button" class="danger" onclick={remove}>Remove</button>
     </div>
@@ -314,6 +364,8 @@
 
   <div class="toolbar pages-bar" role="group" aria-label="Pages">
     <button type="button" onclick={addPage}><span aria-hidden="true">＋</span> {layout === 'two' ? 'New spread' : 'New page'}</button>
+    <button type="button" onclick={() => pageInput?.click()}><span aria-hidden="true">📷</span> Page from a photo</button>
+    <input bind:this={pageInput} class="visually-hidden" type="file" accept="image/*" multiple tabindex="-1" aria-label="Photos of notebook pages" onchange={addPhotoPages} />
     <button type="button" class="danger" onclick={deletePage}>{confirmDelete ? 'Tap again to delete this page' : 'Delete page'}</button>
   </div>
 
@@ -360,6 +412,7 @@
     </div>
   </details>
   <p class="status" role="status">{status}</p>
+  {#if reading}<ReadPage image={reading} onadd={addRead} onclose={() => (reading = null)} />{/if}
 </div>
 
 <style>

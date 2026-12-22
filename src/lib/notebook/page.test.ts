@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { firstPage, isAllQuote, mark, normalize, quotesOf, validatePages, type Run } from './page';
+import { firstPage, isAllQuote, mark, normalize, parseRead, photoPage, quotesOf, textPages, validatePages, type Run } from './page';
 
 const runs: Run[] = [{ t: 'Fear is the mind-killer.' }];
 
@@ -50,5 +50,32 @@ describe('page checking', () => {
       Array(61).fill(page),
     ];
     for (const v of variants) expect(validatePages(v, ok)).toBeNull();
+  });
+});
+
+describe('pages from photos of a paper notebook', () => {
+  it('a photo page is the photo edge to edge, under anything written on it, and stores like any page', () => {
+    const p = photoPage(new Blob(['x'], { type: 'image/jpeg' }));
+    expect(p.blocks).toEqual([expect.objectContaining({ kind: 'image', x: 0, y: 0, w: 100, r: 0, z: 0, frame: 'plain' })]);
+    expect(validatePages([p], (v) => (v instanceof Blob ? v : null))).toHaveLength(1);
+  });
+
+  it('reads only pieces of plain text from the answer', () => {
+    const answer = 'Sure!\n{"pieces": [{"kind": "heading", "text": "  Глава 3 "}, {"kind": "list", "text": "a\\r\\nb"}, {"kind": "quote", "text": "«Fear\\tis»"}, {"text": 5}, {"kind": "text", "text": ""}]}';
+    expect(parseRead(answer)).toEqual([{ kind: 'heading', text: 'Глава 3' }, { kind: 'text', text: 'a\nb' }, { kind: 'quote', text: 'Fear is' }]);
+    expect(parseRead('no json')).toEqual([]);
+    expect(parseRead('{"pieces": "x"}')).toEqual([]);
+  });
+
+  it('lays the text out top to bottom, going on to more pages when it is long', () => {
+    const one = textPages([{ kind: 'heading', text: 'Notes' }, { kind: 'quote', text: 'A line.' }]);
+    expect(one).toHaveLength(1);
+    const [h, q] = one[0]!.blocks as Extract<(typeof one)[0]['blocks'][0], { kind: 'text' }>[];
+    expect([h!.font, h!.size, q!.runs]).toEqual(['script', 4, [{ t: 'A line.', q: true }]]);
+    expect(q!.y).toBeGreaterThan(h!.y);
+    const long = textPages(Array.from({ length: 12 }, () => ({ kind: 'text' as const, text: 'word '.repeat(80) })));
+    expect(long.length).toBeGreaterThan(1);
+    for (const p of long) for (const b of p.blocks) expect(b.y).toBeLessThan(96);
+    expect(validatePages(long, () => null)).toHaveLength(long.length);
   });
 });

@@ -1,4 +1,4 @@
-import { openShelfView, pickGenre } from './helpers';
+import { addItem, openShelfView, pickGenre } from './helpers';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -84,7 +84,7 @@ test('reading now: notes and quotes, audiobooks, words read', async ({ page }) =
     x.fillStyle = g; x.fillRect(0, 0, 800, 600);
     return c.toDataURL('image/png').split(',')[1]!;
   });
-  await page.locator('input[type=file][multiple]').setInputFiles({ name: 'trip.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await page.getByLabel('Add photos').setInputFiles({ name: 'trip.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
   await expect(book.locator('.block.image img')).toBeVisible();
 
   // Draw a line with the pen.
@@ -178,4 +178,55 @@ test('shelf filters by type and AI setup is explained', async ({ page }) => {
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByText(/doesn’t look like an API key/)).toBeVisible();
   await noViolations(page, 'AI settings');
+});
+
+test('a photo of a paper page becomes a page, and its writing can be read into text to check first', async ({ page }) => {
+  let sent = '';
+  await page.route('**/api/ai', async (r) => {
+    sent = r.request().postData() ?? '';
+    await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ text: '{"pieces": [{"kind": "heading", "text": "Chapter one"}, {"kind": "text", "text": "Liked the [?] start"}, {"kind": "quote", "text": "All we have to decide"}]}' }) });
+  });
+  await page.goto('/#/library');
+  await addItem(page, 'Paper Pages', 'Book');
+  await page.getByRole('link', { name: /Paper Pages/ }).first().click();
+  await page.getByRole('main').getByRole('link', { name: /Open notebook/ }).or(page.getByRole('main').getByRole('button', { name: /Open notebook/ })).first().click();
+  const book = page.getByRole('region', { name: 'Paper Pages' });
+  await expect(book.getByRole('group', { name: 'Paper Pages, page 1' })).toBeVisible();
+
+  const jpg = await page.evaluate(async () => {
+    const c = document.createElement('canvas');
+    c.width = 900; c.height = 1200;
+    const x = c.getContext('2d')!;
+    x.fillStyle = '#f4efe2'; x.fillRect(0, 0, 900, 1200);
+    x.fillStyle = '#223'; x.font = '48px cursive'; x.fillText('Chapter one', 80, 140);
+    return c.toDataURL('image/jpeg').split(',')[1]!;
+  });
+  await page.getByLabel('Photos of notebook pages').setInputFiles({ name: 'page.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpg, 'base64') });
+  await expect(page.locator('.where')).toHaveText('2 of 2');
+  const photoPage = book.getByRole('group', { name: 'Paper Pages, page 2' });
+  await expect(photoPage.locator('.block.image img')).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+
+  // Nothing is sent until asked.
+  await photoPage.locator('.block.image').click();
+  await page.getByRole('button', { name: 'Read the text' }).click();
+  const read = page.getByRole('dialog', { name: 'Read the text' });
+  await expect(read).toContainText('The photo is sent to Google’s Gemma');
+  expect(sent).toBe('');
+  await read.getByRole('button', { name: 'Read it' }).click();
+  await expect(read.getByLabel('Piece 2', { exact: true })).toHaveValue('Liked the [?] start');
+  expect(JSON.parse(sent)).toMatchObject({ prompt: expect.stringMatching(/^Read the handwriting/), image: { type: 'image/jpeg' } });
+  await noViolations(page, 'read the text');
+
+  // Correct it, drop a piece, then add it.
+  await read.getByLabel('Piece 2', { exact: true }).fill('Liked the slow start');
+  await read.getByRole('button', { name: 'Remove piece 1' }).click();
+  await read.getByRole('button', { name: 'Add as a new page' }).click();
+  await expect(read).toBeHidden();
+  await expect(page.locator('.where')).toHaveText('3 of 3');
+  const textPage = book.getByRole('group', { name: 'Paper Pages, page 3' });
+  await expect(textPage).toContainText('Liked the slow start');
+  await expect(textPage.locator('mark.quote')).toHaveText('All we have to decide');
+  await expect(textPage).not.toContainText('Chapter one');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
 });

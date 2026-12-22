@@ -362,3 +362,97 @@ export async function mapImages<T>(pages: Page[], f: (b: Blob) => Promise<T>): P
   }
   return out;
 }
+
+// --- Pages from photos of a paper notebook --------------------------------
+
+/** A page that is a photo of a real one, edge to edge, with room to write on top. */
+export function photoPage(image: Blob): Page {
+  return { id: uuid(), paper: 'plain', blocks: [newImage(image, { x: 0, y: 0, w: 100, r: 0, z: 0, frame: 'plain' })], strokes: [] };
+}
+
+/** One piece of what was read from a photo, in reading order. */
+export interface ReadPiece {
+  kind: 'heading' | 'text' | 'quote';
+  text: string;
+}
+
+/** How tall a piece stands, in % of the page, written across 84% of its width. */
+function heightOf(p: ReadPiece): number {
+  const [perLine, lineH] = p.kind === 'heading' ? [24, 6.5] : [45, 3.45];
+  const lines = p.text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / perLine)), 0);
+  return lines * lineH + 3;
+}
+
+/**
+ * The pieces as text boxes, one under another, on as many pages as they need.
+ * Headings are large script, quotes are marked as quotes, the rest is handwriting.
+ */
+export function textPages(pieces: readonly ReadPiece[], paper: Paper = 'lines', bg?: string): Page[] {
+  const pages: Page[] = [];
+  let blocks: Block[] = [];
+  let y = 6;
+  const flush = () => {
+    if (blocks.length) pages.push({ id: uuid(), paper, ...(bg ? { bg } : {}), blocks, strokes: [] });
+    blocks = [];
+    y = 6;
+  };
+  for (const p of pieces) {
+    const text = p.text.trim().slice(0, PAGE_LIMITS.text);
+    if (!text) continue;
+    const h = heightOf({ ...p, text });
+    if (y + h > 96 && blocks.length) flush();
+    if (blocks.length >= PAGE_LIMITS.blocks) flush();
+    blocks.push(
+      newText({
+        x: 8, y, w: 84, z: blocks.length + 1,
+        ...(p.kind === 'heading' ? { font: 'script' as const, size: 4 } : { font: 'hand' as const, size: 2 }),
+        runs: [{ t: text, ...(p.kind === 'quote' ? { q: true as const } : {}) }],
+      }),
+    );
+    y += h;
+  }
+  flush();
+  return pages;
+}
+
+const READ_KINDS = ['heading', 'text', 'quote'] as const;
+
+/**
+ * Reads the AI's answer about a photographed page. Anything that isn't a
+ * list of pieces with known kinds and plain text is dropped.
+ */
+export function parseRead(answer: string): ReadPiece[] {
+  const start = answer.indexOf('{');
+  const end = answer.lastIndexOf('}');
+  if (start < 0 || end <= start) return [];
+  let data: unknown;
+  try {
+    data = JSON.parse(answer.slice(start, end + 1));
+  } catch {
+    return [];
+  }
+  const list = isObj(data) && Array.isArray(data.pieces) ? data.pieces : [];
+  const out: ReadPiece[] = [];
+  let total = 0;
+  for (const p of list.slice(0, 60)) {
+    if (!isObj(p) || typeof p.text !== 'string') continue;
+    const kind = oneOf(READ_KINDS, p.kind) ? p.kind : 'text';
+    let text = p.text.replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' ').trim().slice(0, 4000);
+    // A quote is shown with its own marks, so the ones copied from the page go.
+    if (kind === 'quote') text = text.replace(/^[«“„"'‘]+\s*|\s*[»”"'’]+$/g, '');
+    if (!text || total + text.length > PAGE_LIMITS.text) continue;
+    total += text.length;
+    out.push({ kind, text });
+  }
+  return out;
+}
+
+/** The question asked about a photographed page. Only the photo goes with it. */
+export const READ_PROMPT = [
+  'Read the handwriting on this notebook page.',
+  'Write down every word exactly as written, in its own language. Do not translate, correct or summarise.',
+  'Go in reading order. Make a new piece for each heading, each paragraph or list, and each quotation.',
+  'Join the lines of a paragraph into one; keep line breaks only between list items. Write [?] for a word you cannot read. Leave out drawings and decorations.',
+  'Reply with JSON only, like {"pieces": [{"kind": "heading", "text": "..."}, {"kind": "text", "text": "..."}, {"kind": "quote", "text": "..."}]}.',
+  'If there is no writing, reply {"pieces": []}.',
+].join('\n');

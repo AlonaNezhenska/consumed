@@ -2,8 +2,9 @@
  * POST /api/ai: asks Gemma with the app's own key (GEMINI_API_KEY in .env or
  * the host's environment). The key never reaches the browser.
  *
- * Not an open Gemma proxy: only this app's own two kinds of question are
+ * Not an open Gemma proxy: only this app's own three kinds of question are
  * passed on, only from this app's pages, small, and a few per minute per visitor.
+ * A photo goes along only with the question that reads a notebook page.
  */
 import { Limiter } from './service';
 
@@ -11,7 +12,11 @@ export const DEFAULT_SERVER_MODEL = 'gemma-4-31b-it';
 /** Used when Gemma is busy or slow: same key, answers in seconds. */
 export const FALLBACK_MODEL = 'gemini-flash-lite-latest';
 const MAX_PROMPT = 24_000;
-const ALLOWED_STARTS = ['Sort each item below into one category.', 'For each item below, give only the fields it needs.'];
+const READ_START = 'Read the handwriting on this notebook page.';
+const ALLOWED_STARTS = ['Sort each item below into one category.', 'For each item below, give only the fields it needs.', READ_START];
+/** A photo of a page, as base64: JPEG, PNG or WebP, about 2 MB at most. */
+const MAX_IMAGE_CHARS = 2_800_000;
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const perClient = new Limiter(() => 12);
 
 export const serverAIKey = (env: Record<string, string | undefined>) => {
@@ -41,13 +46,23 @@ export async function handleAI(req: Request, env: Record<string, string | undefi
   if (!perClient.take(client)) return reply({ error: 'Too many requests for now. Try again in a minute.' }, 429);
 
   let prompt = '';
+  let image: { mime_type: string; data: string } | null = null;
   try {
-    const body = (await req.json()) as { prompt?: unknown };
+    const body = (await req.json()) as { prompt?: unknown; image?: unknown };
     prompt = typeof body.prompt === 'string' ? body.prompt : '';
+    const im = body.image as { type?: unknown; data?: unknown } | undefined;
+    if (im !== undefined) {
+      if (typeof im?.type !== 'string' || !IMAGE_TYPES.includes(im.type) || typeof im.data !== 'string' || !im.data || im.data.length > MAX_IMAGE_CHARS || !/^[A-Za-z0-9+/]+=*$/.test(im.data)) {
+        return reply({ error: 'That photo can’t be sent.' }, 400);
+      }
+      image = { mime_type: im.type, data: im.data };
+    }
   } catch {
     return reply({ error: 'Send JSON.' }, 400);
   }
   if (!prompt || prompt.length > MAX_PROMPT || !ALLOWED_STARTS.some((s) => prompt.startsWith(s))) return reply({ error: 'Not a question this app asks.' }, 400);
+  // A photo only with the question about a photo, and that question only with one.
+  if (!!image !== prompt.startsWith(READ_START)) return reply({ error: 'Not a question this app asks.' }, 400);
 
   const ask = async (model: string, ms: number, thinking: boolean): Promise<{ status: number; text?: string }> => {
     const ctrl = new AbortController();
@@ -58,7 +73,7 @@ export async function handleAI(req: Request, env: Record<string, string | undefi
         signal: ctrl.signal,
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: prompt }] }],
+          contents: [{ role: 'user', parts: [...(image ? [{ inline_data: image }] : []), { text: prompt }] }],
           generationConfig: { temperature: 0, ...(thinking ? { thinkingConfig: { thinkingLevel: 'minimal' } } : {}) },
         }),
       });
