@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { firstPage, isAllQuote, mark, normalize, parseRead, photoPage, quotesOf, textPages, validatePages, type Run } from './page';
+import { blankPage, firstPage, isAllQuote, isUnused, newSticker, mark, normalize, parseRead, photoPage, quotesOf, textPages, validatePages, type Run } from './page';
 
 const runs: Run[] = [{ t: 'Fear is the mind-killer.' }];
 
@@ -58,6 +58,18 @@ describe('pages from photos of a paper notebook', () => {
     const p = photoPage(new Blob(['x'], { type: 'image/jpeg' }));
     expect(p.blocks).toEqual([expect.objectContaining({ kind: 'image', x: 0, y: 0, w: 100, r: 0, z: 0, frame: 'plain' })]);
     expect(validatePages([p], (v) => (v instanceof Blob ? v : null))).toHaveLength(1);
+  });
+
+  it('knows a page nothing has been put on yet', () => {
+    const item = { title: 'Dune', creator: 'Frank Herbert', cover: new Blob(['x'], { type: 'image/jpeg' }) };
+    expect(isUnused(blankPage(), item)).toBe(true);
+    const first = firstPage(item);
+    expect(isUnused(first, item)).toBe(true);
+    expect(isUnused({ ...first, blocks: first.blocks.slice(1) }, item)).toBe(true);
+    expect(isUnused({ ...first, blocks: first.blocks.map((b) => ({ ...b, x: b.x + 5, ...(b.kind === 'text' ? { runs: [{ t: 'Mine' }] } : {}) })) }, item)).toBe(false);
+    expect(isUnused({ ...first, blocks: [...first.blocks, newSticker('★')] }, item)).toBe(false);
+    expect(isUnused(photoPage(new Blob(['y'])), item)).toBe(false);
+    expect(isUnused({ ...blankPage(), strokes: [{}] as never }, item)).toBe(false);
   });
 
   it('a photo taller than the page is narrowed and centred, so its bottom is not cut off', () => {
