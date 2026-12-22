@@ -257,6 +257,17 @@ export function firstPage(item: { title: string; creator?: string; cover?: Blob 
   return { id: uuid(), paper: 'grid', blocks, strokes: [] };
 }
 
+/**
+ * Nothing of your own is on the page yet: no drawing, and nothing but empty
+ * text boxes and what a first page starts with (title, author, cover), untouched.
+ */
+export function isUnused(page: Page, item: { title: string; creator?: string; cover?: Blob }): boolean {
+  if (page.strokes.length) return false;
+  const look = ({ id: _id, ...b }: Block) => JSON.stringify(Object.entries({ ...b, ...(b.kind === 'image' ? { image: b.image.size } : {}) }).sort(([a], [c]) => (a < c ? -1 : 1)));
+  const start = new Set(firstPage(item).blocks.map(look));
+  return page.blocks.every((b) => (b.kind === 'text' && !b.runs.some((r) => r.t.trim())) || start.has(look(b)));
+}
+
 export function blankPage(paper: Paper = 'dots', bg?: string): Page {
   return { id: uuid(), paper, ...(bg ? { bg } : {}), blocks: [newText({ x: 8, y: 6, w: 84 })], strokes: [] };
 }

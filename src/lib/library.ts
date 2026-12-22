@@ -57,13 +57,15 @@ const labelsOf = (i: Item) => [KIND_LABELS[kindOf(i)], STATUS_LABELS[i.status], 
 
 /**
  * Every word typed has to be found somewhere: title, person, genre, note,
- * the original title, its collection, or its type, status or mood.
+ * what's written in its notebook, the original title, its collection, or its
+ * type, status or mood.
  */
 export function matchesQuery(item: Item, query: string, collection?: string): boolean {
   const q = fold(query.trim());
   if (q === '') return true;
   const o = item.meta?.original;
-  const text = [item.title, item.creator, item.note, o?.title, o?.creator, collection, item.genre, item.genre && mainGenre(item.genre), ...item.tags]
+  const written = (item.notebook ?? []).flatMap((p) => p.blocks.map((b) => (b.kind === 'text' ? b.runs.map((r) => r.t).join('') : '')));
+  const text = [item.title, item.creator, item.note, o?.title, o?.creator, collection, item.genre, item.genre && mainGenre(item.genre), ...item.tags, ...written]
     .filter((t): t is string => !!t)
     .map(fold);
   if (text.some((t) => t.includes(q))) return true;

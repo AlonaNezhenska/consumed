@@ -37,6 +37,14 @@ describe('search', () => {
     expect(matchesQuery(item({ title: 'Pokémon' }), 'pokemon')).toBe(true);
   });
 
+  it('finds words written in the notebook, also across highlights', () => {
+    const page = { id: 'p', paper: 'dots', strokes: [], blocks: [{ id: 'b', kind: 'text', x: 0, y: 0, w: 50, r: 0, z: 1, font: 'hand', size: 2, pen: 'ink', runs: [{ t: 'Fear is the ' }, { t: 'mind', hl: 'pink' }, { t: '-killer' }] }] };
+    const it = item({ title: 'Dune', notebook: [page] as never });
+    expect(matchesQuery(it, 'the mind-killer')).toBe(true);
+    expect(matchesQuery(it, 'dune fear')).toBe(true);
+    expect(matchesQuery(it, 'spice')).toBe(false);
+  });
+
   it('highlights matches as plain segments', () => {
     expect(highlight('Dune Messiah', 'mess')).toEqual([
       { text: 'Dune ', match: false },

@@ -2,8 +2,9 @@
 
 ## 22 December 2026
 
-- **Pages from your paper notebook:** in a notebook, **Page from a photo** makes each photo of a real page into a page of its own, kept sharp enough to read.
+- **Pages from your paper notebook:** in a notebook, **Page from a photo** makes each photo of a real page into a page of its own, kept sharp enough to read. If the page you're on is still empty, the photo goes on it; otherwise it goes on a new page after it.
 - **Cropping and two pages:** each photo can be cropped to just the page. If it shows an open notebook, choose Two pages and put the line on the fold; each side becomes its own page. Photos taller than a page are no longer cut off at the bottom.
+- **Search** in the Library and on the Shelf also finds what you've written in notebooks.
 - **Read the text:** tap a photo and Gemma reads the handwriting into text boxes on a new page after it: headings, paragraphs, lists and quotes, in the language they were written in. You see and correct it first; unreadable words are marked [?]. The photo stays, and only it is sent, only when you press Read it.
 
 ## 16 December 2026

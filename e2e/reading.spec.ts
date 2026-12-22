@@ -206,8 +206,8 @@ test('a photo of a paper page becomes a page, and its writing can be read into t
   await expect(crop.getByRole('radio', { name: 'One page' })).toBeChecked();
   await crop.getByRole('button', { name: 'Add page' }).click();
   await expect(crop).toBeHidden();
-  await expect(page.locator('.where')).toHaveText('2 of 2');
-  const photoPage = book.getByRole('group', { name: 'Paper Pages, page 2' });
+  await expect(page.locator('.where')).toHaveText('1 of 1'); // the empty first page is used
+  const photoPage = book.getByRole('group', { name: 'Paper Pages, page 1' });
   await expect(photoPage.locator('.block.image img')).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
 
@@ -227,8 +227,8 @@ test('a photo of a paper page becomes a page, and its writing can be read into t
   await read.getByRole('button', { name: 'Remove piece 1' }).click();
   await read.getByRole('button', { name: 'Add as a new page' }).click();
   await expect(read).toBeHidden();
-  await expect(page.locator('.where')).toHaveText('3 of 3');
-  const textPage = book.getByRole('group', { name: 'Paper Pages, page 3' });
+  await expect(page.locator('.where')).toHaveText('2 of 2');
+  const textPage = book.getByRole('group', { name: 'Paper Pages, page 2' });
   await expect(textPage).toContainText('Liked the slow start');
   await expect(textPage.locator('mark.quote')).toHaveText('All we have to decide');
   await expect(textPage).not.toContainText('Chapter one');
@@ -280,8 +280,8 @@ test('a photo of an open notebook is cropped and split at the fold into two page
   // The second photo is left out.
   await page.getByRole('dialog', { name: /2 of 2/ }).getByRole('button', { name: 'Skip this photo' }).click();
   await expect(page.getByRole('dialog')).toBeHidden();
-  await expect(page.locator('.where')).toContainText('of 3');
-  await expect(page.getByRole('status').filter({ hasText: /^Saved$/ })).toBeVisible();
+  await expect(page.locator('.where')).toContainText('of 2');
+  await expect(page.getByRole('status').filter({ hasText: /^Saved$|^Added 2 pages/ })).toBeVisible();
 
   // Each side is its own page: only red on the left one, only blue on the right one.
   const colours = (n: number) => book.getByRole('group', { name: `Open Pages, page ${n}` }).locator('.block.image img').evaluate(async (el) => {
@@ -296,7 +296,13 @@ test('a photo of an open notebook is cropped and split at the fold into two page
       return r! > 200 && b! < 60 ? 'red' : b! > 200 && r! < 60 ? 'blue' : 'other';
     });
   });
-  expect(await colours(2)).toEqual(['red', 'red', 'red']);
-  if (!(await book.getByRole('group', { name: 'Open Pages, page 3' }).isVisible())) await page.getByRole('button', { name: /Next/ }).click();
-  expect(await colours(3)).toEqual(['blue', 'blue', 'blue']);
+  expect(await colours(1)).toEqual(['red', 'red', 'red']);
+  if (!(await book.getByRole('group', { name: 'Open Pages, page 2' }).isVisible())) await page.getByRole('button', { name: /Next/ }).click();
+  expect(await colours(2)).toEqual(['blue', 'blue', 'blue']);
+
+  // A page with something on it is kept; the next photo goes after it.
+  await page.getByLabel('Photos of notebook pages').setInputFiles(file('c.jpg'));
+  await page.getByRole('dialog', { name: 'Page from a photo' }).getByRole('radio', { name: 'One page' }).check();
+  await page.getByRole('button', { name: 'Add page', exact: true }).click();
+  await expect(page.locator('.where')).toContainText('of 3');
 });

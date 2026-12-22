@@ -9,7 +9,7 @@
   import ReadPage from './ReadPage.svelte';
   import {
     ALIGNS, FONTS, FONT_LABELS, FRAMES, FRAME_LABELS, NOTE_COLORS, PAGE_LIMITS, PAPERS, PAPER_COLORS, PAPER_LABELS, PENS, PEN_LABELS, STICKERS,
-    blankPage, firstPage, isHex, newImage, newSticker, newText, photoPage, textPages, type Align, type Block, type Page, type Pen, type ReadPiece,
+    blankPage, firstPage, isHex, isUnused, newImage, newSticker, newText, photoPage, textPages, type Align, type Block, type Page, type Pen, type ReadPiece,
   } from './page';
   import { COVERS, COVER_HEX, COVER_LABELS, coverHex, loadCover, loadLayout, saveCover, saveLayout, type CoverColor, type Layout } from './notebookColor';
 
@@ -136,22 +136,28 @@
   /** Picked photos still to be cropped, one at a time. */
   let photos = $state.raw<File[]>([]);
   let photoAt = $state(0);
-  /** Pages made from this pick; they go in after the page on screen, in order. */
+  /**
+   * Pages made from this pick, in order. The first takes the page you're on if
+   * nothing is on it yet; otherwise they go in after it.
+   */
   let photosAdded = 0;
+  let photosFrom = 0;
 
   function pickPhotoPages(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
     const files = [...(input.files ?? [])].slice(0, 10);
     input.value = '';
+    photosAdded = 0;
+    photosFrom = isUnused(page, item) ? index : index + 1;
     const limit = photoLimit();
     if (limit) return void (status = limit);
-    photosAdded = 0;
     photoAt = 0;
     photos = files;
   }
   /** Why no more photo pages fit, if they don't. */
   function photoLimit(): string {
-    if (pages.length >= PAGE_LIMITS.pages) return `A notebook can have ${PAGE_LIMITS.pages} pages.`;
+    const takesPage = !photosAdded && photosFrom === index;
+    if (!takesPage && pages.length >= PAGE_LIMITS.pages) return `A notebook can have ${PAGE_LIMITS.pages} pages.`;
     const images = pages.reduce((n, p) => n + p.blocks.filter((b) => b.kind === 'image').length, 0);
     return images >= PAGE_LIMITS.images ? `A notebook can hold ${PAGE_LIMITS.images} photos.` : '';
   }
@@ -159,8 +165,8 @@
     for (const c of cropped) {
       const limit = photoLimit();
       if (limit) return finishPhotos(limit);
+      pages.splice(photosFrom + photosAdded, !photosAdded && photosFrom === index ? 1 : 0, photoPage(c.image, c.tall));
       photosAdded += 1;
-      pages.splice(index + photosAdded, 0, photoPage(c.image, c.tall));
       changed();
     }
     nextPhoto();
@@ -172,7 +178,7 @@
   function finishPhotos(limit = '') {
     photos = [];
     if (!photosAdded) return void (status = limit);
-    index += 1; // the first of the new pages
+    index = photosFrom;
     selected = null;
     const made = photosAdded === 1 ? 'Added a page from your photo.' : `Added ${photosAdded} pages from your photos.`;
     status = `${made} ${limit || 'To turn the writing into text, tap the photo, then Read the text.'}`;
