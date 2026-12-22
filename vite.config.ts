@@ -101,7 +101,7 @@ const searchApi = (): Plugin => {
       let size = 0;
       for await (const c of req) {
         size += (c as Buffer).length;
-        if (size > 100_000) {
+        if (size > 3_000_000) {
           res.statusCode = 413;
           res.end();
           return;

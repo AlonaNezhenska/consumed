@@ -8,8 +8,9 @@
  *     own API key. Titles, authors and types are sent to Google.
  *   - Ollama on this computer (localhost:11434). Nothing leaves the device.
  *
- * Only type, title and creator are ever sent: never notes, quotes, ratings
- * or dates. The answer is untrusted: it must be JSON, may only name items
+ * For sorting, only type, title and creator are sent: never notes, quotes, ratings
+ * or dates. Reading a notebook photo sends that one photo, when you press Read it
+ * (see notebook/ReadPage.svelte). The answer is untrusted: it must be JSON, may only name items
  * that were asked about, and categories are matched to a known list.
  */
 import { GENRES, canonicalGenre } from './genres';
@@ -141,7 +142,13 @@ async function post(url: string, body: unknown, headers: Record<string, string>,
   }
 }
 
-export async function ask(s: AISettings, prompt: string, f: Fetch = fetch): Promise<string> {
+/** A photo sent with a question, as base64. */
+export interface AIImage {
+  type: string;
+  data: string;
+}
+
+export async function ask(s: AISettings, prompt: string, f: Fetch = fetch, image?: AIImage): Promise<string> {
   if (s.provider === 'app') {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS + 5_000);
@@ -151,7 +158,7 @@ export async function ask(s: AISettings, prompt: string, f: Fetch = fetch): Prom
         signal: ctrl.signal,
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt }),
+        body: JSON.stringify(image ? { prompt, image } : { prompt }),
       });
       const data = (await res.json().catch(() => null)) as { text?: unknown; error?: unknown } | null;
       if (res.status === 503 || res.status === 404) throw new AIError('Gemma isn’t built into this copy of the app yet (GEMINI_API_KEY isn’t set on the server). You can use your own key under Settings → AI categories.');
@@ -168,7 +175,7 @@ export async function ask(s: AISettings, prompt: string, f: Fetch = fetch): Prom
     const model = isValidModel(s.model) ? s.model.trim() : DEFAULT_MODELS.google;
     const data = await post(
       `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-      { contents: [{ role: 'user', parts: [{ text: prompt }] }], generationConfig: { temperature: 0 } },
+      { contents: [{ role: 'user', parts: [...(image ? [{ inline_data: { mime_type: image.type, data: image.data } }] : []), { text: prompt }] }], generationConfig: { temperature: 0 } },
       { 'x-goog-api-key': s.key.trim() },
       f,
     );
@@ -179,7 +186,7 @@ export async function ask(s: AISettings, prompt: string, f: Fetch = fetch): Prom
     const model = isValidModel(s.model) ? s.model.trim() : DEFAULT_MODELS.ollama;
     const data = await post(
       `${OLLAMA_URL}/api/chat`,
-      { model, stream: false, format: 'json', options: { temperature: 0 }, messages: [{ role: 'user', content: prompt }] },
+      { model, stream: false, format: 'json', options: { temperature: 0 }, messages: [{ role: 'user', content: prompt, ...(image ? { images: [image.data] } : {}) }] },
       {},
       f,
     );

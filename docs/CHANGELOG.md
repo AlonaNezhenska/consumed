@@ -1,5 +1,10 @@
 # Changelog
 
+## 22 December 2026
+
+- **Pages from your paper notebook:** in a notebook, **Page from a photo** makes each photo of a real page into a page of its own, kept sharp enough to read.
+- **Read the text:** tap a photo and Gemma reads the handwriting into text boxes on a new page after it: headings, paragraphs, lists and quotes, in the language they were written in. You see and correct it first; unreadable words are marked [?]. The photo stays, and only it is sent, only when you press Read it.
+
 ## 16 December 2026
 
 - **Import** also reads the spreadsheet (CSV) from Settings, including one saved again in Excel or Sheets.

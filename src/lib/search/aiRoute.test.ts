@@ -53,3 +53,26 @@ describe('POST /api/ai', () => {
     expect(codes.filter((c) => c === 429).length).toBeGreaterThan(0);
   });
 });
+
+describe('reading a photo of a notebook page', () => {
+  const READ = 'Read the handwriting on this notebook page.\nReply with JSON only.';
+  const image = { type: 'image/jpeg', data: 'AAAA' };
+  it('sends the photo with that question only', async () => {
+    const f = gemma();
+    expect((await handleAI(post({ prompt: READ, image }), env, 'r1', f as typeof fetch)).status).toBe(200);
+    const body = JSON.parse((f.mock.calls[0] as unknown as [string, RequestInit])[1].body as string);
+    expect(body.contents[0].parts[0]).toEqual({ inline_data: { mime_type: 'image/jpeg', data: 'AAAA' } });
+  });
+  it('turns away a photo with another question, the question without a photo, and odd photos', async () => {
+    const f = gemma();
+    const codes = [
+      await handleAI(post({ prompt: 'Sort each item below into one category.', image }), env, 'r2', f as typeof fetch),
+      await handleAI(post({ prompt: READ }), env, 'r2', f as typeof fetch),
+      await handleAI(post({ prompt: READ, image: { type: 'image/svg+xml', data: 'AAAA' } }), env, 'r2', f as typeof fetch),
+      await handleAI(post({ prompt: READ, image: { type: 'image/jpeg', data: 'not base64!' } }), env, 'r2', f as typeof fetch),
+      await handleAI(post({ prompt: READ, image: { type: 'image/jpeg', data: 'A'.repeat(3_000_000) } }), env, 'r2', f as typeof fetch),
+    ].map((r) => r.status);
+    expect(codes).toEqual([400, 400, 400, 400, 400]);
+    expect(f).not.toHaveBeenCalled();
+  });
+});

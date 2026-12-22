@@ -72,7 +72,7 @@
     {/if}
     {#if s.provider !== 'off'}
       <ul class="facts">
-        <li><strong>What's sent:</strong> type, title and author or director of the things you ask about. Never notes, quotes, ratings or dates.</li>
+        <li><strong>What's sent:</strong> type, title and author or director of the things you ask about. Never notes, quotes, ratings or dates. In the notebook, Read the text sends the one photo you chose, only when you press Read it.</li>
         <li><strong>When:</strong> only when you tap “Ask Gemma”, and you see every suggestion before anything changes.</li>
       </ul>
     {/if}
