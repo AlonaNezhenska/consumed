@@ -1,11 +1,11 @@
 <script lang="ts">
   import { PAGE_H, PAGE_LIMITS, PAGE_W, isDarkPaper, penColor, type Block, type Page, type Pen, type Run } from './page';
-  import TextBox from './TextBox.svelte';
+  import TextBox, { type Marks } from './TextBox.svelte';
   import ImageView from './ImageView.svelte';
 
   /**
-   * One notebook page. Read-only, or editable: drag blocks, resize them,
-   * write in text boxes and draw with a pen on top of everything.
+   * One notebook page. Read-only, or editable: tap an empty spot to write,
+   * drag things to move them, resize them, and draw on top of everything.
    */
   interface Props {
     page: Page;
@@ -17,11 +17,20 @@
     penSize?: number;
     selected?: string | null;
     editing?: string | null;
-    onchange?: () => void;
+    /** Shown on a page with nothing of your own on it yet. */
+    hint?: boolean;
+    /** Goes up when the pages were put back (undo), so text being written is redrawn. */
+    version?: number;
+    /** `key` joins quick changes of one kind into one undo step. */
+    onchange?: (key?: string) => void;
+    /** An empty spot was tapped, in % of the page. */
+    onwrite?: (x: number, y: number) => void;
+    onmarks?: (m: Marks | null) => void;
   }
   let {
     page = $bindable(), editable = false, label, tool = 'select', pen = 'ink', penSize = 4,
-    selected = $bindable(null), editing = $bindable(null), onchange = () => {},
+    selected = $bindable(null), editing = $bindable(null), hint = false, version = 0,
+    onchange = () => {}, onwrite = () => {}, onmarks = () => {},
   }: Props = $props();
 
   let el: HTMLDivElement;
@@ -32,22 +41,24 @@
   const KIND_LABEL = { text: 'Text box', image: 'Photo', sticker: 'Sticker' } as const;
 
   // --- Moving and resizing ---
-  let drag: { id: string; mode: 'move' | 'size'; sx: number; sy: number; x: number; y: number; w: number; moved: boolean } | null = null;
+  let drag: { id: string; mode: 'move' | 'size'; sx: number; sy: number; x: number; y: number; w: number; moved: boolean; before: string | null } | null = null;
 
   function startDrag(e: PointerEvent, b: Block, mode: 'move' | 'size') {
     if (!editable || tool !== 'select' || e.button > 0) return;
     if (mode === 'move' && editing === b.id) return; // selecting text, not moving
     e.stopPropagation();
+    const before = selected;
     if (selected !== b.id && editing) editing = null;
     selected = b.id;
-    drag = { id: b.id, mode, sx: e.clientX, sy: e.clientY, x: b.x, y: b.y, w: b.w, moved: false };
+    drag = { id: b.id, mode, sx: e.clientX, sy: e.clientY, x: b.x, y: b.y, w: b.w, moved: false, before };
     // Follow the pointer on the window rather than capturing it, so the
     // next tap anywhere else always reaches its own target.
-    const up = () => {
+    const up = (ev: PointerEvent) => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
-      endDrag(b);
+      if (ev.type === 'pointercancel') cancelDrag();
+      else endDrag(b);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', up);
@@ -69,12 +80,22 @@
     }
   }
 
+  /** The browser took over to scroll: put everything back as it was. */
+  function cancelDrag() {
+    const d = drag;
+    drag = null;
+    const b = page.blocks.find((x) => x.id === d?.id);
+    if (!d || !b) return;
+    [b.x, b.y, b.w] = [d.x, d.y, d.w];
+    if (d.before !== b.id) selected = null;
+  }
+
   function endDrag(b: Block) {
     if (!drag) return;
     const wasMoved = drag.moved;
     drag = null;
     if (wasMoved) onchange();
-    // A second tap on a text box that didn't move starts writing.
+    // A tap on a text box that didn't move starts writing.
     else if (b.kind === 'text' && selected === b.id) editing = b.id;
   }
 
@@ -88,10 +109,12 @@
       e.preventDefault();
       b.x = clamp(b.x + moves[e.key]![0], -20, 110);
       b.y = clamp(b.y + moves[e.key]![1], -10, 110);
-      onchange();
+      onchange(`nudge:${b.id}`);
     } else if (e.key === 'Enter' && b.kind === 'text') {
       e.preventDefault();
       editing = b.id;
+    } else if (e.key === 'Escape') {
+      selected = null;
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
       page.blocks = page.blocks.filter((x) => x.id !== b.id);
@@ -100,16 +123,24 @@
     }
   }
 
+  // Tapping an empty spot lets go of what's selected; if nothing was, it starts writing there.
+  let wasBusy = false;
   function onPageDown(e: PointerEvent) {
-    if (!editable) return;
-    if (tool === 'select' && e.target === e.currentTarget) {
-      selected = null;
-      editing = null;
-    }
+    if (!editable || tool !== 'select' || e.target !== e.currentTarget) return;
+    wasBusy = !!(selected || editing);
+    selected = null;
+    editing = null;
+  }
+  function onPageClick(e: MouseEvent) {
+    if (!editable || tool !== 'select' || e.target !== e.currentTarget || wasBusy) return;
+    const r = el.getBoundingClientRect();
+    onwrite(((e.clientX - r.left) / r.width) * 100, ((e.clientY - r.top) / r.height) * 100);
   }
 
   // --- Drawing ---
   let current = $state<number[] | null>(null);
+  /** One sweep of the eraser is one undo step. */
+  let gesture = 0;
 
   function toPage(e: PointerEvent): [number, number] {
     const r = el.getBoundingClientRect();
@@ -119,6 +150,7 @@
   function inkDown(e: PointerEvent) {
     if (!editable || tool === 'select') return;
     e.preventDefault();
+    gesture += 1;
     if (tool === 'pen') current = toPage(e);
     else erase(e);
     const up = () => {
@@ -159,7 +191,7 @@
       for (let i = 0; i < s.p.length; i += 2) if (Math.hypot(s.p[i]! - x, s.p[i + 1]! - y) < 18 + s.size) return false;
       return true;
     });
-    if (page.strokes.length !== before) onchange();
+    if (page.strokes.length !== before) onchange(`erase:${gesture}`);
   }
 
   const path = (p: number[]) => {
@@ -171,10 +203,12 @@
   function changeText(b: Block, runs: Run[]) {
     if (b.kind !== 'text') return;
     b.runs = runs;
-    onchange();
+    onchange(`text:${b.id}`);
   }
 </script>
 
+<!-- Tapping to write is a shortcut: the Write button does the same by keyboard. -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <div
   bind:this={el}
   bind:clientWidth={width}
@@ -183,10 +217,12 @@
   class:dark-paper={isDarkPaper(page.bg)}
   style:--paper={page.bg}
   class:editable
+  class:hint={hint && editable && tool === 'select' && !editing}
   class:drawing={editable && tool !== 'select'}
   role="group"
   aria-label={label}
   onpointerdown={onPageDown}
+  onclick={onPageClick}
 >
   {#each blocks as b (b.id)}
     <!-- Blocks are focusable so they can be moved with the arrow keys. -->
@@ -217,6 +253,8 @@
           label={`Text on ${label}`}
           onchange={(runs) => changeText(b, runs)}
           ondone={() => (editing = null)}
+          {version}
+          {onmarks}
         />
       {:else if b.kind === 'image'}
         <ImageView image={b.image} alt="" />
@@ -269,8 +307,25 @@
     --pen-ink: #f3ece0;
   }
 
-  .page.editable {
+  /* Scrolling by touch works until something is selected; then dragging moves it. */
+  .page.editable .block.selected {
     touch-action: none;
+  }
+
+  .page.editable {
+    cursor: text;
+  }
+
+  .page.hint::after {
+    content: 'Tap anywhere to write';
+    position: absolute;
+    top: 62%;
+    left: 0;
+    right: 0;
+    text-align: center;
+    color: var(--ink-faint);
+    font: italic 3.6cqw/1.4 var(--font-display);
+    pointer-events: none;
   }
 
   .block {
@@ -357,6 +412,7 @@
     position: absolute;
     right: -14px;
     bottom: -14px;
+    z-index: 5; /* above tape and clips */
     width: 28px;
     height: 28px;
     border: 3px solid #fff;
@@ -364,6 +420,13 @@
     background: var(--nb-focus);
     cursor: nwse-resize;
     touch-action: none;
+  }
+
+  /* Room for a finger around the dot. */
+  .resize::after {
+    content: '';
+    position: absolute;
+    inset: -11px;
   }
 
   .ink {

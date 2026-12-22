@@ -6,16 +6,19 @@
   /**
    * Before a photo of a paper notebook goes in: cut away what isn't the page,
    * and say whether it shows one page or two. Two are divided at the fold.
+   * Also crops a photo that's already on a page (`one`).
    */
   interface Props {
-    file: File;
+    file: Blob;
+    /** Just crop it: no question about two pages. */
+    one?: boolean;
     /** Which photo this is, when several were picked. */
-    at: number;
-    of: number;
-    onadd: (pages: CroppedPhoto[]) => void;
+    at?: number;
+    of?: number;
+    onadd: (pages: CroppedPhoto[], part: Rect) => void;
     onskip: () => void;
   }
-  let { file, at, of, onadd, onskip }: Props = $props();
+  let { file, one = false, at = 1, of = 1, onadd, onskip }: Props = $props();
 
   let dialog = $state<HTMLDialogElement>();
   let stage = $state<HTMLDivElement>();
@@ -37,7 +40,7 @@
   function loaded(e: Event) {
     const img = e.currentTarget as HTMLImageElement;
     // A wide photo is most likely an open notebook.
-    two = img.naturalWidth > img.naturalHeight * 1.1;
+    two = !one && img.naturalWidth > img.naturalHeight * 1.1;
     ready = true;
   }
 
@@ -78,7 +81,7 @@
     saving = true;
     error = '';
     try {
-      onadd(await cropPhoto(file, two ? splitAt(rect, fold) : [rect], 1600));
+      onadd(await cropPhoto(file, two ? splitAt(rect, fold) : [rect], 1600), { ...rect });
     } catch (e) {
       error = e instanceof ImageError ? e.message : 'That photo couldn’t be added.';
       saving = false;
@@ -89,14 +92,16 @@
 </script>
 
 <dialog bind:this={dialog} class="photo-crop" aria-labelledby="photo-crop-title" oncancel={(e) => { e.preventDefault(); if (!saving) onskip(); }}>
-  <h2 id="photo-crop-title">Page from a photo{#if of > 1}{' '}<span class="count">· {at} of {of}</span>{/if}</h2>
-  <p class="hint">Drag the corners to the edges of the {two ? 'pages, and the middle line to the fold' : 'page'}.</p>
+  <h2 id="photo-crop-title">{one ? 'Crop photo' : 'Page from photo'}{#if of > 1}{' '}<span class="count">· {at} of {of}</span>{/if}</h2>
+  <p class="hint">{one ? 'Drag the corners to what you want to keep.' : `Drag the corners to the edges of the ${two ? 'pages, and the middle line to the fold' : 'page'}.`}</p>
 
+  {#if !one}
   <fieldset class="how">
     <legend class="visually-hidden">What the photo shows</legend>
     <label><input type="radio" name="photo-pages" checked={!two} onchange={() => (two = false)} /> One page</label>
     <label><input type="radio" name="photo-pages" checked={two} onchange={() => (two = true)} /> Two pages</label>
   </fieldset>
+  {/if}
 
   <div class="room">
     <div class="stage" bind:this={stage}>
@@ -157,7 +162,7 @@
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <div class="row">
     <button type="button" class="ghost" disabled={saving} onclick={onskip}>{of > 1 ? 'Skip this photo' : 'Cancel'}</button>
-    <button type="button" class="primary" disabled={!ready || saving} onclick={add}>{saving ? 'Adding…' : two ? 'Add two pages' : 'Add page'}</button>
+    <button type="button" class="primary" disabled={!ready || saving} onclick={add}>{saving ? (one ? 'Cropping…' : 'Adding…') : one ? 'Crop' : two ? 'Add two pages' : 'Add page'}</button>
   </div>
 </dialog>
 

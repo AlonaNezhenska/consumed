@@ -12,21 +12,26 @@
   --pen-navy: #2c3e6b;
   --pen-rose: #b0466f;
   --pen-gold: #8a6a14;
+  color: var(--ink);
+}
+
+/* Highlighters, on the page and in the controls. */
+.nb,
+.nb-ui {
   --hl-pink: #f8c8d4;
   --hl-peach: #fbd4b4;
   --hl-butter: #f6e7a2;
   --hl-mint: #c6ead4;
   --hl-sky: #c7def3;
   --hl-lilac: #ded1f3;
-  color: var(--ink);
 }
 
-.nb .hl-pink { --hl: var(--hl-pink); }
-.nb .hl-peach { --hl: var(--hl-peach); }
-.nb .hl-butter { --hl: var(--hl-butter); }
-.nb .hl-mint { --hl: var(--hl-mint); }
-.nb .hl-sky { --hl: var(--hl-sky); }
-.nb .hl-lilac { --hl: var(--hl-lilac); }
+:is(.nb, .nb-ui) .hl-pink { --hl: var(--hl-pink); }
+:is(.nb, .nb-ui) .hl-peach { --hl: var(--hl-peach); }
+:is(.nb, .nb-ui) .hl-butter { --hl: var(--hl-butter); }
+:is(.nb, .nb-ui) .hl-mint { --hl: var(--hl-mint); }
+:is(.nb, .nb-ui) .hl-sky { --hl: var(--hl-sky); }
+:is(.nb, .nb-ui) .hl-lilac { --hl: var(--hl-lilac); }
 
 /* Highlighter: a slightly uneven stroke behind the words. */
 .nb mark {
@@ -74,19 +79,140 @@
 .nb .pen-rose { --ink: var(--pen-rose); }
 .nb .pen-gold { --ink: var(--pen-gold); }
 
-.nb .paper-grid {
+/* The pattern is on a layer inside the page, so its size follows the page and not the window. */
+.nb :is(.paper-grid, .paper-dots, .paper-lines)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.nb .paper-grid::before {
   background-image:
     linear-gradient(var(--rule) 1px, transparent 1px),
     linear-gradient(90deg, var(--rule) 1px, transparent 1px);
   background-size: 5cqw 5cqw;
 }
 
-.nb .paper-dots {
+.nb .paper-dots::before {
   background-image: radial-gradient(circle, #d3c8b4 0.18cqw, transparent 0.22cqw);
   background-size: 4.5cqw 4.5cqw;
 }
 
-.nb .paper-lines {
+.nb .paper-lines::before {
   background-image: repeating-linear-gradient(transparent 0 calc(5.4cqw - 1px), var(--rule) calc(5.4cqw - 1px) 5.4cqw);
   background-position: 0 8cqw;
+}
+
+/* The controls around a notebook: the bar, its panels, settings and all pages. */
+.nb-ui button,
+.nb-ui select {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  justify-content: center;
+  min-width: var(--target);
+  min-height: var(--target);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.nb-ui button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.nb-ui button.plain {
+  border-color: transparent;
+  background: transparent;
+}
+
+.nb-ui button[aria-pressed='true'],
+.nb-ui button[aria-expanded='true'] {
+  border-color: var(--accent);
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.nb-ui button.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.nb-ui button.danger {
+  color: var(--danger);
+}
+
+.nb-ui .controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 40rem) {
+  .nb-ui .controls {
+    gap: var(--space-1);
+  }
+
+  .nb-ui .controls button:not(.dot),
+  .nb-ui .controls select {
+    padding: 0 var(--space-2);
+  }
+
+  .nb-ui .controls select {
+    max-width: 8rem;
+  }
+}
+
+/* Colour dots: pens, papers, notes and covers. */
+.nb-ui button.dot,
+.nb-ui .any-color {
+  position: relative;
+  width: 2.25rem;
+  min-width: 2.25rem;
+  height: 2.25rem;
+  min-height: 2.25rem;
+  padding: 0;
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  background: var(--sw);
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.nb-ui button.dot[aria-pressed='true'] {
+  border-color: var(--surface);
+  background: var(--sw);
+  box-shadow: 0 0 0 3px var(--accent);
+}
+
+/* Any colour: the browser's own picker, drawn as a rainbow dot. */
+.nb-ui .any-color {
+  display: inline-block;
+  background: conic-gradient(#f44, #fd4, #4d6, #4cf, #64f, #f4c, #f44);
+  cursor: pointer;
+}
+
+.nb-ui .any-color input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.nb-ui .any-color:has(input:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }

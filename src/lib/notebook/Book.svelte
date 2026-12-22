@@ -20,14 +20,17 @@
     /** Turning by swipe is off while editing, where dragging moves things. */
     swipe?: boolean;
     page: Snippet<[number]>;
+    /** Makes "1 of 3" a button that shows all the pages. */
+    onoverview?: () => void;
   }
-  let { count, index = $bindable(), spread = 'auto', color = 'red', coverTitle, swipe = true, page }: Props = $props();
+  let { count, index = $bindable(), spread = 'auto', color = 'red', coverTitle, swipe = true, page, onoverview }: Props = $props();
 
   let width = $state(0);
   const twoUp = $derived(spread === 'two' || (spread === 'auto' && width >= 560));
   const step = $derived(twoUp ? 2 : 1);
   // In a spread, the left page is always an even index.
   const base = $derived(twoUp ? index - (index % 2) : index);
+  const where = $derived(twoUp && base + 1 < count ? `${base + 1}–${base + 2}` : `${base + 1}`);
   let turning = $state<'next' | 'prev' | null>(null);
   let opening = $state(true);
   let announce = $state('');
@@ -135,9 +138,11 @@
     <button type="button" onclick={() => turn('prev')} disabled={!canPrev}>
       <span aria-hidden="true">‹</span> Previous<span class="visually-hidden"> page</span>
     </button>
-    <span class="where">
-      {#if twoUp && base + 1 < count}{base + 1}–{base + 2}{:else}{base + 1}{/if} of {count}
-    </span>
+    {#if onoverview}
+      <button type="button" class="where all" title="See all pages" aria-label={`Page ${where} of ${count}. See all pages`} onclick={onoverview}>{where} of {count}</button>
+    {:else}
+      <span class="where">{where} of {count}</span>
+    {/if}
     <button type="button" onclick={() => turn('next')} disabled={!canNext}>
       Next<span class="visually-hidden"> page</span> <span aria-hidden="true">›</span>
     </button>
@@ -158,7 +163,7 @@
     position: relative;
     margin: 0 auto;
     padding: 2.5%;
-    max-width: 34rem;
+    max-width: var(--book-one, 34rem);
     border-radius: 14px;
     background: var(--leather);
     box-shadow: 0 18px 40px rgb(0 0 0 / 0.28), inset 0 0 0 2px rgb(255 255 255 / 0.08);
@@ -167,7 +172,7 @@
   }
 
   .book.two {
-    max-width: 68rem;
+    max-width: var(--book-two, 68rem);
     padding: 2%;
   }
 
@@ -407,5 +412,23 @@
     font-size: var(--text-sm);
     min-width: 5rem;
     text-align: center;
+  }
+
+  /* A little grid of pages before the number. */
+  .where.all {
+    display: inline-flex;
+    gap: var(--space-2);
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+  }
+
+  .where.all::before {
+    content: '';
+    width: 0.95rem;
+    height: 0.95rem;
+    background: linear-gradient(currentColor 0 0) 0 0, linear-gradient(currentColor 0 0) 100% 0, linear-gradient(currentColor 0 0) 0 100%, linear-gradient(currentColor 0 0) 100% 100%;
+    background-size: 42% 42%;
+    background-repeat: no-repeat;
   }
 </style>

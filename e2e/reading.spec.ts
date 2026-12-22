@@ -44,10 +44,9 @@ test('reading now: notes and quotes, audiobooks, words read', async ({ page }) =
   const book = page.getByRole('region', { name: 'Dune' });
   await expect(book.getByRole('group', { name: 'Dune, page 1' })).toBeVisible();
 
-  // Write in the empty box: tap it twice, type, select a word, highlight, then quote.
+  // Tap an empty spot and type; select a word, highlight, then quote.
+  await book.getByRole('group', { name: 'Dune, page 1' }).click({ position: { x: 40, y: 250 } });
   const box = book.getByRole('textbox', { name: 'Text on Dune, page 1' }).last();
-  await box.click();
-  await box.click();
   await expect(box).toBeFocused();
   await page.keyboard.type('Slow start. Fear is the mind-killer. Great world.');
   await box.evaluate((el) => {
@@ -73,7 +72,8 @@ test('reading now: notes and quotes, audiobooks, words read', async ({ page }) =
   await expect(box.locator('mark.quote')).toHaveText('Fear is the mind-killer.');
 
   // A sticker and a photo, overlapping the text.
-  await page.getByRole('button', { name: /Sticker/ }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('button', { name: 'Sticker', exact: true }).click();
   await page.getByRole('button', { name: 'Add sticker ★' }).click();
   const png = await page.evaluate(async () => {
     const c = document.createElement('canvas');
@@ -84,13 +84,13 @@ test('reading now: notes and quotes, audiobooks, words read', async ({ page }) =
     x.fillStyle = g; x.fillRect(0, 0, 800, 600);
     return c.toDataURL('image/png').split(',')[1]!;
   });
-  await page.getByLabel('Add photos').setInputFiles({ name: 'trip.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await page.locator('[data-pick=here]').setInputFiles({ name: 'trip.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
   await expect(book.locator('.block.image img')).toBeVisible();
 
   // Draw a line with the pen.
-  // Pick Draw for real (a forced click can miss when the toolbar wraps on a narrow phone).
-  await page.locator('label.tool', { hasText: 'Draw' }).click();
-  await expect(page.getByRole('radio', { name: /Draw/ })).toBeChecked();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('button', { name: 'Draw', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Pen', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(book.locator('.drawing')).toHaveCount(1);
   const pageArea = book.getByRole('group', { name: 'Dune, page 1' });
   // Mid-page, clear of anything pinned to the bottom of the screen.
@@ -109,7 +109,9 @@ test('reading now: notes and quotes, audiobooks, words read', async ({ page }) =
   await page.screenshot({ path: `test-results/notebook-${test.info().project.name}.png`, fullPage: true });
 
   // A second page, then turn back to the first.
-  await page.getByRole('button', { name: /New page/ }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('button', { name: 'Add page', exact: true }).click();
+  await page.getByRole('button', { name: /^Blank page/ }).click();
   await expect(page.locator('.where')).toHaveText('2 of 2');
   await page.getByRole('button', { name: /Previous/ }).click();
   await expect(page.locator('.where')).toHaveText('1 of 2');
@@ -201,8 +203,8 @@ test('a photo of a paper page becomes a page, and its writing can be read into t
     x.fillStyle = '#223'; x.font = '48px cursive'; x.fillText('Chapter one', 80, 140);
     return c.toDataURL('image/jpeg').split(',')[1]!;
   });
-  await page.getByLabel('Photos of notebook pages').setInputFiles({ name: 'page.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpg, 'base64') });
-  const crop = page.getByRole('dialog', { name: 'Page from a photo' });
+  await page.locator('[data-pick=scan]').setInputFiles({ name: 'page.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpg, 'base64') });
+  const crop = page.getByRole('dialog', { name: 'Page from photo' });
   await expect(crop.getByRole('radio', { name: 'One page' })).toBeChecked();
   await crop.getByRole('button', { name: 'Add page' }).click();
   await expect(crop).toBeHidden();
@@ -213,7 +215,8 @@ test('a photo of a paper page becomes a page, and its writing can be read into t
 
   // Nothing is sent until asked.
   await photoPage.locator('.block.image').click();
-  await page.getByRole('button', { name: 'Read the text' }).click();
+  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.getByRole('group', { name: 'More' }).getByRole('button', { name: 'Read the text' }).click();
   const read = page.getByRole('dialog', { name: 'Read the text' });
   await expect(read).toContainText('The photo is sent to Google’s Gemma');
   expect(sent).toBe('');
@@ -254,9 +257,9 @@ test('a photo of an open notebook is cropped and split at the fold into two page
     return c.toDataURL('image/jpeg').split(',')[1]!;
   });
   const file = (name: string) => ({ name, mimeType: 'image/jpeg', buffer: Buffer.from(jpg, 'base64') });
-  await page.getByLabel('Photos of notebook pages').setInputFiles([file('a.jpg'), file('b.jpg')]);
+  await page.locator('[data-pick=scan]').setInputFiles([file('a.jpg'), file('b.jpg')]);
 
-  const crop = page.getByRole('dialog', { name: /Page from a photo · 1 of 2/ });
+  const crop = page.getByRole('dialog', { name: /Page from photo · 1 of 2/ });
   await expect(crop.getByRole('radio', { name: 'Two pages' })).toBeChecked();
   await noViolations(page, 'crop a photo');
 
@@ -301,8 +304,9 @@ test('a photo of an open notebook is cropped and split at the fold into two page
   expect(await colours(2)).toEqual(['blue', 'blue', 'blue']);
 
   // A page with something on it is kept; the next photo goes after it.
-  await page.getByLabel('Photos of notebook pages').setInputFiles(file('c.jpg'));
-  await page.getByRole('dialog', { name: 'Page from a photo' }).getByRole('radio', { name: 'One page' }).check();
-  await page.getByRole('button', { name: 'Add page', exact: true }).click();
+  await page.locator('[data-pick=scan]').setInputFiles(file('c.jpg'));
+  const third = page.getByRole('dialog', { name: 'Page from photo' });
+  await third.getByRole('radio', { name: 'One page' }).check();
+  await third.getByRole('button', { name: 'Add page', exact: true }).click();
   await expect(page.locator('.where')).toContainText('of 3');
 });

@@ -541,9 +541,9 @@ export async function setCover(id: string, cover: Blob | null, database: Consume
 
 /**
  * Saves an item's notebook pages. They are checked like an import, so a
- * bug in the editor can never store something unreadable.
+ * bug in the editor can never store something unreadable. Returns what was stored.
  */
-export async function saveNotebook(id: string, pages: Page[], database: ConsumedDB = db): Promise<void> {
+export async function saveNotebook(id: string, pages: Page[], database: ConsumedDB = db): Promise<Page[]> {
   const checked = validatePages(pages, (v) => (v instanceof Blob && isStorableImage(v) ? v : null));
   if (checked === null) throw new Error('Those pages could not be saved.');
   await database.items.where('id').equals(id).modify((item) => {
@@ -551,6 +551,7 @@ export async function saveNotebook(id: string, pages: Page[], database: Consumed
     else delete item.notebook;
     item.updatedAt = Date.now();
   });
+  return checked;
 }
 
 /** Sets categories for many items at once (from AI or lookup suggestions). */

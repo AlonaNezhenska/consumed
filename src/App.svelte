@@ -229,6 +229,8 @@
   /** Forms and the page editor need the room (and their own buttons) at the bottom. */
   const showBar = $derived(!(router.route.name === 'item' && router.route.edit) && router.route.name !== 'notebook');
 
+  const openNotebook = $derived(router.route.name === 'notebook' && items !== null && !!current && current.id === router.route.id);
+
   function open(item: Item) {
     lastOpened = item.id;
     navigate(routeHash.item(item.id));
@@ -316,6 +318,8 @@
 
 <svelte:window onkeydown={onKeydown} />
 
+<!-- An open notebook has its own, with the title and undo in it. -->
+{#if !openNotebook}
 <header class="top" class:sub={!isMain} bind:clientHeight={headerHeight}>
   {#if isMain}
     <h1 id="page-heading" tabindex="-1">{title}</h1>
@@ -333,8 +337,9 @@
     <span aria-hidden="true"></span>
   {/if}
 </header>
+{/if}
 
-<main class="content" class:wide={router.route.name === 'notebooks' || router.route.name === 'home'} class:home={router.route.name === 'home'} class:shelf-page={router.route.name === 'shelf'} style:--header-h={`${headerHeight}px`}>
+<main class="content" class:wide={router.route.name === 'notebooks' || router.route.name === 'home'} class:home={router.route.name === 'home'} class:shelf-page={router.route.name === 'shelf'} class:writing={openNotebook} style:--header-h={`${headerHeight}px`}>
   {#if failed}
     <p class="message" role="alert">
       Your library couldn't be opened. Private browsing can block storage; try a normal window.
@@ -439,12 +444,12 @@
   {:else if router.route.name === 'universes'}
     <Universes {items} groups={stacks} onopen={open} onchanged={() => refresh(true)} />
   {:else if router.route.name === 'notebooks'}
-    <AllNotebook {items} />
+    <AllNotebook {items} onchanged={() => refresh(true)} />
   {:else if router.route.name === 'notebook'}
     {@const route = router.route}
     {#if current && current.id === route.id}
       {#key current.id}
-        <BookNotebook item={current} start={route.page} onsaved={() => refresh(true)} />
+        <BookNotebook item={current} start={route.page} onsaved={() => refresh(true)} onback={() => goBack()} />
       {/key}
     {:else if current === null}
       <p class="message">This one isn't in your library anymore.</p>
@@ -468,7 +473,7 @@
 
 <AddSheet bind:this={sheet} onsaved={onadded} />
 <ShortcutsHelp />
-<Toast raised={router.route.name === 'home' && filterOpen} />
+<Toast raised={router.route.name === 'home' && filterOpen} overBar={openNotebook} />
 
 <style>
   .top {
@@ -597,6 +602,11 @@
   /* The shelves run edge to edge, like a cupboard along the wall. */
   .content.shelf-page {
     max-width: none;
+  }
+  /* A notebook gets all the room there is. */
+  .content.writing {
+    max-width: 78rem;
+    padding: 0 var(--space-3) var(--space-3);
   }
   /* The home wall runs edge to edge. */
   .content.home {

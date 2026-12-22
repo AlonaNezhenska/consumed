@@ -147,7 +147,11 @@
       const have = new Set((await allGroups()).map((g) => g.id));
       await putGroups(preview.groups.filter((g) => !have.has(g.id) && !g.deletedAt));
       // Your own genres and universe names: added, and what's set here stays.
-      if (preview.shared) takeShared({ ...mergeShared(readShared(), { ...preview.shared, at: 0 }), at: Date.now() });
+      if (preview.shared) {
+        // What's set here stays: a file only adds what's missing, notebook looks included.
+        const looks = Object.fromEntries(Object.entries(preview.shared.notebooks ?? {}).map(([id, n]) => [id, { ...n, at: 0 }]));
+        takeShared({ ...mergeShared(readShared(), { ...preview.shared, notebooks: looks, at: 0 }), at: Date.now() });
+      }
       preview = null;
       await onimported();
       const said = [...(n || !updated ? [`Imported ${things(n)}`] : []), ...(updated ? [`${n ? 'updated' : 'Updated'} ${things(updated)}`] : []), ...(filled ? [`filled in details on ${filled}`] : [])].join(', ');

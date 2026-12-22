@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blankPage, firstPage, isAllQuote, isUnused, newSticker, mark, normalize, parseRead, photoPage, quotesOf, textPages, validatePages, type Run } from './page';
+import { blankPage, firstPage, isAllQuote, duplicatePage, isUnused, newImage, newSticker, newText, pageText, placeCropped, textAt, mark, normalize, parseRead, photoPage, quotesOf, textPages, validatePages, type Run } from './page';
 
 const runs: Run[] = [{ t: 'Fear is the mind-killer.' }];
 
@@ -108,5 +108,32 @@ describe('pages from photos of a paper notebook', () => {
     expect(long.length).toBeGreaterThan(1);
     for (const p of long) for (const b of p.blocks) expect(b.y).toBeLessThan(96);
     expect(validatePages(long, () => null)).toHaveLength(long.length);
+  });
+});
+
+describe('page tools', () => {
+  it('duplicates a page with new ids and nothing shared', () => {
+    const p = { ...blankPage('grid', '#ffffff'), blocks: [newText({ runs: [{ t: 'Hi' }] })] };
+    const d = duplicatePage(p);
+    expect(d.id).not.toBe(p.id);
+    expect(d.blocks[0]!.id).not.toBe(p.blocks[0]!.id);
+    expect([d.paper, d.bg, pageText(d)]).toEqual(['grid', '#ffffff', 'Hi']);
+    (d.blocks[0] as { runs: Run[] }).runs[0]!.t = 'Changed';
+    expect(pageText(p)).toBe('Hi');
+  });
+
+  it('starts writing where the page was tapped, always inside it', () => {
+    expect(textAt(20, 50, 3)).toMatchObject({ x: 20, y: 47.5, w: 76, z: 3 });
+    const corner = textAt(99, 99, 1, { font: 'serif' });
+    expect(corner.x + corner.w).toBeLessThanOrEqual(96);
+    expect([corner.y, corner.font]).toEqual([93, 'serif']);
+  });
+
+  it('keeps a cropped photo where it was, and a full page full', () => {
+    const image = new Blob(['x'], { type: 'image/jpeg' });
+    const small = newImage(image, { x: 10, y: 10, w: 40, frame: 'tape' });
+    expect(placeCropped(small, image, { x: 0.5, y: 0.5, w: 0.5, h: 0.5 }, 1)).toMatchObject({ x: 30, y: 25, w: 20 });
+    const full = photoPage(image, 4 / 3).blocks[0] as typeof small;
+    expect(placeCropped(full, image, { x: 0.1, y: 0.1, w: 0.75, h: 0.75 }, 4 / 3)).toMatchObject({ x: 0, y: 0, w: 100 });
   });
 });

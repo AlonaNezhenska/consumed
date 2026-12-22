@@ -1,17 +1,29 @@
+<script module lang="ts">
+  import type { Highlight as Hl } from './page';
+
+  /** Words are selected: what can be done with them. */
+  export interface Marks {
+    quoted: boolean;
+    apply: (change: { hl?: Hl | null; q?: boolean }) => void;
+  }
+</script>
+
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { HIGHLIGHTS, HIGHLIGHT_LABELS, PAGE_LIMITS, isAllQuote, isHex, mark, plainText, type Highlight, type Run, type TextBlock } from './page';
+  import { PAGE_LIMITS, isAllQuote, isHex, mark, plainText, type Highlight, type Run, type TextBlock } from './page';
   import { getSelectionOffsets, readRuns, renderRuns, setSelectionOffsets } from './richtext';
 
-  /** A text box on a page. Select text to highlight it or make it a quote. */
+  /** A text box on a page. Select text and `onmarks` offers highlighting and quoting. */
   interface Props {
     block: TextBlock;
     editing: boolean;
     label: string;
     onchange: (runs: Run[]) => void;
     ondone: () => void;
+    version?: number;
+    onmarks?: (m: Marks | null) => void;
   }
-  let { block, editing, label, onchange, ondone }: Props = $props();
+  let { block, editing, label, onchange, ondone, version = 0, onmarks = () => {} }: Props = $props();
 
   let el: HTMLDivElement;
   let range = $state<{ start: number; end: number } | null>(null);
@@ -49,9 +61,30 @@
       renderRuns(el, block.runs);
       return;
     }
-    last = JSON.stringify(runs);
+    const key = JSON.stringify(runs);
+    if (key === last) return;
+    last = key;
     onchange(runs);
   }
+
+  // Undo while writing: show the text as it was, caret at the end.
+  let seen = untrack(() => version);
+  $effect(() => {
+    if (version === seen) return;
+    seen = version;
+    untrack(() => {
+      last = JSON.stringify(block.runs);
+      renderRuns(el, block.runs);
+      if (editing) setSelectionOffsets(el, plainText(block.runs).length);
+    });
+  });
+
+  $effect(() => {
+    if (!editing) return;
+    const m = range ? { quoted: allQuote, apply } : null;
+    untrack(() => onmarks(m));
+    return () => untrack(() => onmarks(null));
+  });
 
   function onSelection() {
     if (!editing) return;
@@ -96,20 +129,6 @@
 </script>
 
 <svelte:document onselectionchange={onSelection} />
-
-{#if editing && range}
-  <div class="marker" role="toolbar" aria-label="Highlight selected text">
-    {#each HIGHLIGHTS as h (h)}
-      <button type="button" class={`swatch hl-${h}`} onpointerdown={(e) => e.preventDefault()} onclick={() => apply({ hl: h })}>
-        <span class="visually-hidden">{HIGHLIGHT_LABELS[h]} highlight</span>
-      </button>
-    {/each}
-    <button type="button" class="word" onpointerdown={(e) => e.preventDefault()} onclick={() => apply({ hl: null })}>Clear</button>
-    <button type="button" class="word quote-btn" onpointerdown={(e) => e.preventDefault()} onclick={() => apply({ q: !allQuote })}>
-      {allQuote ? 'Unquote' : '“ Quote'}
-    </button>
-  </div>
-{/if}
 
 <div
   bind:this={el}
@@ -164,50 +183,5 @@
   .text:empty::before {
     content: attr(data-placeholder);
     color: var(--ink-faint);
-  }
-
-  .marker {
-    position: absolute;
-    bottom: calc(100% + 6px);
-    left: 0;
-    z-index: 10;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    padding: 4px;
-    border-radius: 999px;
-    background: #2b2620;
-    box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
-    transform: rotate(calc(-1 * var(--r, 0deg)));
-    width: max-content;
-    max-width: 90vw;
-  }
-
-  .marker button {
-    min-width: 36px;
-    min-height: 36px;
-    border: 2px solid transparent;
-    border-radius: 999px;
-    cursor: pointer;
-  }
-
-  .marker button:focus-visible {
-    outline: 3px solid #fff;
-  }
-
-  .swatch {
-    background: var(--hl);
-  }
-
-  .word {
-    padding: 0 10px;
-    background: transparent;
-    color: #fbf7ee;
-    font: 600 14px/1 system-ui, sans-serif;
-  }
-
-  .quote-btn {
-    font-family: Georgia, serif;
-    font-style: italic;
   }
 </style>

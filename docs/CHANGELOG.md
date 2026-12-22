@@ -2,7 +2,14 @@
 
 ## 22 December 2026
 
-- **Pages from your paper notebook:** in a notebook, **Page from a photo** makes each photo of a real page into a page of its own, kept sharp enough to read. If the page you're on is still empty, the photo goes on it; otherwise it goes on a new page after it.
+- **A calmer notebook:** the notebook fills the screen, with one small bar under it: Write, Photo, Draw, Sticker, Add page. Everything else appears only when you pick a text, photo or sticker, and goes away when you tap elsewhere.
+- **Tap and write:** tap anywhere on a page and type. New text has the style you used last, and a box left empty isn't kept.
+- **Photos:** put one next to what's on the page, or as a full page. A full page uses the page you're on if it's empty, otherwise a new one after it. Photos on a page can be cropped.
+- **All pages:** tap the page number for small pictures of every page. Jump, search, drag into another order, duplicate, delete.
+- **Undo and redo** for everything in a notebook, including deleted pages. Quick typing or one drag is one step.
+- **Notebook settings** (pages side by side, cover, paper for new pages) are kept for each notebook, and are in backups and sync. The cover you had stays until you pick another.
+- **Fixed:** the paper pattern now keeps the same size on every screen. The corner that resizes a photo is no longer under its tape.
+- **Pages from your paper notebook:** in a notebook, **Page from photo** makes each photo of a real page into a page of its own, kept sharp enough to read. If the page you're on is still empty, the photo goes on it; otherwise it goes on a new page after it.
 - **Cropping and two pages:** each photo can be cropped to just the page. If it shows an open notebook, choose Two pages and put the line on the fold; each side becomes its own page. Photos taller than a page are no longer cut off at the bottom.
 - **Search** in the Library and on the Shelf also finds what you've written in notebooks.
 - **Read the text:** tap a photo and Gemma reads the handwriting into text boxes on a new page after it: headings, paragraphs, lists and quotes, in the language they were written in. You see and correct it first; unreadable words are marked [?]. The photo stays, and only it is sent, only when you press Read it.
