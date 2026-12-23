@@ -270,6 +270,9 @@ export function isUnused(page: Page, item: { title: string; creator?: string; co
   return page.blocks.every((b) => (b.kind === 'text' && !b.runs.some((r) => r.t.trim())) || start.has(look(b)));
 }
 
+/** Nothing at all on the page: no drawing, photo or sticker, and no words. */
+export const isEmptyPage = (p: Page): boolean => !p.strokes.length && p.blocks.every((b) => b.kind === 'text' && !plainText(b.runs).trim());
+
 export function blankPage(paper: Paper = 'dots', bg?: string): Page {
   return { id: uuid(), paper, ...(bg ? { bg } : {}), blocks: [], strokes: [] };
 }

@@ -23,9 +23,12 @@
     canUndo?: boolean;
     onundo?: () => void;
     message?: string;
+    /** Choosing where something goes: what to ask, and what a new page does. */
+    title?: string;
+    onnew?: () => void;
     onclose: () => void;
   }
-  let { entries, current, search = false, placeholder, onopen, onmove, onduplicate, ondelete, canUndo = false, onundo, message = '', onclose }: Props = $props();
+  let { entries, current, search = false, placeholder, onopen, onmove, onduplicate, ondelete, canUndo = false, onundo, message = '', title = 'All pages', onnew, onclose }: Props = $props();
 
   const FEW = 60;
   let dialog = $state<HTMLDialogElement>();
@@ -92,9 +95,10 @@
 
 <dialog bind:this={dialog} class="overview nb-ui" aria-labelledby="overview-title" oncancel={(e) => { e.preventDefault(); onclose(); }}>
   <header>
-    <h2 id="overview-title">All pages</h2>
+    <h2 id="overview-title">{title}</h2>
+    {#if onnew}<button type="button" onclick={onnew}>New page</button>{/if}
     {#if canUndo}<button type="button" onclick={onundo}>Undo</button>{/if}
-    <button type="button" class="primary" onclick={onclose}>Done</button>
+    <button type="button" class="primary" onclick={onclose}>{onnew ? 'Cancel' : 'Done'}</button>
     <input bind:this={box} type="search" bind:value={query} {placeholder} aria-label={placeholder} />
   </header>
   <p class="note" role="status">{query.trim() ? (found.length ? `${found.length} ${found.length === 1 ? 'page' : 'pages'} found` : 'No page with those words.') : message}</p>
@@ -103,9 +107,11 @@
     {#each shown as { e, i, snippet }, n (e.page.id)}
       {#if e.group && e.group !== shown[n - 1]?.e.group}<li class="group"><h3>{e.group}</h3></li>{/if}
       <li class="item" class:dragging={dragging === i} class:before={dragging !== null && over === i && i < dragging} class:after={dragging !== null && over === i && i > dragging} data-page={i}>
-        <button type="button" class="thumb" aria-current={i === current ? 'page' : undefined} aria-label={`Go to ${e.label}`} onclick={() => onopen(i)}>
-          <span class="nb" inert><PageCanvas page={e.page} label="" /></span>
-        </button>
+        <!-- The button lies over the picture, so the page's own words aren't part of its name. -->
+        <div class="thumb" class:here={i === current}>
+          <div class="nb" inert aria-hidden="true"><PageCanvas page={e.page} label="" /></div>
+          <button type="button" class="go" aria-current={i === current ? 'page' : undefined} aria-label={`Go to ${e.label}`} onclick={() => onopen(i)}></button>
+        </div>
         <div class="under">
           {#if canMove}
             <!-- The same as Move earlier and Move later in the menu, by dragging. -->
@@ -237,25 +243,36 @@
     right: calc(var(--space-3) / -2 - 2px);
   }
 
-  .item .thumb {
-    display: block;
-    width: 100%;
-    padding: 0;
+  .thumb {
+    position: relative;
     overflow: hidden;
     border-radius: 4px;
     content-visibility: auto;
     contain-intrinsic-size: auto 9rem auto 12rem;
   }
 
-  .thumb[aria-current] {
+  .thumb.here {
     box-shadow: 0 0 0 3px var(--accent);
   }
 
+  .item .go {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+  }
+
+  .go:focus-visible {
+    outline: 3px solid var(--focus);
+    outline-offset: -3px;
+  }
+
   .thumb .nb {
-    display: block;
-    white-space: normal;
-    text-align: left;
-    font-weight: 400;
+    isolation: isolate;
   }
 
   .under {

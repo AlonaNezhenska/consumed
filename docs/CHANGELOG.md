@@ -1,5 +1,11 @@
 # Changelog
 
+## 23 December 2026
+
+- **Select many things:** drag a box over texts, photos, stickers and drawings, like a screenshot, or press Select (on a phone, draw the box with your finger or tap things). Copy and paste them on any page, in any notebook, in the same places; move them to another page; drag or delete them together. Ctrl+A, Ctrl+C, Ctrl+V and Delete work too.
+- **Delete empty page:** a button appears when you're on an empty page. Undo brings it back.
+- **Fixed:** pressing something while a page was still turning could act on the page you were leaving.
+
 ## 22 December 2026
 
 - **A calmer notebook:** the notebook fills the screen, with one small bar under it: Write, Photo, Draw, Sticker, Add page. Everything else appears only when you pick a text, photo or sticker, and goes away when you tap elsewhere.

@@ -1,18 +1,20 @@
 <script lang="ts">
   import { PAGE_H, PAGE_LIMITS, PAGE_W, isDarkPaper, penColor, type Block, type Page, type Pen, type Run } from './page';
+  import { NONE, copyPicked, howMany, shift, type Clip, type Picked } from './picked';
   import TextBox, { type Marks } from './TextBox.svelte';
   import ImageView from './ImageView.svelte';
 
   /**
    * One notebook page. Read-only, or editable: tap an empty spot to write,
    * drag things to move them, resize them, and draw on top of everything.
+   * Dragging a box over an empty spot picks everything it touches.
    */
   interface Props {
     page: Page;
     editable?: boolean;
     /** What the page is about, for screen readers ("Dune, page 2"). */
     label: string;
-    tool?: 'select' | 'pen' | 'eraser';
+    tool?: 'select' | 'pick' | 'pen' | 'eraser';
     pen?: Pen;
     penSize?: number;
     selected?: string | null;
@@ -26,11 +28,15 @@
     /** An empty spot was tapped, in % of the page. */
     onwrite?: (x: number, y: number) => void;
     onmarks?: (m: Marks | null) => void;
+    /** Several things at once. */
+    picked?: Picked;
+    onpick?: (p: Picked) => void;
   }
   let {
     page = $bindable(), editable = false, label, tool = 'select', pen = 'ink', penSize = 4,
     selected = $bindable(null), editing = $bindable(null), hint = false, version = 0,
     onchange = () => {}, onwrite = () => {}, onmarks = () => {},
+    picked = NONE, onpick = () => {},
   }: Props = $props();
 
   let el: HTMLDivElement;
@@ -126,7 +132,10 @@
   // Tapping an empty spot lets go of what's selected; if nothing was, it starts writing there.
   let wasBusy = false;
   function onPageDown(e: PointerEvent) {
+    if (editable && tool === 'pick') return pickDown(e);
     if (!editable || tool !== 'select' || e.target !== e.currentTarget) return;
+    // A finger scrolls here, so on touch screens the box is for the Select button only.
+    if (e.pointerType !== 'touch' && e.button === 0) pickDown(e);
     wasBusy = !!(selected || editing);
     selected = null;
     editing = null;
@@ -135,6 +144,66 @@
     if (!editable || tool !== 'select' || e.target !== e.currentTarget || wasBusy) return;
     const r = el.getBoundingClientRect();
     onwrite(((e.clientX - r.left) / r.width) * 100, ((e.clientY - r.top) / r.height) * 100);
+  }
+
+  // --- Picking several things: drag a box over them, or tap them one by one ---
+  let frame = $state<{ x: number; y: number; w: number; h: number } | null>(null);
+  const isPicked = (id: string) => editable && picked.blocks.includes(id);
+
+  function pickDown(e: PointerEvent) {
+    if (e.button > 0) return;
+    const id = (e.target as HTMLElement).closest<HTMLElement>('.block')?.dataset.id;
+    const [sx, sy] = [e.clientX, e.clientY];
+    const was: Clip | null = tool === 'pick' && id && picked.blocks.includes(id) ? copyPicked(page, picked) : null;
+    let moved = false;
+
+    const move = (ev: PointerEvent) => {
+      if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+      moved = true;
+      wasBusy = true; // the click that follows is not a tap to write
+      if (was) return shift(page, picked, was, ((ev.clientX - sx) / width) * 100, ((ev.clientY - sy) / height) * 100);
+      const r = el.getBoundingClientRect();
+      const x = [sx, ev.clientX].map((v) => Math.min(r.right, Math.max(r.left, v)) - r.left).sort((a, b) => a - b);
+      const y = [sy, ev.clientY].map((v) => Math.min(r.bottom, Math.max(r.top, v)) - r.top).sort((a, b) => a - b);
+      frame = { x: x[0]!, y: y[0]!, w: x[1]! - x[0]!, h: y[1]! - y[0]! };
+    };
+    const up = (ev: PointerEvent) => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      const box = frame;
+      frame = null;
+      if (ev.type === 'pointercancel') {
+        if (was) shift(page, picked, was, 0, 0);
+      } else if (was && moved) onchange();
+      else if (box) {
+        const inside = touching(box);
+        if (howMany(inside) || tool === 'pick') onpick(inside);
+      } else if (tool === 'pick') {
+        if (!id) onpick(NONE);
+        else onpick({ ...picked, blocks: picked.blocks.includes(id) ? picked.blocks.filter((b) => b !== id) : [...picked.blocks, id] });
+      }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+
+  function touching(box: { x: number; y: number; w: number; h: number }): Picked {
+    const r = el.getBoundingClientRect();
+    const ids = [...el.querySelectorAll<HTMLElement>('.block')].filter((b) => {
+      const q = b.getBoundingClientRect();
+      return q.left - r.left < box.x + box.w && q.right - r.left > box.x && q.top - r.top < box.y + box.h && q.bottom - r.top > box.y;
+    });
+    const [kx, ky] = [r.width / PAGE_W, r.height / PAGE_H];
+    const ink = page.strokes.flatMap((s, i) => {
+      for (let n = 0; n < s.p.length; n += 2) {
+        const [x, y] = [s.p[n]! * kx, s.p[n + 1]! * ky];
+        if (x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h) return [i];
+      }
+      return [];
+    });
+    return { blocks: ids.map((b) => b.dataset.id!), ink };
   }
 
   // --- Drawing ---
@@ -148,7 +217,7 @@
   }
 
   function inkDown(e: PointerEvent) {
-    if (!editable || tool === 'select') return;
+    if (!editable || tool === 'select' || tool === 'pick') return;
     e.preventDefault();
     gesture += 1;
     if (tool === 'pen') current = toPage(e);
@@ -218,7 +287,8 @@
   style:--paper={page.bg}
   class:editable
   class:hint={hint && editable && tool === 'select' && !editing}
-  class:drawing={editable && tool !== 'select'}
+  class:drawing={editable && (tool === 'pen' || tool === 'eraser')}
+  class:picking={editable && tool === 'pick'}
   role="group"
   aria-label={label}
   onpointerdown={onPageDown}
@@ -230,6 +300,8 @@
     <div
       class={`block ${b.kind}`}
       class:selected={editable && selected === b.id}
+      class:picked={isPicked(b.id)}
+      data-id={b.id}
       class:frame-tape={b.kind === 'image' && b.frame === 'tape'}
       class:frame-polaroid={b.kind === 'image' && b.frame === 'polaroid'}
       class:frame-clip={b.kind === 'image' && b.frame === 'clip'}
@@ -280,12 +352,14 @@
     onpointerdown={inkDown}
   >
     {#each page.strokes as s, i (i)}
+      {#if editable && picked.ink.includes(i)}<path class="glow" d={path(s.p)} stroke-width={s.size + 14} />{/if}
       <path d={path(s.p)} stroke={penColor(s.pen)} stroke-width={s.size} />
     {/each}
     {#if current && current.length >= 2}
       <path d={path(current)} stroke={penColor(pen)} stroke-width={penSize} />
     {/if}
   </svg>
+  {#if frame}<div class="frame" style:left={`${frame.x}px`} style:top={`${frame.y}px`} style:width={`${frame.w}px`} style:height={`${frame.h}px`}></div>{/if}
 </div>
 
 <style>
@@ -316,6 +390,30 @@
     cursor: text;
   }
 
+  /* Picking: a finger draws the box instead of scrolling. */
+  .page.picking,
+  .page.picking .block {
+    cursor: crosshair;
+    touch-action: none;
+  }
+
+  .page.picking .block.picked {
+    cursor: grab;
+  }
+
+  .frame {
+    position: absolute;
+    z-index: 9500;
+    border: 2px dashed var(--nb-focus);
+    background: color-mix(in srgb, var(--nb-focus) 14%, transparent);
+    pointer-events: none;
+  }
+
+  .glow {
+    stroke: var(--nb-focus);
+    opacity: 0.35;
+  }
+
   .page.hint::after {
     content: 'Tap anywhere to write';
     position: absolute;
@@ -338,7 +436,8 @@
     cursor: grab;
   }
 
-  .block.selected {
+  .block.selected,
+  .block.picked {
     outline: 2px dashed var(--nb-focus);
     outline-offset: 4px;
   }
