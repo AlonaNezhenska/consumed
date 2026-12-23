@@ -57,6 +57,11 @@
     announce = `${shown} of ${count}`;
   }
 
+  /** Doing anything while a page turns finishes the turn first, so it lands on the page you're going to. */
+  function settle() {
+    if (turning) finish(turning);
+  }
+
   function onKey(e: KeyboardEvent) {
     const el = e.target as HTMLElement | null;
     if (el?.closest('input, textarea, select, [contenteditable="true"], [role="group"][tabindex]')) return;
@@ -79,7 +84,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onpointerdowncapture={settle} onkeydowncapture={settle} onkeydown={onKey} />
 
 <div class="wrap" bind:clientWidth={width}>
   <div

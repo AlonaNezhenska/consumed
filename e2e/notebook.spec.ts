@@ -44,8 +44,8 @@ async function photo(page: Page, colour: string, w = 600, h = 800) {
 
 test('a notebook is calm until you pick something, and a tap starts writing', async ({ page }) => {
   await openNotebook(page);
-  await expect(page.getByRole('toolbar', { name: 'Notebook tools' }).getByRole('button')).toHaveText([/Write/, /Photo/, /Draw/, /Sticker/, /Add page/]);
-  await expect(page.locator('.dock').getByRole('button')).toHaveCount(5);
+  await expect(page.getByRole('toolbar', { name: 'Notebook tools' }).getByRole('button')).toHaveText([/Write/, /Photo/, /Draw/, /Sticker/, /Select/, /Add page/]);
+  await expect(page.locator('.dock').getByRole('button')).toHaveCount(6);
   await noViolations(page, 'notebook');
 
   await tapPage(page, 1, 0.2, 0.6);
@@ -246,4 +246,125 @@ test('a newer copy from another device shows in an open notebook, and undo goes 
   await expect(pageArea(page, 1)).toContainText('Changed elsewhere');
   await undo(page).click();
   await expect(pageArea(page, 1)).toContainText('Written here');
+});
+
+test('select many things at once: copy them to another page, move them, delete them', async ({ page }, info) => {
+  await openNotebook(page);
+  for (const [y, t] of [[0.4, 'Fiero'], [0.6, 'Naches']] as const) {
+    await tapPage(page, 1, 0.2, y);
+    await page.keyboard.type(t);
+    await tapPage(page, 1, 0.5, 0.95);
+  }
+  await press(page, 'Draw');
+  const r = (await pageArea(page, 1).boundingBox())!;
+  await page.mouse.move(r.x + r.width * 0.3, r.y + r.height * 0.75);
+  await page.mouse.down();
+  await page.mouse.move(r.x + r.width * 0.6, r.y + r.height * 0.78, { steps: 5 });
+  await page.mouse.up();
+  await press(page, 'Done');
+
+  // A box around the two words and the drawing, not the title. On a phone it's drawn after pressing Select.
+  const box = async (n: number, y1: number, y2: number) => {
+    const a = (await pageArea(page, n).boundingBox())!;
+    const [x1, x2] = [a.x + a.width * 0.04, a.x + a.width * 0.9];
+    if (info.project.name === 'phone') {
+      await press(page, 'Select');
+      const cdp = await page.context().newCDPSession(page);
+      const p = (i: number) => [{ x: x1 + ((x2 - x1) * i) / 6, y: a.y + a.height * (y1 + ((y2 - y1) * i) / 6) }];
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: p(0) });
+      for (let i = 1; i <= 6; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: p(i) });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else {
+      await page.mouse.move(x1, a.y + a.height * y1);
+      await page.mouse.down();
+      await page.mouse.move(x2, a.y + a.height * y2, { steps: 6 });
+      await page.screenshot({ path: 'test-results/select-box.png' });
+      await page.mouse.up();
+    }
+  };
+  await box(1, 0.34, 0.85);
+  const tools = page.getByRole('group', { name: 'Selected things' });
+  await expect(tools).toContainText('3 things');
+  await expect(pageArea(page, 1).locator('.block.picked')).toHaveCount(2);
+  await noViolations(page, 'selected things');
+  await page.screenshot({ path: `test-results/select-${info.project.name}.png` });
+
+  // Copy, new page, paste: the same places, and the first page still has its own.
+  const place = (n: number, t: string) => pageArea(page, n).locator('.block', { hasText: t }).evaluate((e) => [(e as HTMLElement).style.left, (e as HTMLElement).style.top]);
+  const was = await place(1, 'Naches');
+  await press(tools, 'Copy');
+  await press(page, 'Add page');
+  await page.getByRole('button', { name: /^Blank page/ }).click();
+  await page.screenshot({ path: `test-results/paste-${info.project.name}.png` });
+  await press(page, 'Paste 3 things here');
+  await expect(pageArea(page, 2).locator('.block.picked')).toHaveCount(2);
+  await expect(pageArea(page, 2).locator('svg.ink path:not(.glow)')).toHaveCount(1);
+  expect(await place(2, 'Naches')).toEqual(was);
+
+  // Still picked: drag them together, then undo that.
+  const b = (await pageArea(page, 2).locator('.block', { hasText: 'Naches' }).boundingBox())!;
+  await page.mouse.move(b.x + 20, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 20, b.y + b.height / 2 - 60, { steps: 5 });
+  await page.mouse.up();
+  const c = (await pageArea(page, 2).locator('.block', { hasText: 'Naches' }).boundingBox())!;
+  expect(Math.round(b.y - c.y)).toBeGreaterThan(50);
+  await undo(page).click();
+  expect(await place(2, 'Naches')).toEqual(was);
+
+  // Everything, moved to page 1; one undo brings it back.
+  await press(page, 'Done');
+  await press(page, 'Select');
+  await press(page, 'Select all');
+  await press(tools, 'Move to…');
+  const to = page.getByRole('dialog', { name: 'Move to which page?' });
+  await noViolations(page, 'move to');
+  await press(to, 'Go to page 1');
+  await expect(where(page)).toHaveText('1 of 2');
+  await expect(pageArea(page, 1).locator('.block', { hasText: 'Fiero' })).toHaveCount(2);
+  await undo(page).click();
+  await expect(pageArea(page, 1).locator('.block', { hasText: 'Fiero' })).toHaveCount(1);
+
+  // Keys: all, delete, undo.
+  if ((await where(page).innerText()) !== '1 of 2') await page.getByRole('button', { name: /Previous/ }).click();
+  await page.keyboard.press('Control+a');
+  await expect(tools).toContainText('4 things');
+  await page.keyboard.press('Delete');
+  await expect(pageArea(page, 1).locator('.block')).toHaveCount(0);
+  await page.locator('.dock').getByRole('button', { name: 'Undo' }).click();
+  await expect(pageArea(page, 1).locator('.block')).toHaveCount(3);
+  await isSaved(page);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test('an empty page can be deleted right there, and brought back', async ({ page }) => {
+  await openNotebook(page);
+  const gone = page.getByRole('button', { name: /^Delete empty page/ });
+  await expect(gone).toHaveCount(0); // the only page stays
+  await press(page, 'Add page');
+  await page.getByRole('button', { name: /^Blank page/ }).click();
+  await gone.click();
+  await expect(where(page)).toHaveText('1 of 1');
+  await expect(gone).toHaveCount(0);
+  await page.locator('.dock').getByRole('button', { name: 'Undo' }).click();
+  await expect(where(page)).toHaveText('2 of 2');
+  // Not offered once something is on it.
+  await tapPage(page, 2, 0.2, 0.4);
+  await page.keyboard.type('Kept');
+  await tapPage(page, 2, 0.5, 0.9);
+  await expect(page.getByRole('toolbar', { name: 'Notebook tools' })).toBeVisible();
+  await expect(gone).toHaveCount(0);
+
+  // Two pages side by side: only the empty one of the two goes.
+  await page.getByRole('button', { name: /Previous/ }).click();
+  await press(page, 'Add page');
+  await page.getByRole('button', { name: /^Blank page/ }).click();
+  await expect(where(page)).toHaveText('2 of 3');
+  await press(page, 'Notebook settings');
+  await press(page, 'Two pages');
+  await press(page.getByRole('dialog'), 'Done');
+  await expect(where(page)).toContainText('1–2 of');
+  await gone.click();
+  await expect(pageArea(page, 2)).toContainText('Kept');
+  await isSaved(page);
 });

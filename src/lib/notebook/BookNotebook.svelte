@@ -15,9 +15,10 @@
   import { History, copyBlock, type Step } from './history';
   import {
     PAGE_LIMITS, PENS, PEN_LABELS, STICKERS,
-    blankPage, duplicatePage, firstPage, isUnused, newImage, newSticker, penHex, photoPage, placeCropped, plainText, textAt, textPages,
+    blankPage, duplicatePage, firstPage, isEmptyPage, isUnused, newImage, newSticker, penHex, photoPage, placeCropped, plainText, textAt, textPages,
     type Block, type ImageBlock, type Page, type Pen, type ReadPiece,
   } from './page';
+  import { NONE, copyPicked, countLabel, everything, heldClip, holdClip, howMany, paste, removePicked, whyNot, type Clip, type Picked } from './picked';
   import { WHOLE, type Rect } from './photoCrop';
   import { changeSettings, lastTextStyle, rememberTextStyle, settingsOf, type NotebookSettings as Settings } from './settings';
 
@@ -44,6 +45,15 @@
   let erasing = $state(false);
   let pen = $state<Pen>('ink');
   let penSize = $state(4);
+
+  /** Several things at once: `picking` while choosing them, on the page `pickedOn`. */
+  let picking = $state(false);
+  let picked = $state.raw<Picked>(NONE);
+  let pickedOn = $state('');
+  let clip = $state.raw<Clip | null>(heldClip());
+  /** The Paste button above the bar, from copying until it's used or put away. */
+  let offerPaste = $state(!!heldClip());
+  let moving = $state(false);
 
   let panel = $state<'photo' | 'sticker' | 'add' | null>(null);
   let overview = $state<'pages' | 'search' | null>(null);
@@ -130,6 +140,7 @@
     index = step.index;
     if (selected && !page.blocks.some((b) => b.id === selected)) selected = null;
     if (editing && !page.blocks.some((b) => b.id === editing)) editing = null;
+    picked = NONE;
     version += 1;
     notice = null;
     [canUndo, canRedo] = [history.canUndo, history.canRedo];
@@ -151,6 +162,7 @@
       pages = structuredClone($state.snapshot(incoming)) as Page[];
       index = Math.min(index, pages.length - 1);
       selected = editing = null;
+      picked = NONE;
       version += 1;
       history.record(pages);
       [canUndo, canRedo] = [history.canUndo, history.canRedo];
@@ -388,7 +400,92 @@
   }
   function letGo() {
     selected = editing = null;
+    picking = false;
+    picked = NONE;
   }
+
+  // --- Several things at once ---
+  const pickedLabel = $derived(countLabel(picked.blocks.length, picked.ink.length));
+  const clipLabel = $derived(clip ? countLabel(clip.blocks.length, clip.strokes.length) : '');
+
+  function startPicking() {
+    letGo();
+    panel = null;
+    drawing = false;
+    picking = true;
+  }
+  function pick(p: Picked) {
+    // Tapping an empty spot with nothing picked is how you leave.
+    if (picking && !howMany(p) && !howMany(picked)) return letGo();
+    if (!picking) startPicking();
+    picked = p;
+    pickedOn = page.id;
+  }
+  function pickAll() {
+    startPicking();
+    void tick().then(() => pick(everything(page))); // after a box left empty is gone
+  }
+  function copyThem(from: Picked = picked) {
+    if (!howMany(from)) return;
+    clip = copyPicked($state.snapshot(page) as Page, from);
+    holdClip(clip);
+    letGo();
+    offerPaste = true;
+    say(`${clipLabel} copied. Turn to any page and paste.`);
+  }
+  /** Puts copies on the page you're on, and leaves them picked so they can be dragged into place. */
+  function putDown(c: Clip): boolean {
+    const no = whyNot(page, c, imagesIn(pages) + c.blocks.filter((b) => b.kind === 'image').length);
+    if (no) {
+      say(no);
+      return false;
+    }
+    letGo();
+    pick(paste(page, c));
+    return true;
+  }
+  function pasteHere() {
+    if (!clip || !putDown(clip)) return;
+    offerPaste = false;
+    panel = null;
+    drawing = false;
+    changed();
+  }
+  /** Takes what's picked off this page and puts it on another, as one undo step. */
+  function moveTo(i: number) {
+    moving = false;
+    const from = page;
+    if (pages[i] === from || !howMany(picked)) return;
+    const c = copyPicked($state.snapshot(from) as Page, picked);
+    const no = whyNot(pages[i]!, c, 0);
+    if (no) return say(no);
+    const label = pickedLabel;
+    removePicked(from, picked);
+    index = i;
+    flushSync(); // turning the page lets go of everything first
+    putDown(c);
+    changed(undefined, true);
+    say(`${label} moved to page ${i + 1}.`, 'Undo', undo);
+  }
+  function moveToNew() {
+    if (pages.length >= PAGE_LIMITS.pages) {
+      moving = false;
+      return say(tooManyPages);
+    }
+    pages.splice(index + 1, 0, newPage());
+    moveTo(index + 1);
+  }
+  function deletePicked() {
+    const label = pickedLabel;
+    removePicked(page, picked);
+    letGo();
+    changed();
+    say(`${label} deleted.`, 'Undo', undo);
+  }
+  // With two pages side by side, touching the other one starts afresh there.
+  $effect(() => {
+    if (page?.id !== pickedOn) untrack(() => (picked = NONE));
+  });
 
   // --- Pages ---
   const newPage = () => blankPage(settings.paper ?? page.paper, settings.bg ?? page.bg);
@@ -429,6 +526,19 @@
     }
     changed(undefined, true);
     pageNote = `Page ${i + 1} deleted.`;
+  }
+  /** Empty pages on screen that can go; a notebook always keeps one page. */
+  const emptyHere = $derived(pages.length > 1 ? pages.flatMap((p, i) => (onScreen(i) && isEmptyPage(p) ? [i] : [])).slice(0, pages.length - 1) : []);
+  function deleteEmpty() {
+    const gone = new Set(emptyHere);
+    const n = gone.size;
+    const before = pages.filter((_, i) => i < viewBase && !gone.has(i)).length;
+    letGo();
+    pages = pages.filter((_, i) => !gone.has(i));
+    // What came before it; or, at the start, what is now first.
+    index = Math.min(pages.length - 1, Math.max(0, n === (settings.layout === 'two' ? 2 : 1) ? before - 1 : before));
+    changed(undefined, true);
+    say(n === 1 ? 'Empty page deleted.' : 'Empty pages deleted.', 'Undo', undo);
   }
   function goTo(i: number) {
     index = i;
@@ -489,6 +599,18 @@
       e.preventDefault();
       if (k === 'y' || e.shiftKey) redo();
       else undo();
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !editing && k === 'a') {
+      e.preventDefault();
+      pickAll();
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !editing && k === 'c' && (howMany(picked) || selected)) {
+      e.preventDefault();
+      copyThem(howMany(picked) ? picked : { blocks: [selected!], ink: [] });
+    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !editing && k === 'v' && clip) {
+      e.preventDefault();
+      pasteHere();
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && howMany(picked)) {
+      e.preventDefault();
+      deletePicked();
     } else if (e.key === 'Escape' && !e.defaultPrevented) {
       if (panel) panel = null;
       else if (drawing) draw(false);
@@ -558,7 +680,7 @@
           bind:page={pages[i]!}
           editable={onScreen(i)}
           label={`${item.title}, page ${i + 1}`}
-          tool={drawing ? (erasing ? 'eraser' : 'pen') : 'select'}
+          tool={drawing ? (erasing ? 'eraser' : 'pen') : picking ? 'pick' : 'select'}
           {pen}
           {penSize}
           bind:selected
@@ -568,6 +690,8 @@
           onchange={(key) => changed(key)}
           onwrite={writeAt}
           onmarks={(m) => (marks = m)}
+          picked={pages[i]!.id === pickedOn ? picked : NONE}
+          onpick={pick}
         />
       </div>
     {/snippet}
@@ -598,6 +722,24 @@
       {#if !erasing}
         <ColorDots label="Pen colour" colors={PENS.map((p) => ({ value: p, hex: penHex(p), label: PEN_LABELS[p] }))} value={pen} hex={penHex(pen)} anyLabel="Any pen colour" onpick={(v) => (pen = v as Pen)} />
       {/if}
+    {:else if picking}
+      {#if howMany(picked)}
+        <div class="controls" role="group" aria-label="Selected things">
+          <span class="count" role="status">{pickedLabel}</span>
+          <button type="button" onclick={() => copyThem()}>Copy</button>
+          <button type="button" onclick={() => (moving = true)}>Move to…</button>
+          <button type="button" class="danger" onclick={deletePicked}>Delete</button>
+          <button type="button" onclick={pickAll}>All</button>
+          <button type="button" class="primary" onclick={letGo}>Done</button>
+        </div>
+      {:else}
+        <p class="tip">Drag a box over things, or tap them.</p>
+        <div class="controls" role="group" aria-label="Select">
+          <button type="button" onclick={pickAll}>Select all</button>
+          {#if clip}<button type="button" onclick={pasteHere}>Paste {clipLabel}</button>{/if}
+          <button type="button" class="primary" onclick={letGo}>Done</button>
+        </div>
+      {/if}
     {:else if block}
       {#key block.id}
         <BlockTools
@@ -609,6 +751,7 @@
           ondelete={remove}
           oncrop={() => block.kind === 'image' && (cropping = block)}
           onread={() => block.kind === 'image' && (reading = block.image)}
+          onselectall={pickAll}
           ondone={letGo}
         />
       {/key}
@@ -630,11 +773,21 @@
           {/each}
         </div>
       {/if}
+      {#if emptyHere.length && !panel}
+        <div class="controls"><button type="button" class="plain danger" onclick={deleteEmpty}>{emptyHere.length === 1 ? 'Delete empty page' : 'Delete empty pages'}</button></div>
+      {/if}
+      {#if clip && offerPaste && !panel}
+        <div class="controls">
+          <button type="button" class="primary" onclick={pasteHere}>Paste {clipLabel} here</button>
+          <button type="button" class="plain" onclick={() => (offerPaste = false)}><span aria-hidden="true">✕</span><span class="visually-hidden">Don’t paste</span></button>
+        </div>
+      {/if}
       <div class="bar" role="toolbar" aria-label="Notebook tools">
         <button type="button" class="plain" onclick={write}><span class="icon" aria-hidden="true">T</span>Write</button>
         <button type="button" class="plain" aria-expanded={panel === 'photo'} onclick={() => (panel = panel === 'photo' ? null : 'photo')}><span class="icon" aria-hidden="true">🖼</span>Photo</button>
         <button type="button" class="plain" onclick={() => draw(true)}><span class="icon" aria-hidden="true">✎</span>Draw</button>
         <button type="button" class="plain" aria-expanded={panel === 'sticker'} onclick={() => (panel = panel === 'sticker' ? null : 'sticker')}><span class="icon" aria-hidden="true">★</span>Sticker</button>
+        <button type="button" class="plain" onclick={startPicking}><span class="icon" aria-hidden="true">⬚</span>Select</button>
         <button type="button" class="plain" aria-expanded={panel === 'add'} onclick={() => (panel = panel === 'add' ? null : 'add')}><span class="icon" aria-hidden="true">＋</span>Add page</button>
       </div>
     {/if}
@@ -655,6 +808,17 @@
     onundo={() => { undo(); pageNote = 'Undone.'; }}
     message={pageNote}
     onclose={() => (overview = null)}
+  />
+{/if}
+{#if moving}
+  <PageOverview
+    entries={pages.map((p, i) => ({ page: p, label: `page ${i + 1}` }))}
+    current={index}
+    title="Move to which page?"
+    placeholder="Search this notebook"
+    onopen={moveTo}
+    onnew={moveToNew}
+    onclose={() => (moving = false)}
   />
 {/if}
 {#if settingsOpen}
@@ -774,6 +938,18 @@
     font-size: 0.75rem;
   }
 
+  .count {
+    font-size: var(--text-sm);
+    font-weight: 600;
+  }
+
+  .tip {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    text-align: center;
+  }
+
   .icon {
     font-size: 1.2rem;
     line-height: 1.35;
@@ -860,6 +1036,11 @@
 
     .dock {
       width: 100%;
+    }
+
+    .bar button {
+      flex: 1 1 0;
+      min-width: 0;
     }
   }
 </style>

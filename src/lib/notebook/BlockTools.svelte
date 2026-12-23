@@ -17,9 +17,10 @@
     ondelete: () => void;
     oncrop: () => void;
     onread: () => void;
+    onselectall: () => void;
     ondone: () => void;
   }
-  let { block, marks, onupdate, onlayer, onduplicate, ondelete, oncrop, onread, ondone }: Props = $props();
+  let { block, marks, onupdate, onlayer, onduplicate, ondelete, oncrop, onread, onselectall, ondone }: Props = $props();
 
   let panel = $state<'colour' | 'note' | 'more' | null>(null);
   const show = (p: typeof panel) => (panel = panel === p ? null : p);
@@ -75,6 +76,7 @@
         <button type="button" onclick={() => onlayer('front')}>To front</button>
         <button type="button" onclick={() => onlayer('back')}>To back</button>
         <button type="button" onclick={onduplicate}>Duplicate</button>
+        <button type="button" onclick={onselectall}>Select all</button>
         <button type="button" class="danger" onclick={ondelete}>Delete</button>
       </div>
     {/if}
