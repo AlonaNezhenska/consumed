@@ -14,7 +14,7 @@
 
   type Entry = { item: Item; page: Page; n: number };
   let settings = $state(settingsOf(EVERYTHING));
-  const twoUp = $derived(settings.layout === 'two');
+  const twoUp = $derived(settings.layout !== 'one');
   let overview = $state<'pages' | 'search' | null>(null);
   let settingsOpen = $state(false);
   // Pages written one at a time are paired into two-page spreads to read.
@@ -89,7 +89,7 @@
     onclose={() => (overview = null)}
   />
 {/if}
-{#if settingsOpen}<NotebookSettings {settings} onchange={setSettings} onclose={() => (settingsOpen = false)} />{/if}
+{#if settingsOpen}<NotebookSettings settings={{ ...settings, layout: twoUp ? 'two' : 'one' }} onchange={setSettings} onclose={() => (settingsOpen = false)} />{/if}
 
 <style>
   .empty {

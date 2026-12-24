@@ -3,6 +3,9 @@
 ## 23 December 2026
 
 - **Select many things:** drag a box over texts, photos, stickers and drawings, like a screenshot, or press Select (on a phone, draw the box with your finger or tap things). Copy and paste them on any page, in any notebook, in the same places; move them to another page; drag or delete them together. Ctrl+A, Ctrl+C, Ctrl+V and Delete work too.
+- **Two pages side by side** in any notebook with two or more pages, when the screen is wide enough. Notebooks where you chose one page or two in Notebook settings stay that way.
+- **Turn photos:** a photo can be turned all the way round, not just tilted, and Crop has a Turn button for photos taken sideways.
+- **One photo over two pages:** pick a photo of an open notebook and press Over two pages. Put the line on the fold, and each half goes on its own page, meeting in the middle.
 - **Delete empty page:** a button appears when you're on an empty page. Undo brings it back.
 - **Fixed:** pressing something while a page was still turning could act on the page you were leaving.
 

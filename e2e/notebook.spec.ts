@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { addItem } from './helpers';
+import { addItem, atPage, turnBack } from './helpers';
 
 const TITLE = 'Calm Pages';
 const press = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true }).click();
@@ -90,9 +90,9 @@ test('photos go where they fit, and deleting anything can be undone', async ({ p
   await expect(page.getByRole('button', { name: /^Full page/ })).toContainText('Fills this empty page');
   await page.locator('[data-pick=full]').setInputFiles(await photo(page, '#a33'));
   await expect(pageArea(page, 1).locator('.block.image')).toHaveCount(1);
-  await expect(where(page)).toHaveText('1 of 1');
+  await atPage(page, 1, 1);
   await page.locator('[data-pick=full]').setInputFiles(await photo(page, '#3a3'));
-  await expect(where(page)).toHaveText('2 of 2');
+  await atPage(page, 2, 2);
 
   // One next to what's there; crop it, delete it, get it back.
   await page.locator('[data-pick=here]').setInputFiles(await photo(page, '#33a', 800, 600));
@@ -137,7 +137,7 @@ test('photos go where they fit, and deleting anything can be undone', async ({ p
   await press(all, 'Undo');
   expect(await photos()).toEqual([2, 2, 1]);
   await press(all, 'Go to page 3');
-  await expect(where(page)).toHaveText('3 of 3');
+  await atPage(page, 3, 3);
   await isSaved(page);
 });
 
@@ -156,7 +156,7 @@ test('notebook settings are kept for that notebook and go into the backup', asyn
   await expect(pageArea(page, 2)).toHaveClass(/paper-lines/);
   await press(page, 'Notebook settings');
   await press(d, 'Use this paper on every page');
-  await page.getByRole('button', { name: /Previous/ }).click();
+  await turnBack(page);
   await expect(pageArea(page, 1)).toHaveClass(/paper-lines/);
   await isSaved(page);
   await page.reload();
@@ -320,13 +320,13 @@ test('select many things at once: copy them to another page, move them, delete t
   const to = page.getByRole('dialog', { name: 'Move to which page?' });
   await noViolations(page, 'move to');
   await press(to, 'Go to page 1');
-  await expect(where(page)).toHaveText('1 of 2');
+  await atPage(page, 1, 2);
   await expect(pageArea(page, 1).locator('.block', { hasText: 'Fiero' })).toHaveCount(2);
   await undo(page).click();
   await expect(pageArea(page, 1).locator('.block', { hasText: 'Fiero' })).toHaveCount(1);
 
   // Keys: all, delete, undo.
-  if ((await where(page).innerText()) !== '1 of 2') await page.getByRole('button', { name: /Previous/ }).click();
+  await turnBack(page);
   await page.keyboard.press('Control+a');
   await expect(tools).toContainText('4 things');
   await page.keyboard.press('Delete');
@@ -344,10 +344,10 @@ test('an empty page can be deleted right there, and brought back', async ({ page
   await press(page, 'Add page');
   await page.getByRole('button', { name: /^Blank page/ }).click();
   await gone.click();
-  await expect(where(page)).toHaveText('1 of 1');
+  await atPage(page, 1, 1);
   await expect(gone).toHaveCount(0);
   await page.locator('.dock').getByRole('button', { name: 'Undo' }).click();
-  await expect(where(page)).toHaveText('2 of 2');
+  await atPage(page, 2, 2);
   // Not offered once something is on it.
   await tapPage(page, 2, 0.2, 0.4);
   await page.keyboard.type('Kept');
@@ -356,7 +356,10 @@ test('an empty page can be deleted right there, and brought back', async ({ page
   await expect(gone).toHaveCount(0);
 
   // Two pages side by side: only the empty one of the two goes.
-  await page.getByRole('button', { name: /Previous/ }).click();
+  await press(page, 'Notebook settings');
+  await press(page, 'One page');
+  await press(page.getByRole('dialog'), 'Done');
+  await turnBack(page);
   await press(page, 'Add page');
   await page.getByRole('button', { name: /^Blank page/ }).click();
   await expect(where(page)).toHaveText('2 of 3');
@@ -366,5 +369,116 @@ test('an empty page can be deleted right there, and brought back', async ({ page
   await expect(where(page)).toContainText('1–2 of');
   await gone.click();
   await expect(pageArea(page, 2)).toContainText('Kept');
+  await isSaved(page);
+});
+
+test('two pages show side by side when there is room, unless you choose one', async ({ page }, info) => {
+  const wide = info.project.name === 'desktop';
+  await openNotebook(page);
+  await expect(where(page)).toHaveText('1 of 1');
+  await press(page, 'Add page');
+  await page.getByRole('button', { name: /^Blank page/ }).click();
+  await expect(where(page)).toHaveText(wide ? '1–2 of 2' : '2 of 2');
+  await expect(pageArea(page, 2)).toBeVisible();
+  await expect(pageArea(page, 1)).toHaveCount(wide ? 1 : 0);
+  await tapPage(page, 2, 0.2, 0.4);
+  await page.keyboard.type('On the right');
+  await tapPage(page, 2, 0.5, 0.9);
+  await expect(pageArea(page, 2)).toContainText('On the right');
+  await isSaved(page);
+  await page.screenshot({ path: `test-results/two-pages-${info.project.name}.png` });
+  if (!wide) return;
+
+  // A full spread gets a pair of pages; a free right side gets one.
+  await press(page, 'Add page');
+  await page.getByRole('button', { name: /^Two blank pages/ }).click();
+  await expect(where(page)).toHaveText('3–4 of 4');
+  await page.getByRole('button', { name: /^Delete empty pages/ }).click();
+  await expect(where(page)).toHaveText('1–2 of 2');
+
+  // One page when the window gets narrow, two again when it's wide.
+  await page.setViewportSize({ width: 600, height: 800 });
+  await expect(where(page)).toHaveText(/^[12] of 2$/);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(where(page)).toHaveText('1–2 of 2');
+
+  // Choosing one page is remembered.
+  await press(page, 'Notebook settings');
+  await expect(page.getByRole('button', { name: 'Two pages', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await press(page, 'One page');
+  await press(page.getByRole('dialog'), 'Done');
+  await page.reload();
+  await expect(where(page)).toHaveText(/^[12] of 2$/);
+});
+
+test('a sideways photo of an open notebook can be turned all the way and put over two pages', async ({ page }) => {
+  await openNotebook(page);
+  // Taken sideways: the left page (red) is at the bottom, the right one (blue) at the top.
+  const data = await page.evaluate(() => {
+    const k = document.createElement('canvas');
+    [k.width, k.height] = [600, 800];
+    const x = k.getContext('2d')!;
+    x.fillStyle = '#00f'; x.fillRect(0, 0, 600, 400);
+    x.fillStyle = '#f00'; x.fillRect(0, 400, 600, 400);
+    return k.toDataURL('image/jpeg').split(',')[1]!;
+  });
+  await page.locator('[data-pick=full]').setInputFiles({ name: 'p.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(data, 'base64') });
+  const img = (n: number) => pageArea(page, n).locator('.block.image');
+  await expect(img(1)).toHaveCount(1);
+  const size = (n: number) => img(n).locator('img').evaluate(async (el) => {
+    const i = el as HTMLImageElement;
+    await i.decode();
+    const k = document.createElement('canvas');
+    [k.width, k.height] = [i.naturalWidth, i.naturalHeight];
+    const x = k.getContext('2d')!;
+    x.drawImage(i, 0, 0);
+    const at = (s: number) => { const [r, , b] = x.getImageData(Math.floor(k.width * s), k.height / 2, 1, 1).data; return r! > 200 && b! < 60 ? 'red' : b! > 200 && r! < 60 ? 'blue' : 'other'; };
+    return { wide: k.width > k.height, left: at(0.1), right: at(0.9) };
+  });
+
+  // Tilting goes on past 45°, all the way to upright; quick taps all count.
+  await img(1).click();
+  const right = page.getByRole('button', { name: 'Rotate right' });
+  for (let i = 0; i < 18; i++) await right.click();
+  await expect.poll(() => img(1).evaluate((e) => e.style.transform)).toBe('rotate(0deg)');
+  expect(await size(1)).toEqual({ wide: true, left: 'red', right: 'blue' });
+  await undo(page).click();
+  await expect.poll(async () => (await size(1)).wide).toBe(false);
+
+  // Or a quarter turn in one tap, and over both pages.
+  await img(1).click();
+  const over = page.getByRole('button', { name: 'Over two pages', exact: true });
+  if (!(await over.isVisible())) await press(page, 'More');
+  await over.click();
+  const crop = page.getByRole('dialog', { name: 'Crop photo' });
+  await expect(crop.getByRole('radio', { name: 'Two pages' })).toBeChecked();
+  await press(crop, 'Turn');
+  await expect.poll(() => crop.locator('img').evaluate((i) => (i as HTMLImageElement).naturalWidth)).toBe(800);
+  await noViolations(page, 'over two pages');
+  await page.screenshot({ path: `test-results/turn-${test.info().project.name}.png` });
+  await press(crop, 'Put on two pages');
+  await expect(crop).toBeHidden();
+  await atPage(page, 1, 2);
+  expect(await size(1)).toMatchObject({ left: 'red', right: 'red' });
+  await page.screenshot({ path: `test-results/spread-${test.info().project.name}.png` });
+  if (test.info().project.name === 'phone') await page.getByRole('button', { name: /Next/ }).click();
+  expect(await size(2)).toMatchObject({ left: 'blue', right: 'blue' });
+  await isSaved(page);
+  await page.reload();
+  await expect(where(page)).toContainText('of 2');
+
+  // Undo is kept until you leave; a new photo of an open notebook gets a pair of its own.
+  await page.locator('[data-pick=scan]').setInputFiles({ name: 'p.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(data, 'base64') });
+  const scan = page.getByRole('dialog', { name: 'Page from photo' });
+  await expect(scan.getByRole('radio', { name: 'One page' })).toBeChecked();
+  await press(scan, 'Turn');
+  await expect(scan.getByRole('radio', { name: 'Two pages' })).toBeChecked(); // now it's wide
+  await press(scan, 'Add two pages');
+  await expect(where(page)).toContainText('of 4');
+  if (test.info().project.name === 'desktop') {
+    await atPage(page, 3, 4);
+    expect(await size(3)).toMatchObject({ left: 'red', right: 'red' });
+    expect(await size(4)).toMatchObject({ left: 'blue', right: 'blue' });
+  }
   await isSaved(page);
 });

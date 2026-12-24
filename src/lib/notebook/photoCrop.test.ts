@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WHOLE, keepFold, moveCorner, moveRect, splitAt } from './photoCrop';
+import { WHOLE, keepFold, moveCorner, moveRect, splitAt, turnRect } from './photoCrop';
 
 const r = { x: 0.2, y: 0.2, w: 0.5, h: 0.5 };
 
@@ -11,6 +11,12 @@ describe('cropping a photo of a notebook', () => {
     expect([b.x, b.y]).toEqual([0.2, 0.2]);
     expect(b.w).toBeCloseTo(0.6);
     expect(b.h).toBeCloseTo(0.4);
+  });
+
+  it('turns with the photo, and four turns are none', () => {
+    expect(turnRect({ x: 0, y: 0, w: 0.5, h: 0.25 })).toEqual({ x: 0.75, y: 0, w: 0.25, h: 0.5 });
+    const round = [1, 2, 3, 4].reduce((a) => turnRect(a), r);
+    for (const k of ['x', 'y', 'w', 'h'] as const) expect(round[k]).toBeCloseTo(r[k]);
   });
 
   it('stays inside the photo and never closes up', () => {

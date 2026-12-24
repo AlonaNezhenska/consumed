@@ -20,7 +20,8 @@ describe('notebook settings', () => {
   it('belong to one notebook each', () => {
     changeSettings(A, { cover: 'navy', layout: 'two', paper: 'grid', bg: '#ffffff' });
     expect(settingsOf(A)).toMatchObject({ cover: 'navy', layout: 'two', paper: 'grid', bg: '#ffffff' });
-    expect(settingsOf(B)).toMatchObject({ cover: 'red', layout: 'one' });
+    expect(settingsOf(B).cover).toBe('red');
+    expect(settingsOf(B).layout).toBeUndefined(); // not chosen: depends on the pages and the screen
     changeSettings(A, { paper: undefined });
     expect(settingsOf(A).paper).toBeUndefined();
   });

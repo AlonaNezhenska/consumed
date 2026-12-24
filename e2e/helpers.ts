@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 /** Picks a genre (or subgenre) in the form, unless one is already chosen. */
 export async function pickGenre(scope: Page | Locator, name = 'Fantasy') {
@@ -30,6 +30,19 @@ export async function addItem(page: Page, title: string, type = 'Book') {
   await sheet.getByRole('button', { name: 'Save' }).click();
   await expect(sheet).toBeHidden();
   await expect(page.getByRole('link', { name: new RegExp(title) })).toBeVisible();
+}
+
+/** The notebook is at this page: on its own on a phone, side by side with its neighbour on a wide screen. */
+export async function atPage(page: Page, n: number, of: number) {
+  const left = n - ((n - 1) % 2);
+  const pair = test.info().project.name === 'desktop' && left < of;
+  await expect(page.locator('.where')).toHaveText(`${pair ? `${left}–${left + 1}` : n} of ${of}`);
+}
+
+/** Turns back a page, unless the first one is already on screen. */
+export async function turnBack(page: Page) {
+  const back = page.getByRole('button', { name: /Previous/ });
+  if (await back.isEnabled()) await back.click();
 }
 
 export const toast = (page: Page) => page.locator('.toast');
