@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { blankPage, firstPage, isAllQuote, duplicatePage, isUnused, newImage, newSticker, newText, pageText, placeCropped, textAt, mark, normalize, parseRead, photoPage, quotesOf, textPages, validatePages, type Run } from './page';
+import { blankPage, firstPage, isAllQuote, duplicatePage, isUnused, newImage, newSticker, newText, pageText, facing, placeCropped, quarterTurn, textAt, turnedPhoto, mark, normalize, parseRead, photoPage, quotesOf, textPages, validatePages, type Run } from './page';
 
 const runs: Run[] = [{ t: 'Fear is the mind-killer.' }];
 
@@ -135,5 +135,24 @@ describe('page tools', () => {
     expect(placeCropped(small, image, { x: 0.5, y: 0.5, w: 0.5, h: 0.5 }, 1)).toMatchObject({ x: 30, y: 25, w: 20 });
     const full = photoPage(image, 4 / 3).blocks[0] as typeof small;
     expect(placeCropped(full, image, { x: 0.1, y: 0.1, w: 0.75, h: 0.75 }, 4 / 3)).toMatchObject({ x: 0, y: 0, w: 100 });
+  });
+
+  it('turns a photo a quarter around its middle, and a full page to fit', () => {
+    const image = new Blob(['x'], { type: 'image/jpeg' });
+    // 40 wide and 60 high (in % of the page) becomes 80 wide and 30 high, with the same middle.
+    expect(quarterTurn({ x: 30, y: 20, w: 40 }, 2)).toEqual({ x: 10, y: 35, w: 80 });
+    expect(quarterTurn(quarterTurn({ x: 30, y: 20, w: 40 }, 2), 0.5)).toEqual({ x: 30, y: 20, w: 40 });
+    const full = { ...(photoPage(image, 4 / 3).blocks[0] as ReturnType<typeof newImage>), r: -45 };
+    expect(turnedPhoto(full, image, 3, 4 / 3)).toMatchObject({ x: 0, y: 0, w: 100, r: 0 });
+  });
+
+  it('puts the halves of a photo on facing pages, meeting at the fold', () => {
+    const half = (tall: number) => ({ image: new Blob(['x'], { type: 'image/jpeg' }), tall });
+    const [l, r] = facing(half(1.5), half(2));
+    expect(l.x + l.w).toBeCloseTo(100);
+    expect(r.x).toBe(0);
+    expect(l.w * 1.5).toBeCloseTo(r.w * 2); // the same height
+    const [wide] = facing(half(1), half(1.2)); // wider than a page: smaller, and in the middle
+    expect(wide).toMatchObject({ x: 0, w: 100, y: 12.5 });
   });
 });

@@ -31,6 +31,11 @@ export function moveRect(r: Rect, dx: number, dy: number): Rect {
   return { ...r, x: between(r.x + dx, 0, 1 - r.w), y: between(r.y + dy, 0, 1 - r.h) };
 }
 
+/** The same part of the photo after a quarter turn clockwise. */
+export function turnRect(r: Rect): Rect {
+  return { x: Math.max(0, 1 - r.y - r.h), y: r.x, w: r.h, h: r.w };
+}
+
 /** Keeps the fold inside the crop, with some page on both sides. */
 export function keepFold(r: Rect, fold: number): number {
   return between(fold, r.x + r.w * MIN, r.x + r.w * (1 - MIN));

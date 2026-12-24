@@ -12,6 +12,7 @@ export interface NotebookSettings {
   /** When it last changed, so the newest wins between devices. */
   at: number;
   cover?: CoverColor;
+  /** Left out: two pages side by side when there are two and there's room. */
   layout?: Layout;
   /** Paper for new pages. Left out: the same as the page before. */
   paper?: Paper;
@@ -73,11 +74,11 @@ export function writeSettings(all: AllSettings): void {
   }
 }
 
-/** One notebook's settings, with the usual cover and layout filled in. */
-export function settingsOf(id: string): NotebookSettings & { cover: CoverColor; layout: Layout } {
+/** One notebook's settings, with the usual cover filled in. */
+export function settingsOf(id: string): NotebookSettings & { cover: CoverColor } {
   const all = readSettings();
   const own = all[id];
-  return { at: 0, ...own, cover: own?.cover ?? all[EVERYTHING]?.cover ?? 'red', layout: own?.layout ?? (id === EVERYTHING ? 'two' : 'one') };
+  return { at: 0, ...own, cover: own?.cover ?? all[EVERYTHING]?.cover ?? 'red' };
 }
 
 /** Changes some of a notebook's settings; `undefined` goes back to the usual. */

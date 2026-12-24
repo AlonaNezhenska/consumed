@@ -41,6 +41,30 @@ export async function prepareCover(file: Blob, maxSide = MAX_SIDE): Promise<Blob
   }
 }
 
+/** The photo turned by quarter turns, clockwise. */
+export async function turnPhoto(file: Blob, quarters: number, maxSide: number): Promise<CroppedPhoto> {
+  const bitmap = await open(file);
+  try {
+    const { width: w, height: h } = bitmap;
+    const scale = Math.min(1, maxSide / Math.max(w, h));
+    const side = quarters % 2 !== 0;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round((side ? h : w) * scale));
+    canvas.height = Math.max(1, Math.round((side ? w : h) * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new ImageError('That image couldn’t be opened.');
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate((quarters * Math.PI) / 2);
+    ctx.scale(scale, scale);
+    ctx.drawImage(bitmap, -w / 2, -h / 2);
+    const image = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+    if (!image) throw new ImageError('That image couldn’t be saved.');
+    return { image, tall: side ? w / h : h / w };
+  } finally {
+    bitmap.close();
+  }
+}
+
 export interface CroppedPhoto {
   image: Blob;
   /** Height divided by width. */

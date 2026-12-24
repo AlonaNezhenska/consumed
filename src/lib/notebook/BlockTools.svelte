@@ -17,15 +17,21 @@
     ondelete: () => void;
     oncrop: () => void;
     onread: () => void;
+    /** Tilts a photo; it can go all the way round. */
+    onturn: (by: number) => void;
+    /** One photo over two facing pages. */
+    onspread: () => void;
+    /** Two pages are side by side, so spreading a photo over them is offered first. */
+    facing: boolean;
     onselectall: () => void;
     ondone: () => void;
   }
-  let { block, marks, onupdate, onlayer, onduplicate, ondelete, oncrop, onread, onselectall, ondone }: Props = $props();
+  let { block, marks, onupdate, onlayer, onduplicate, ondelete, oncrop, onread, onturn, onspread, facing, onselectall, ondone }: Props = $props();
 
   let panel = $state<'colour' | 'note' | 'more' | null>(null);
   const show = (p: typeof panel) => (panel = panel === p ? null : p);
   const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
-  const turn = (by: number) => onupdate((b) => (b.r = clamp(b.r + by, -45, 45)), 'turn');
+  const turn = (by: number) => block.kind === 'image' ? onturn(by) : onupdate((b) => (b.r = clamp(b.r + by, -45, 45)), 'turn');
   const widen = (by: number) => onupdate((b) => (b.w = clamp(b.w + by, 6, 120)), 'widen');
   const NAMES = { text: 'Text', image: 'Photo', sticker: 'Sticker' } as const;
   const align = $derived<Align>((block.kind === 'text' && block.align) || 'left');
@@ -69,6 +75,7 @@
       <div class="controls" role="group" aria-label="More">
         {#if block.kind === 'image'}
           <button type="button" onclick={onread}>Read the text</button>
+          {#if !facing}<button type="button" onclick={onspread}>Over two pages</button>{/if}
         {:else if block.kind === 'text'}
           {@render turning()}
           {@render sizing('Narrower', 'Wider')}
@@ -97,6 +104,7 @@
         <button type="button" aria-expanded={panel === 'note'} onclick={() => show('note')}>Note</button>
       {:else if block.kind === 'image'}
         <button type="button" onclick={oncrop}>Crop</button>
+        {#if facing}<button type="button" onclick={onspread}>Over two pages</button>{/if}
         {@render turning()}
         <select aria-label="Frame" value={block.frame} onchange={(e) => { const f = e.currentTarget.value as Frame; onupdate((b) => b.kind === 'image' && (b.frame = f)); }}>
           {#each FRAMES as f (f)}<option value={f}>{FRAME_LABELS[f]}</option>{/each}

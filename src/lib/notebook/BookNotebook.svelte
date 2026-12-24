@@ -2,7 +2,7 @@
   import { flushSync, onDestroy, onMount, tick, untrack } from 'svelte';
   import { saveNotebook } from '../db';
   import { newId, type Item } from '../model';
-  import { ImageError, cropPhoto, type CroppedPhoto } from '../image';
+  import { ImageError, cropPhoto, turnPhoto, type CroppedPhoto } from '../image';
   import BlockTools from './BlockTools.svelte';
   import Book from './Book.svelte';
   import ColorDots from './ColorDots.svelte';
@@ -15,7 +15,7 @@
   import { History, copyBlock, type Step } from './history';
   import {
     PAGE_LIMITS, PENS, PEN_LABELS, STICKERS,
-    blankPage, duplicatePage, firstPage, isEmptyPage, isUnused, newImage, newSticker, penHex, photoPage, placeCropped, plainText, textAt, textPages,
+    blankPage, duplicatePage, facing, firstPage, isEmptyPage, isUnused, newImage, newSticker, penHex, photoPage, placeCropped, plainText, quarterTurn, turnedPhoto, textAt, textPages,
     type Block, type ImageBlock, type Page, type Pen, type ReadPiece,
   } from './page';
   import { NONE, copyPicked, countLabel, everything, heldClip, holdClip, howMany, paste, removePicked, whyNot, type Clip, type Picked } from './picked';
@@ -62,9 +62,13 @@
 
   const page = $derived(pages[index]!);
   const block = $derived(page?.blocks.find((b) => b.id === selected) ?? null);
+  /** Two pages side by side: as chosen for this notebook, or else when it has two and there's room. */
+  let screenWidth = $state(window.innerWidth);
+  const pairs = $derived(settings.layout ? settings.layout === 'two' : screenWidth >= 768);
+  const twoUp = $derived(pairs && (pages.length > 1 || settings.layout === 'two'));
   /** First page of what's on screen: the left page of a spread, or the page itself. */
-  const viewBase = $derived(settings.layout === 'two' ? index - (index % 2) : index);
-  const onScreen = (i: number) => (settings.layout === 'two' ? i === viewBase || i === viewBase + 1 : i === index);
+  const viewBase = $derived(twoUp ? index - (index % 2) : index);
+  const onScreen = (i: number) => (twoUp ? i === viewBase || i === viewBase + 1 : i === index);
   const topZ = () => Math.max(0, ...page.blocks.map((b) => b.z)) + 1;
 
   // --- Messages: one line above the bar, with Undo or the next step when there is one. ---
@@ -304,17 +308,49 @@
     const { first: at, put: n } = placePages(photos, after);
     if (!n) return;
     index = at;
+    added(n, n === photos.length, scanned);
+  }
+  function added(n: number, all: boolean, scanned: boolean) {
     changed(undefined, true);
     const first = page.blocks[0];
     const text = n === 1 ? 'Added a page from your photo.' : `Added ${n} pages from your photos.`;
     if (scanned && first?.kind === 'image') say(text, 'Read the text', () => (reading = first.image));
-    else if (n === photos.length) say(text);
+    else if (all) say(text);
+  }
+
+  /**
+   * Photos of an open notebook, side by side like the real one: on the two pages
+   * on screen if nothing of yours is on them yet, otherwise on a new pair after them.
+   */
+  function placeSpreads(spreads: [CroppedPhoto, CroppedPhoto][]) {
+    drawing = false;
+    letGo();
+    let at = index - (index % 2);
+    let first = -1;
+    let n = 0;
+    for (const [l, r] of spreads) {
+      const free = first < 0 && [pages[at], pages[at + 1]].every((p) => !p || isUnused(p, item));
+      const gap = first < 0 && !free && !pages[at + 1] ? 1 : 0; // so the pair starts on a left page
+      const more = free ? Math.max(0, at + 2 - pages.length) : 2 + gap;
+      if (imagesIn(pages) + 2 > PAGE_LIMITS.images) { say(tooManyPhotos); break; }
+      if (pages.length + more > PAGE_LIMITS.pages) { say(tooManyPages); break; }
+      if (gap) pages.push(newPage());
+      if (first < 0 && !free) at += 2;
+      const made = facing(l, r).map((b) => ({ ...blankPage('plain'), blocks: [b] }));
+      pages.splice(at, free ? 2 : 0, ...made);
+      if (first < 0) first = at;
+      at += 2;
+      n += 2;
+    }
+    if (!n) return;
+    index = first;
+    added(n, n === spreads.length * 2, true);
   }
 
   // Page from photo: cropped to the page first, one photo at a time.
   let scans = $state.raw<File[]>([]);
   let scanAt = $state(0);
-  let scanned: CroppedPhoto[] = [];
+  let scanned: CroppedPhoto[][] = [];
   function pickScans(e: Event) {
     scanned = [];
     scanAt = 0;
@@ -323,18 +359,70 @@
   function nextScan() {
     if (scanAt + 1 < scans.length) return void (scanAt += 1);
     scans = [];
-    if (scanned.length) finishPages(scanned, index, true);
+    if (!scanned.length) return;
+    if (pairs && scanned.every((s) => s.length === 2)) placeSpreads(scanned as [CroppedPhoto, CroppedPhoto][]);
+    else finishPages(scanned.flat(), index, true);
   }
 
   let cropping = $state<ImageBlock | null>(null);
-  function cropped(photo: CroppedPhoto | undefined, part: Rect) {
+  /** The photo is to go over two pages. */
+  let spreading = $state(false);
+  function cropped([photo, right]: CroppedPhoto[], part: Rect, quarters: number) {
     const id = cropping?.id;
     cropping = null;
     const at = page.blocks.findIndex((b) => b.id === id);
     const old = page.blocks[at];
     if (!photo || old?.kind !== 'image') return;
-    page.blocks[at] = placeCropped(old, photo.image, part, (photo.tall * part.w) / part.h);
+    if (right) return spreadOut(old.id, photo, right);
+    const tall = (photo.tall * part.w) / part.h; // of the whole photo, as turned
+    const from = quarters ? turnedPhoto(old, photo.image, quarters, quarters % 2 ? 1 / tall : tall) : old;
+    page.blocks[at] = placeCropped(from, photo.image, part, tall);
     changed();
+  }
+
+  /** One photo over the two facing pages this page belongs to, under whatever else is on them. */
+  function spreadOut(id: string, left: CroppedPhoto, right: CroppedPhoto) {
+    const base = index - (index % 2);
+    const other = pages[index === base ? base + 1 : base];
+    if (imagesIn(pages) >= PAGE_LIMITS.images) return say(tooManyPhotos);
+    if (!other && pages.length >= PAGE_LIMITS.pages) return say(tooManyPages);
+    if (other && other.blocks.length >= PAGE_LIMITS.blocks) return say('The other page is full.');
+    letGo();
+    page.blocks = page.blocks.filter((b) => b.id !== id);
+    if (!other) pages.push(newPage());
+    for (const [i, photo] of facing(left, right).entries()) {
+      const p = pages[base + i]!;
+      // A page with only its title and cover makes way, as it does for a full-page photo.
+      if (isUnused(p, item)) [p.blocks, p.paper] = [[], 'plain'];
+      for (const b of p.blocks) b.z += 1;
+      p.blocks.push(photo);
+    }
+    index = base;
+    changed(undefined, true);
+    say(`The photo is on pages ${base + 1} and ${base + 2}.`, 'Undo', undo);
+  }
+
+  /** Tilts a photo. Past 45° the picture itself is turned a quarter, so it can go all the way round. */
+  let turns = Promise.resolve();
+  function turnBy(by: number) {
+    const [on, id] = [page.id, selected];
+    const find = () => pages.find((p) => p.id === on)?.blocks.find((b): b is ImageBlock => b.id === id && b.kind === 'image');
+    // One after another, so quick taps all count.
+    turns = turns.then(async () => {
+      const b = find();
+      if (!b) return;
+      const r = b.r + by;
+      if (Math.abs(r) <= 45) b.r = r;
+      else {
+        const q = Math.sign(r);
+        const was = b.image;
+        const { image, tall } = await turnPhoto(was, q, 1600);
+        const now = find();
+        if (now?.image !== was) return; // undone or changed meanwhile
+        Object.assign(now, quarterTurn(now, 1 / tall), { image, r: r - 90 * q });
+      }
+      changed(`turn:${id}`, page.id !== on);
+    }).catch((err) => say(problem(err)));
   }
 
   let reading = $state<Blob | null>(null);
@@ -489,11 +577,12 @@
 
   // --- Pages ---
   const newPage = () => blankPage(settings.paper ?? page.paper, settings.bg ?? page.bg);
+  /** Side by side, a new pair goes after the pair on screen; if the right side is still free, one page goes there. */
+  const blanks = $derived(twoUp && viewBase + 1 < pages.length ? 2 : 1);
   function addBlank() {
     panel = null;
-    const n = settings.layout === 'two' ? 2 : 1;
+    const n = blanks;
     if (pages.length + n > PAGE_LIMITS.pages) return say(tooManyPages);
-    // With two pages side by side, a new pair goes after the pair on screen.
     const at = n === 2 ? Math.min(pages.length, viewBase + 2) : index + 1;
     pages.splice(at, 0, ...Array.from({ length: n }, newPage));
     index = at;
@@ -532,11 +621,12 @@
   function deleteEmpty() {
     const gone = new Set(emptyHere);
     const n = gone.size;
+    const all = n === (twoUp ? 2 : 1);
     const before = pages.filter((_, i) => i < viewBase && !gone.has(i)).length;
     letGo();
     pages = pages.filter((_, i) => !gone.has(i));
     // What came before it; or, at the start, what is now first.
-    index = Math.min(pages.length - 1, Math.max(0, n === (settings.layout === 'two' ? 2 : 1) ? before - 1 : before));
+    index = Math.min(pages.length - 1, Math.max(0, all ? before - 1 : before));
     changed(undefined, true);
     say(n === 1 ? 'Empty page deleted.' : 'Empty pages deleted.', 'Undo', undo);
   }
@@ -652,7 +742,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} bind:innerWidth={screenWidth} />
 
 <div class="shell" bind:this={shell} style:--kb={`${keyboard}px`} class:typing={keyboard > 80}>
   <header class="nb-ui">
@@ -671,7 +761,7 @@
     </button>
   </header>
 
-  <Book count={pages.length} bind:index spread={settings.layout} color={settings.cover} coverTitle={item.title} swipe={false} onoverview={() => openOverview('pages')}>
+  <Book count={pages.length} bind:index spread={twoUp ? 'two' : 'one'} color={settings.cover} coverTitle={item.title} swipe={false} onoverview={() => openOverview('pages')}>
     {#snippet page(i)}
       <!-- With two pages side by side, touching one makes it the page you're on. -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -749,7 +839,10 @@
           onlayer={layer}
           onduplicate={duplicate}
           ondelete={remove}
-          oncrop={() => block.kind === 'image' && (cropping = block)}
+          oncrop={() => { if (block.kind === 'image') [spreading, cropping] = [false, block]; }}
+          onspread={() => { if (block.kind === 'image') [spreading, cropping] = [true, block]; }}
+          onturn={turnBy}
+          facing={pairs}
           onread={() => block.kind === 'image' && (reading = block.image)}
           onselectall={pickAll}
           ondone={letGo}
@@ -763,7 +856,7 @@
         </div>
       {:else if panel === 'add'}
         <div class="choices" role="group" aria-label="Add page">
-          <button type="button" onclick={addBlank}><strong>{settings.layout === 'two' ? 'Two blank pages' : 'Blank page'}</strong><small>After this one</small></button>
+          <button type="button" onclick={addBlank}><strong>{blanks === 2 ? 'Two blank pages' : 'Blank page'}</strong><small>After this one</small></button>
           <button type="button" onclick={() => scanInput?.click()}><strong>Page from photo</strong><small>Your paper notebook, cropped</small></button>
         </div>
       {:else if panel === 'sticker'}
@@ -823,7 +916,7 @@
 {/if}
 {#if settingsOpen}
   <NotebookSettings
-    {settings}
+    settings={{ ...settings, layout: twoUp ? 'two' : 'one' }}
     onchange={setSettings}
     {page}
     onpaper={(p) => { page.paper = p; changed(); }}
@@ -833,9 +926,9 @@
   />
 {/if}
 {#each scans.slice(scanAt, scanAt + 1) as file (scanAt)}
-  <PhotoCrop {file} at={scanAt + 1} of={scans.length} onadd={(c) => { scanned.push(...c); nextScan(); }} onskip={nextScan} />
+  <PhotoCrop {file} at={scanAt + 1} of={scans.length} onadd={(c) => { scanned.push(c); nextScan(); }} onskip={nextScan} />
 {/each}
-{#if cropping}<PhotoCrop file={cropping.image} one onadd={([photo], part) => cropped(photo, part)} onskip={() => (cropping = null)} />{/if}
+{#if cropping}<PhotoCrop file={cropping.image} placed pair={spreading} onadd={cropped} onskip={() => (cropping = null)} />{/if}
 {#if reading}<ReadPage image={reading} onadd={addRead} onclose={() => (reading = null)} />{/if}
 
 <style>

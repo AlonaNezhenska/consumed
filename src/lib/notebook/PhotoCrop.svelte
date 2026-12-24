@@ -1,24 +1,26 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
-  import { ImageError, cropPhoto, type CroppedPhoto } from '../image';
-  import { WHOLE, keepFold, moveCorner, moveRect, splitAt, type Corner, type Rect } from './photoCrop';
+  import { ImageError, cropPhoto, turnPhoto, type CroppedPhoto } from '../image';
+  import { WHOLE, keepFold, moveCorner, moveRect, splitAt, turnRect, type Corner, type Rect } from './photoCrop';
 
   /**
    * Before a photo of a paper notebook goes in: cut away what isn't the page,
    * and say whether it shows one page or two. Two are divided at the fold.
-   * Also crops a photo that's already on a page (`one`).
+   * Also crops a photo that's already on a page (`placed`), or spreads it over two.
    */
   interface Props {
     file: Blob;
-    /** Just crop it: no question about two pages. */
-    one?: boolean;
+    placed?: boolean;
+    /** Start with two pages. */
+    pair?: boolean;
     /** Which photo this is, when several were picked. */
     at?: number;
     of?: number;
-    onadd: (pages: CroppedPhoto[], part: Rect) => void;
+    /** `quarters`: how many quarter turns clockwise it was given; `part` is of the turned photo. */
+    onadd: (pages: CroppedPhoto[], part: Rect, quarters: number) => void;
     onskip: () => void;
   }
-  let { file, one = false, at = 1, of = 1, onadd, onskip }: Props = $props();
+  let { file, placed = false, pair = false, at = 1, of = 1, onadd, onskip }: Props = $props();
 
   let dialog = $state<HTMLDialogElement>();
   let stage = $state<HTMLDivElement>();
@@ -26,7 +28,12 @@
   let ready = $state(false);
   let saving = $state(false);
   let error = $state('');
-  let two = $state(false);
+  let two = $state(untrack(() => pair));
+  /** Said by you, so turning the photo doesn't change it. */
+  let chosen = untrack(() => placed);
+  let shown = untrack(() => file);
+  let quarters = 0;
+  let turning = $state(false);
   let rect = $state<Rect>({ ...WHOLE });
   let foldAt = $state(0.5);
   const fold = $derived(keepFold(rect, foldAt));
@@ -40,8 +47,28 @@
   function loaded(e: Event) {
     const img = e.currentTarget as HTMLImageElement;
     // A wide photo is most likely an open notebook.
-    two = !one && img.naturalWidth > img.naturalHeight * 1.1;
+    if (!chosen) two = img.naturalWidth > img.naturalHeight * 1.1;
     ready = true;
+  }
+
+  /** A quarter turn to the right, keeping the part chosen so far. */
+  async function turn() {
+    if (turning || saving) return;
+    turning = true;
+    error = '';
+    try {
+      const q = (quarters + 1) % 4;
+      shown = q ? (await turnPhoto(file, q, 4096)).image : file;
+      quarters = q;
+      rect = turnRect(rect);
+      foldAt = rect.x + rect.w / 2;
+      URL.revokeObjectURL(url);
+      url = URL.createObjectURL(shown);
+    } catch (e) {
+      error = e instanceof ImageError ? e.message : 'That photo couldn’t be turned.';
+    } finally {
+      turning = false;
+    }
   }
 
   type Part = Corner | 'fold' | 'box';
@@ -81,7 +108,7 @@
     saving = true;
     error = '';
     try {
-      onadd(await cropPhoto(file, two ? splitAt(rect, fold) : [rect], 1600), { ...rect });
+      onadd(await cropPhoto(shown, two ? splitAt(rect, fold) : [rect], 1600), { ...rect }, quarters);
     } catch (e) {
       error = e instanceof ImageError ? e.message : 'That photo couldn’t be added.';
       saving = false;
@@ -92,16 +119,17 @@
 </script>
 
 <dialog bind:this={dialog} class="photo-crop" aria-labelledby="photo-crop-title" oncancel={(e) => { e.preventDefault(); if (!saving) onskip(); }}>
-  <h2 id="photo-crop-title">{one ? 'Crop photo' : 'Page from photo'}{#if of > 1}{' '}<span class="count">· {at} of {of}</span>{/if}</h2>
-  <p class="hint">{one ? 'Drag the corners to what you want to keep.' : `Drag the corners to the edges of the ${two ? 'pages, and the middle line to the fold' : 'page'}.`}</p>
+  <h2 id="photo-crop-title">{placed ? 'Crop photo' : 'Page from photo'}{#if of > 1}{' '}<span class="count">· {at} of {of}</span>{/if}</h2>
+  <p class="hint">{placed && !two ? 'Drag the corners to what you want to keep.' : `Drag the corners to the edges of the ${two ? 'pages, and the middle line to the fold' : 'page'}.`}</p>
 
-  {#if !one}
-  <fieldset class="how">
-    <legend class="visually-hidden">What the photo shows</legend>
-    <label><input type="radio" name="photo-pages" checked={!two} onchange={() => (two = false)} /> One page</label>
-    <label><input type="radio" name="photo-pages" checked={two} onchange={() => (two = true)} /> Two pages</label>
+  <div class="how">
+  <fieldset>
+    <legend class="visually-hidden">{placed ? 'Where it goes' : 'What the photo shows'}</legend>
+    <label><input type="radio" name="photo-pages" checked={!two} onchange={() => { two = false; chosen = true; }} /> One page</label>
+    <label><input type="radio" name="photo-pages" checked={two} onchange={() => { two = true; chosen = true; }} /> Two pages</label>
   </fieldset>
-  {/if}
+  <button type="button" class="turn" disabled={!ready || turning || saving} onclick={turn}><span aria-hidden="true">↻</span> Turn</button>
+  </div>
 
   <div class="room">
     <div class="stage" bind:this={stage}>
@@ -162,7 +190,7 @@
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <div class="row">
     <button type="button" class="ghost" disabled={saving} onclick={onskip}>{of > 1 ? 'Skip this photo' : 'Cancel'}</button>
-    <button type="button" class="primary" disabled={!ready || saving} onclick={add}>{saving ? (one ? 'Cropping…' : 'Adding…') : one ? 'Crop' : two ? 'Add two pages' : 'Add page'}</button>
+    <button type="button" class="primary" disabled={!ready || turning || saving} onclick={add}>{saving ? (placed ? 'Cropping…' : 'Adding…') : placed ? (two ? 'Put on two pages' : 'Crop') : two ? 'Add two pages' : 'Add page'}</button>
   </div>
 </dialog>
 
@@ -197,6 +225,14 @@
   }
 
   .how {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-4);
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  fieldset {
     display: flex;
     gap: var(--space-4);
     margin: 0;
@@ -327,7 +363,8 @@
     margin-top: var(--space-2);
   }
 
-  .row button {
+  .row button,
+  .turn {
     min-height: var(--target);
     padding: 0 var(--space-4);
     border: 1px solid var(--border);
@@ -344,7 +381,8 @@
     color: var(--accent-text);
   }
 
-  .row button:disabled {
+  .row button:disabled,
+  .turn:disabled {
     opacity: 0.6;
     cursor: default;
   }

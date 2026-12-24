@@ -302,6 +302,38 @@ export function textAt(x: number, y: number, z: number, style: Partial<TextBlock
   return newText({ ...style, x: left, y: Math.round(Math.min(93, Math.max(2, y - 2.5)) * 10) / 10, w: Math.round((96 - left) * 10) / 10, z });
 }
 
+/** A photo put in as a whole page, whatever its tilt. */
+const fillsPage = (b: ImageBlock, tall: number): boolean => b.frame === 'plain' && b.y === 0 && (b.w >= 99 || Math.abs(b.w * tall * 0.75 - 100) < 1);
+
+const tenth = (v: number) => Math.round(v * 10) / 10;
+
+/** Where a photo is after a quarter turn around its middle. `tall` is its height / width before. */
+export function quarterTurn(b: { x: number; y: number; w: number }, tall: number): { x: number; y: number; w: number } {
+  const w = Math.min(150, Math.max(6, b.w * tall));
+  const inside = (v: number) => Math.min(150, Math.max(-50, tenth(v)));
+  return { x: inside(b.x + (b.w - w) / 2), y: inside(b.y + (b.w * tall * 0.75 - (w / tall) * 0.75) / 2), w: tenth(w) };
+}
+
+/** Straightens a photo and turns it by quarters. A photo that filled the page fills it again. */
+export function turnedPhoto(b: ImageBlock, image: Blob, quarters: number, tall: number): ImageBlock {
+  const now = quarters % 2 ? 1 / tall : tall;
+  if (fillsPage(b, tall)) {
+    const { x, w } = photoPage(image, now).blocks[0]!;
+    return { ...b, image, x, y: 0, w, r: 0 };
+  }
+  return { ...b, ...(quarters % 2 ? quarterTurn(b, tall) : {}), image, r: 0 };
+}
+
+/** The two halves of one photo on facing pages: the same height, meeting at the fold. */
+export function facing(left: { image: Blob; tall: number }, right: { image: Blob; tall: number }): [ImageBlock, ImageBlock] {
+  // % of the page's height, as tall as fits both pages.
+  const h = Math.min(100, 75 * left.tall, 75 * right.tall);
+  const at = { y: (100 - h) / 2, r: 0, z: 0, frame: 'plain' } as const;
+  const wide = (tall: number) => Math.min(100, Math.max(2, h / (0.75 * tall)));
+  const w = wide(left.tall);
+  return [newImage(left.image, { ...at, x: 100 - w, w }), newImage(right.image, { ...at, x: 0, w: wide(right.tall) })];
+}
+
 /**
  * Where a cropped photo goes, so what's left of it stays where it was.
  * `part` is the crop as shares of the old photo; `tall` is the old height / width.
@@ -309,12 +341,11 @@ export function textAt(x: number, y: number, z: number, style: Partial<TextBlock
  */
 export function placeCropped(b: ImageBlock, image: Blob, part: { x: number; y: number; w: number; h: number }, tall: number): ImageBlock {
   const now = (tall * part.h) / part.w;
-  if (b.frame === 'plain' && b.y === 0 && b.r === 0 && (b.w >= 99 || Math.abs(b.w * tall * 0.75 - 100) < 1)) {
+  if (b.r === 0 && fillsPage(b, tall)) {
     const { x, w } = photoPage(image, now).blocks[0]!;
     return { ...b, image, x, w };
   }
-  const round = (v: number) => Math.round(v * 10) / 10;
-  return { ...b, image, x: round(b.x + b.w * part.x), y: round(b.y + b.w * tall * 0.75 * part.y), w: round(Math.max(6, b.w * part.w)) };
+  return { ...b, image, x: tenth(b.x + b.w * part.x), y: tenth(b.y + b.w * tall * 0.75 * part.y), w: tenth(Math.max(6, b.w * part.w)) };
 }
 
 /** True for dark paper, where light ink reads better. */
