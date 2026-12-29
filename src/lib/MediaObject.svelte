@@ -617,6 +617,7 @@
   /* ---------- Cassette (podcasts and audiobooks) ---------- */
   .cassette {
     aspect-ratio: 1.45;
+    min-height: 0;
   }
 
   .cass {
@@ -625,6 +626,7 @@
     display: flex;
     flex-direction: column;
     gap: 6%;
+    min-height: 0;
     padding: 7% 7% 0;
     border-radius: 5px;
     background: linear-gradient(160deg, #3a3940, #1a191e 75%);

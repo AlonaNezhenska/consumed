@@ -13,6 +13,7 @@
  * (see notebook/ReadPage.svelte). The answer is untrusted: it must be JSON, may only name items
  * that were asked about, and categories are matched to a known list.
  */
+import { accessToken } from './cloud/account.svelte';
 import { GENRES, canonicalGenre } from './genres';
 import type { Item } from './model';
 import { TYPE_LABELS } from './model';
@@ -153,11 +154,12 @@ export async function ask(s: AISettings, prompt: string, f: Fetch = fetch, image
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS + 5_000);
     try {
+      const token = await accessToken();
       const res = await f('/api/ai', {
         method: 'POST',
         signal: ctrl.signal,
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
         body: JSON.stringify(image ? { prompt, image } : { prompt }),
       });
       const data = (await res.json().catch(() => null)) as { text?: unknown; error?: unknown } | null;

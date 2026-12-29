@@ -9,7 +9,7 @@ import { SCHEMA_VERSION, isRenameOf, isValidDate, newId, today, validateItem, ty
 import { mapImages, validatePages } from './notebook/page';
 import { fold } from './library';
 import { readCsv } from './csv';
-import { MAX_GROUPS, MAX_GROUP_NAME, cleanGroup, groupIndex, type Group } from './groups';
+import { MAX_GROUPS, MAX_GROUP_NAME, cleanGroup, groupIndex, realias, type Group } from './groups';
 
 // Covers are included, at roughly 50 KB each, so 100 MB fits about 2,000 of them.
 export const MAX_IMPORT_BYTES = 100 * 1024 * 1024;
@@ -166,13 +166,14 @@ export interface Move {
   id: string;
   title: string;
   from?: string;
+  /** Empty: out of its collection. */
   to: string;
   /** New from this file, so there's nothing of yours to change. */
   fresh: boolean;
 }
 
-type FillKey = 'words' | 'pages' | 'minutes' | 'episodes' | 'genre' | 'creator' | 'cover' | 'animated';
-const FILL_KEYS: FillKey[] = ['words', 'pages', 'minutes', 'episodes', 'genre', 'creator', 'cover', 'animated'];
+type FillKey = 'words' | 'pages' | 'minutes' | 'episodes' | 'genre' | 'creator' | 'cover' | 'animated' | 'notebook';
+const FILL_KEYS: FillKey[] = ['words', 'pages', 'minutes', 'episodes', 'genre', 'creator', 'cover', 'animated', 'notebook'];
 
 const dupKey = (i: { type: string; title: string; dateFinished: string }) =>
   `${i.type}|${fold(i.title)}|${i.dateFinished}`;
@@ -219,6 +220,8 @@ export function previewImport(text: string, existing: Item[], now = Date.now(), 
   const moves: Move[] = [];
   const inGroup = groupIndex(stacks);
   const compared = new Set<string>();
+  /** Things that are here under another id, so the file's collections still find them. */
+  const aliases = new Map<string, string>();
   // Spreadsheet rows have no id. One with a new date is still the same thing,
   // as long as its type and title appear once here and once in the file.
   const nameOf = (i: { type?: unknown; title?: unknown }) => `${String(i.type)}|${fold(String(i.title))}`;
@@ -229,11 +232,21 @@ export function previewImport(text: string, existing: Item[], now = Date.now(), 
   };
   const mineByName = csv ? once(existing.filter((i) => i.deletedAt === undefined)) : null;
   const rowByName = csv ? once(file.items as Record<string, unknown>[]) : null;
+  // A row that only changes details (no date) for something that's here twice changes both.
+  let rows = file.items as unknown[];
+  if (csv) {
+    const mine = new Map<string, Item[]>();
+    for (const i of existing) if (i.deletedAt === undefined) mine.set(nameOf(i), [...(mine.get(nameOf(i)) ?? []), i]);
+    rows = (rows as Record<string, unknown>[]).flatMap((r) => {
+      const all = r.dateFinished === undefined ? (mine.get(nameOf(r)) ?? []) : [];
+      return all.length > 1 ? all.map((i) => ({ ...r, id: i.id, dateFinished: i.dateFinished, status: r.status ?? i.status })) : [r];
+    });
+  }
   const fresh: ImportItem[] = [];
   let duplicates = 0;
   let invalid = 0;
 
-  for (const raw of file.items) {
+  for (const raw of rows) {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
       invalid++;
       continue;
@@ -277,9 +290,10 @@ export function previewImport(text: string, existing: Item[], now = Date.now(), 
       duplicates++;
       // Already here: only fill what's empty on yours, never change what you've set.
       const mine = (id && byId.get(id)) || byKey.get(key) || sameName;
+      if (mine && id && mine.id !== id) aliases.set(id, mine.id);
       if (mine && !mine.deletedAt && !compared.has(mine.id)) {
         compared.add(mine.id);
-        const theirs: Partial<Item> = { ...check.value, ...(cover ? { cover } : {}) };
+        const theirs: Partial<Item> = { ...check.value, ...(cover ? { cover } : {}), ...(notebook.length ? { notebook } : {}) };
         const patch: Fill['patch'] = {};
         for (const k of FILL_KEYS) {
           const v = theirs[k];
@@ -289,7 +303,10 @@ export function previewImport(text: string, existing: Item[], now = Date.now(), 
         if (theirs.title && isRenameOf(theirs.title, mine.title)) patch.title = theirs.title;
         if (Object.keys(patch).length) fills.push({ id: mine.id, patch });
         const from = inGroup.get(mine.id)?.name;
-        if (collection && fold(collection) !== fold(from ?? '')) moves.push({ id: mine.id, title: mine.title, ...(from ? { from } : {}), to: collection, fresh: false });
+        // A dash takes it out of the collection it's in.
+        if (collection === '-') {
+          if (from) moves.push({ id: mine.id, title: mine.title, from, to: '', fresh: false });
+        } else if (collection && fold(collection) !== fold(from ?? '')) moves.push({ id: mine.id, title: mine.title, ...(from ? { from } : {}), to: collection, fresh: false });
         for (const k of CHANGE_KEYS) {
           const to = theirs[k];
           if (to === undefined || to === '' || to === mine[k] || k in patch || (k === 'status' && r.status === undefined)) continue;
@@ -303,7 +320,7 @@ export function previewImport(text: string, existing: Item[], now = Date.now(), 
     const finalId = id ?? newId();
     ids.add(finalId);
     keys.add(key);
-    if (collection) moves.push({ id: finalId, title: check.value.title, to: collection, fresh: true });
+    if (collection && collection !== '-') moves.push({ id: finalId, title: check.value.title, to: collection, fresh: true });
     fresh.push({
       ...check.value,
       id: finalId,
@@ -316,7 +333,7 @@ export function previewImport(text: string, existing: Item[], now = Date.now(), 
   }
 
   const shared = cleanShared(file.shared, now);
-  return { ok: true, fresh, duplicates, invalid, groups: groupsFromFile(file.groups, now), fills, changes, moves, ...(shared ? { shared } : {}) };
+  return { ok: true, fresh, duplicates, invalid, groups: realias(groupsFromFile(file.groups, now), aliases), fills, changes, moves, ...(shared ? { shared } : {}) };
 }
 
 export function describePreview(p: { fresh: unknown[]; duplicates: number; invalid: number; fills?: unknown[] }): string {

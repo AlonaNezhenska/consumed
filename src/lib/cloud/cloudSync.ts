@@ -12,6 +12,9 @@ import { SCHEMA_VERSION, type Item } from '../model';
 import { cleanShared, isEmptyShared, sameShared, takeShared } from '../shared';
 import { mergeLibraries, parseSyncFile, realias, toSyncFile, type SyncMergeResult } from '../sync';
 import { account, cloudStatus, supabase } from './account.svelte';
+import { dailyBackup, deleteBackups } from './backups';
+import { coversWaiting, saveWaiting } from './coversWaiting';
+import { DECOR_ID, decorTooBig, syncDecor } from './decorSync';
 
 const PREFS_KEY = 'consumed.cloud.v1';
 const PAGE = 500;
@@ -54,31 +57,6 @@ export async function coverRev(blob: Blob): Promise<string> {
   return `f${bytes.length.toString(16)}-${a.toString(16)}-${b.toString(16)}`;
 }
 
-// --- Covers still to fetch -------------------------------------------------
-// A cover that couldn't be downloaded is tried again next time. Until then this
-// device neither replaces nor removes the one online.
-const WAIT_KEY = 'consumed:covers-waiting';
-/** item id → the online cover's fingerprint, and what we had here at the time. */
-type Waiting = Record<string, { rev: string; had: string | null }>;
-
-function coversWaiting(): Waiting {
-  try {
-    const raw = JSON.parse(localStorage.getItem(WAIT_KEY) ?? '{}') as unknown;
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
-    return Object.fromEntries(Object.entries(raw).filter(([, w]) => w && typeof w.rev === 'string')) as Waiting;
-  } catch {
-    return {};
-  }
-}
-
-function saveWaiting(w: Waiting): void {
-  try {
-    localStorage.setItem(WAIT_KEY, JSON.stringify(w));
-  } catch {
-    /* not remembered */
-  }
-}
-
 async function readAll<T>(c: SupabaseClient, table: string, columns: string): Promise<T[]> {
   const out: T[] = [];
   for (let from = 0; ; from += PAGE) {
@@ -95,9 +73,14 @@ let running: Promise<CloudOutcome> | null = null;
 export function cloudSync(): Promise<CloudOutcome> {
   if (!running) cloudStatus.state = 'syncing';
   running ??= run()
-    .then((r) => {
+    .then(async (r) => {
+      if (r.ok) {
+        const b = await dailyBackup();
+        cloudStatus.backupProblem = b.ok ? '' : b.message;
+      }
       cloudStatus.state = r.ok ? 'ok' : 'error';
       if (r.ok) cloudStatus.at = r.syncedAt;
+      cloudStatus.problem = r.ok ? '' : r.message;
       return r;
     })
     .finally(() => (running = null));
@@ -121,7 +104,7 @@ async function run(): Promise<CloudOutcome> {
       readAll<RemoteGroup>(c, 'groups', 'id, updated_at, data'),
     ]);
     const sharedRow = allRows.find((g) => g.id === SHARED_ID);
-    const groupRows = allRows.filter((g) => g.id !== SHARED_ID);
+    const groupRows = allRows.filter((g) => g.id !== SHARED_ID && g.id !== DECOR_ID);
     const sharedData = (sharedRow?.data ?? {}) as Record<string, unknown>;
     // Another device already saves a newer kind of data: reading or writing here could lose some of it.
     if (typeof sharedData.schemaVersion === 'number' && sharedData.schemaVersion > SCHEMA_VERSION) {
@@ -164,13 +147,12 @@ async function run(): Promise<CloudOutcome> {
         delete wait[item.id];
         continue;
       }
-      const got = await fetchCover(from);
-      if (got) {
-        item.cover = got;
-        delete wait[item.id];
-      } else {
-        if (mine) item.cover = mine;
-        if (from === item.id) wait[item.id] = { rev, had };
+      if (mine) item.cover = mine;
+      // Fetched last, once the library itself is here to use.
+      if (from === item.id) wait[item.id] = { rev, had };
+      else {
+        const got = await fetchCover(from);
+        if (got) item.cover = got;
       }
     }
     saveWaiting(wait); // before saving the items, so a missing cover is never taken for a removed one
@@ -179,26 +161,7 @@ async function run(): Promise<CloudOutcome> {
     const groups = mergeGroups(await allGroups(), realias(parsed.groups, result.aliases));
     if (groups.toSave.length) await putGroups(groups.toSave);
 
-    // Covers that didn't arrive last time. Anything you've changed since wins.
-    const covers: Item[] = [];
-    const justTried = new Set(result.toSave.map((i) => i.id));
-    for (const [id, w] of Object.entries(wait)) {
-      if (justTried.has(id)) continue;
-      const before = await getItem(id);
-      const rev = before?.cover ? await coverRev(before.cover) : null;
-      if (!before || rev !== w.had || remote.get(id)?.cover_rev !== w.rev) {
-        delete wait[id];
-        continue;
-      }
-      const got = await fetchCover(id);
-      const item = await getItem(id);
-      if (!got || !item || item.updatedAt !== before.updatedAt) continue;
-      const next = { ...item, cover: got };
-      await applySync([next]);
-      covers.push(next);
-      delete wait[id];
-    }
-    saveWaiting(wait);
+    if (result.toSave.length || groups.toSave.length) cloudStatus.arrived += 1;
 
     // 3. Send up whatever is newer here.
     const now = [...(await listItems()), ...(await listDeleted())];
@@ -241,14 +204,57 @@ async function run(): Promise<CloudOutcome> {
       if (error) throw error;
     }
 
+    // 5. Shelf decorations and your own shelves.
+    const decor = syncDecor(allRows.find((g) => g.id === DECOR_ID)?.data);
+    if (decor) {
+      if (decorTooBig(decor.state)) return { ok: false, message: 'Your books are saved online, but your shelf decorations are too big to save. Take away a photo or two from the shelves.' };
+      const { error } = await c.from('groups').upsert([{ id: DECOR_ID, updated_at: decor.at, data: decor }], { onConflict: 'user_id,id' });
+      if (error) throw error;
+    }
+
     const syncedAt = Date.now();
     try {
       localStorage.setItem(PREFS_KEY, JSON.stringify({ lastSyncedAt: syncedAt }));
     } catch {
       /* not remembered */
     }
+
+    // 6. Covers still to fetch, now or left from last time: a few at once, saved as they
+    // come, so closing the app loses nothing. Anything you've changed since wins.
+    const covers: Item[] = [];
+    const queue = Object.entries(wait);
+    let shownAt = Date.now();
+    const worker = async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        const [id, w] = next;
+        const before = await getItem(id);
+        const rev = before?.cover ? await coverRev(before.cover) : null;
+        if (!before || rev !== w.had || remote.get(id)?.cover_rev !== w.rev) {
+          delete wait[id];
+          continue;
+        }
+        const got = await fetchCover(id);
+        const item = await getItem(id);
+        if (!got || !item || item.updatedAt !== before.updatedAt) continue;
+        const withCover = { ...item, cover: got };
+        await applySync([withCover]);
+        covers.push(withCover);
+        delete wait[id];
+        if (Date.now() - shownAt > 6000) {
+          shownAt = Date.now();
+          saveWaiting(wait);
+          cloudStatus.arrived += 1;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: 6 }, worker));
+    saveWaiting(wait);
     return { ok: true, result: { ...result, pushed: up.length, toSave: [...result.toSave, ...covers] }, syncedAt };
-  } catch {
+  } catch (e) {
+    // The tables are there but this account may not use them: the setup file was never run, or an old one was.
+    if (['42501', '42P01', 'PGRST205'].includes((e as { code?: string } | null)?.code ?? '')) {
+      return { ok: false, message: 'Nothing is being saved online: the database isn’t set up to let the app in. Run supabase/schema.sql in Supabase again, then press Sync now.' };
+    }
     return { ok: false, message: navigator.onLine ? 'Sync had a problem. Your library here is safe; try again.' : 'You’re offline. It’ll sync when you’re back.' };
   }
 }
@@ -264,7 +270,7 @@ export async function onlineCount(): Promise<number | null> {
   }
 }
 
-/** Removes the online copy (rows and covers). This device keeps everything. */
+/** Removes the online copy (rows, covers and daily backups). This device keeps everything. */
 export async function deleteOnlineCopy(): Promise<{ ok: boolean; message: string }> {
   try {
     const c = await supabase();
@@ -278,6 +284,7 @@ export async function deleteOnlineCopy(): Promise<{ ok: boolean; message: string
     const a = await c.from('items').delete().eq('user_id', uid);
     const b = await c.from('groups').delete().eq('user_id', uid);
     if (a.error || b.error) throw a.error ?? b.error;
+    await deleteBackups();
     localStorage.removeItem(PREFS_KEY);
     return { ok: true, message: 'The online copy is deleted. Everything on this device is still here.' };
   } catch {

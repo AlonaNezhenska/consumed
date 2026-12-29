@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "consumed",
+    "slug": "consumed",
+    "scheme": "consumed",
+    "version": "1.0.0",
+    "platforms": [
+      "web"
+    ],
+    "web": {
+      "bundler": "metro",
+      "output": "server"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar"
+    ],
+    "owner": "alonan",
+    "extra": {
+      "eas": {
+        "projectId": "f69ddc6d-8283-4f66-a048-47e9fd39eb27"
+      }
+    }
+  }
+}

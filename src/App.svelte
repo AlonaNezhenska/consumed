@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
-  import { db, getItem, listDeleted, listGroups, listItems, purgeExpired, purgeItem, restore, softDelete } from './lib/db';
+  import { db, getItem, listDeleted, listItems, listShownGroups, purgeExpired, purgeItem, restore, softDelete } from './lib/db';
   import type { Group } from './lib/groups';
   import type { Item } from './lib/model';
   import { emptyFilters, type Filters } from './lib/library';
@@ -28,13 +28,16 @@
   import { onThisDay } from './lib/insights';
   import { parseLaunch } from './lib/launch';
   import { today } from './lib/model';
+  import OnlineNotice from './lib/OnlineNotice.svelte';
+  import Doubles from './lib/Doubles.svelte';
   import Toast from './lib/Toast.svelte';
   import { showToast } from './lib/toasts.svelte';
   import { loadBackupPrefs, saveBackupPrefs, shouldRemind, snoozeMonth } from './lib/backup';
   import { postWidgetSnapshot } from './lib/widget';
   import { getSavedSyncHandle, loadSyncPrefs, syncWithHandle } from './lib/fileSync';
-  import { account, startAccounts } from './lib/cloud/account.svelte';
+  import { account, cloudStatus, startAccounts } from './lib/cloud/account.svelte';
   import { cloudSync } from './lib/cloud/cloudSync';
+  import { DECOR_CHANGED } from './lib/decor/store';
 
   let items = $state<Item[] | null>(null);
   let stacks = $state<Group[]>([]);
@@ -85,7 +88,7 @@
       try {
         const outcome = await syncWithHandle(handle, allItems, { promptPermission: false });
         if (outcome.ok && outcome.result.toSave.length > 0) {
-          [items, deleted, stacks] = await Promise.all([listItems(), listDeleted(), listGroups()]);
+          [items, deleted, stacks] = await Promise.all([listItems(), listDeleted(), listShownGroups()]);
           postWidgetSnapshot(items);
         }
       } finally {
@@ -96,35 +99,55 @@
 
   // --- Online copy (optional account) ---
   let cloudTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Something changed here that hasn't started going online yet. */
+  let unsent = false;
   function scheduleCloudSync(delay = 2000) {
     if (!account.userId) return;
+    unsent = true;
     if (cloudTimer) clearTimeout(cloudTimer);
     cloudTimer = setTimeout(async () => {
+      unsent = false;
       const r = await cloudSync();
       if (r.ok && r.result.toSave.length > 0) {
-        [items, deleted, stacks] = await Promise.all([listItems(), listDeleted(), listGroups()]);
+        [items, deleted, stacks] = await Promise.all([listItems(), listDeleted(), listShownGroups()]);
         postWidgetSnapshot(items);
       }
     }, delay);
   }
+  function goToAccount() {
+    navigate(routeHash.settings);
+    // After the page change has put the focus and scroll in place.
+    setTimeout(() => {
+      document.getElementById('s-account')?.scrollIntoView({ block: 'center' });
+      document.getElementById('acct-email')?.focus({ preventScroll: true });
+    }, 150);
+  }
   startAccounts();
+  // Show what a sync brings as it comes, without waiting for all the covers.
+  $effect(() => {
+    if (cloudStatus.arrived) void refresh();
+  });
   // Sync as soon as we know who's signed in, and again when coming back online or to the app.
   $effect(() => {
     if (account.userId) scheduleCloudSync(300);
   });
   $effect(() => {
-    const again = () => document.visibilityState === 'visible' && scheduleCloudSync(500);
+    // Leaving the app right after a change sends it now: a phone may not run the app again for days.
+    const again = () => (document.visibilityState === 'visible' ? scheduleCloudSync(500) : unsent && scheduleCloudSync(0));
+    const decorated = () => scheduleCloudSync();
+    window.addEventListener(DECOR_CHANGED, decorated);
     window.addEventListener('online', again);
     document.addEventListener('visibilitychange', again);
     return () => {
       window.removeEventListener('online', again);
+      window.removeEventListener(DECOR_CHANGED, decorated);
       document.removeEventListener('visibilitychange', again);
     };
   });
 
   async function refresh(triggerSync = false) {
     try {
-      [items, deleted, stacks] = await Promise.all([listItems(), listDeleted(), listGroups()]);
+      [items, deleted, stacks] = await Promise.all([listItems(), listDeleted(), listShownGroups()]);
       postWidgetSnapshot(items);
       if (triggerSync) {
         scheduleAutoSync([...items, ...deleted]);
@@ -340,6 +363,12 @@
 {/if}
 
 <main class="content" class:wide={router.route.name === 'notebooks' || router.route.name === 'home'} class:home={router.route.name === 'home'} class:shelf-page={router.route.name === 'shelf'} class:writing={openNotebook} style:--header-h={`${headerHeight}px`}>
+  {#if isMain && !failed}
+    <OnlineNotice count={items && items.length + deleted.length} onsignin={goToAccount} onretry={() => scheduleCloudSync(0)} />
+  {/if}
+  {#if isMain && items?.length === 0 && account.userId && cloudStatus.state === 'syncing'}
+    <p class="message" role="status">Getting your library…</p>
+  {/if}
   {#if failed}
     <p class="message" role="alert">
       Your library couldn't be opened. Private browsing can block storage; try a normal window.
@@ -393,6 +422,7 @@
       </aside>
     {/if}
     <h2 class="visually-hidden">Your library</h2>
+    <Doubles items={items ?? []} groups={stacks} onchanged={() => refresh(true)} />
     <Library
       {items}
       groups={stacks}
@@ -442,6 +472,7 @@
   {:else if router.route.name === 'collections'}
     <Collections {items} groups={stacks} onopen={open} onchanged={() => refresh(true)} />
   {:else if router.route.name === 'universes'}
+    <Doubles items={items ?? []} groups={stacks} onchanged={() => refresh(true)} />
     <Universes {items} groups={stacks} onopen={open} onchanged={() => refresh(true)} />
   {:else if router.route.name === 'notebooks'}
     <AllNotebook {items} onchanged={() => refresh(true)} />

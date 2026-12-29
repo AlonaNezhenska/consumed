@@ -10,9 +10,11 @@
   import { navigate, routeHash } from './router.svelte';
   import Cover from './Cover.svelte';
   import MediaObject from './MediaObject.svelte';
+  import ZoomButtons from './ZoomButtons.svelte';
+  import { shelfZoom, wheelZoom } from './zoom.svelte';
   import { DECOR, decorById, themeById, unlockState, type ThemeId } from './decor/catalog';
   import {
-    addOwnShelf, addPiece, applyOrder, current, deleteLayout, loadDecor, makePiece, moveInOrder, moveOwnShelf, moveToMainShelves, ownShelfOf,
+    DECOR_ARRIVED, addOwnShelf, addPiece, applyOrder, current, deleteLayout, loadDecor, makePiece, moveInOrder, moveOwnShelf, moveToMainShelves, ownShelfOf,
     removeOwnShelf, removePiece, renameOwnShelf, saveDecor, saveLayoutAs, updatePiece, type Placed,
   } from './decor/store';
   import { tick } from 'svelte';
@@ -179,13 +181,14 @@
   const hasWatching = $derived(shown.some((i) => i.type === 'movie' || i.type === 'series'));
 
   // --- Groups: the members stand as a stack, where the first one shown would be.
-  // On genre shelves a collection has a stack on every shelf it has things for. ---
+  // On genre shelves a collection has a stack in every genre and subgenre it has two or more things for. ---
   const byItem = $derived(groupIndex(stacks));
   const genreShelf = (i: Item | undefined) => (i?.genre?.trim() ? mainGenre(i.genre, custom) : '');
   const shownIdSet = $derived(new Set(shown.map((i) => i.id)));
   const doneIds = $derived(new Set(done.map((i) => i.id)));
-  const stackAt = $derived(standStacks(stacks, doneIds, shownIdSet, groupBy === 'genre' ? (id) => genreShelf(itemById.get(id)) : undefined));
-  const visible = $derived(shown.filter((i) => !byItem.has(i.id) || stackAt.has(i.id)));
+  const stackAt = $derived(standStacks(stacks, doneIds, shownIdSet, groupBy === 'genre' ? (id) => itemById.get(id)?.genre?.trim() ?? '' : undefined));
+  const stacked = $derived(new Set([...stackAt.values()].flatMap((s) => s.ids)));
+  const visible = $derived(shown.filter((i) => stackAt.has(i.id) || !stacked.has(i.id)));
   const itemById = $derived(new Map(items.map((i) => [i.id, i])));
   const membersOf = (s: Stack) => s.ids.map((id) => itemById.get(id)).filter((i): i is Item => !!i && !i.deletedAt);
   /** Books on a shelf, counting each one inside a collection's stack (only those the filters show). */
@@ -330,6 +333,13 @@
   let selected = $state<{ shelf: string; uid: string } | null>(null);
   let decorMessage = $state('');
 
+  // Decorations from another device: show them, or the next change here would undo them.
+  $effect(() => {
+    const arrived = () => (decor = moveToMainShelves(loadDecor(), (g) => mainGenre(g, loadCustomGenreList())));
+    window.addEventListener(DECOR_ARRIVED, arrived);
+    return () => window.removeEventListener(DECOR_ARRIVED, arrived);
+  });
+
   $effect(() => {
     const snap = $state.snapshot(decor);
     if (!saveDecor(snap)) decorMessage = 'This device is out of room for more decorations. Try smaller or fewer photos.';
@@ -353,10 +363,11 @@
   });
 
   // --- Rows: as many as fit across the screen, each standing on its own board ---
+  let wallEl = $state<HTMLElement>();
   let wallWidth = $state(0);
   const slot = $derived(wallWidth < 600 ? 92 : 116);
   const GAP = 28;
-  const cols = $derived(Math.max(2, Math.floor((wallWidth - 24 + GAP) / (slot + GAP)) || 2));
+  const cols = $derived(Math.max(shelfZoom.value > 1 ? 1 : 2, Math.floor((wallWidth / shelfZoom.value - 24 + GAP) / (slot + GAP)) || 2));
 
   function rowsOf<T>(list: T[]): T[][] {
     const out: T[][] = [];
@@ -735,6 +746,7 @@
     <button type="button" class="decorate" aria-pressed={decorating} onclick={() => { selecting = false; if (decorating) decorating = false; else startDecorating(); }}>
       <span aria-hidden="true">✨</span> {decorating ? 'Done decorating' : 'Decorate'}
     </button>
+    <ZoomButtons zoom={shelfZoom} what="shelf" />
   </div>
   {#if filterCount && !filtersOpen}
     <p class="f-sum" role="status">{shown.length} of {done.length} shown. <button type="button" class="link" onclick={clearFilters}>Clear filters</button></p>
@@ -865,7 +877,8 @@
     />
   {/if}
 
-  <div class="wall" bind:clientWidth={wallWidth}>
+  <div class="wall" bind:this={wallEl} bind:clientWidth={wallWidth} use:wheelZoom={{ zoom: shelfZoom, anchorOf: (t) => t.closest('li[data-item]') ?? t.closest('.shelf') ?? wallEl! }}>
+  <div style:zoom={shelfZoom.value}>
   {#each searching ? groups.filter((x) => x.list.length) : groups as g (g.key)}
     {@const id = shelfId(g.key)}
     {@const th = themeFor(id)}
@@ -951,8 +964,8 @@
                 <li
                   data-item={item.id}
                   class:dragging={bookDrag?.id === item.id && bookDrag.moved}
-                  style:--dx={bookDrag?.id === item.id ? `${bookDrag.dx}px` : undefined}
-                  style:--dy={bookDrag?.id === item.id ? `${bookDrag.dy}px` : undefined}
+                  style:--dx={bookDrag?.id === item.id ? `${bookDrag.dx / shelfZoom.value}px` : undefined}
+                  style:--dy={bookDrag?.id === item.id ? `${bookDrag.dy / shelfZoom.value}px` : undefined}
                 >
                   {#if stack}
                     {@const ms = membersOf(stack)}
@@ -1047,6 +1060,7 @@
       </div>
     </section>
   {/each}
+  </div>
   </div>
 
   {#if groupBy === 'own' && decorating}

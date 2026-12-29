@@ -37,12 +37,14 @@
   const taken = $derived(preview?.changes.filter((c) => take.includes(groupOf(c.key))) ?? []);
   // Collections: things of yours move only if chosen; new things go straight in.
   const movable = $derived(preview?.moves.filter((m) => !m.fresh) ?? []);
-  const moving = $derived(take.includes('collection') ? movable : []);
+  const leaving = $derived(movable.filter((m) => !m.to));
+  const joining = $derived(movable.filter((m) => m.to));
+  const moving = $derived([...(take.includes('collection') ? joining : []), ...(take.includes('leave') ? leaving : [])]);
   const collectionCount = (list: readonly Move[]) => new Set(list.map((m) => m.to.toLowerCase())).size;
   const touched = $derived(new Set([...taken, ...moving].map((c) => c.id)).size);
   const lines = $derived([
     ...taken.map((c) => ({ key: c.id + c.key, title: c.title, from: shown(c, c.from), to: shown(c, c.to) })),
-    ...moving.map((m) => ({ key: `${m.id}collection`, title: m.title, from: m.from ?? 'no collection', to: m.to })),
+    ...moving.map((m) => ({ key: `${m.id}collection`, title: m.title, from: m.from ?? 'no collection', to: m.to || 'no collection' })),
   ]);
   const MAX_SHOWN = 1000;
   function shown(c: Change, v: string | number | undefined): string {
@@ -216,8 +218,11 @@
             {#each choices as c (c.group)}
               <label class="switch"><input type="checkbox" value={c.group} bind:group={take} /> {GROUP_LABELS[c.group]} on {things(c.n)}</label>
             {/each}
-            {#if movable.length}
-              <label class="switch"><input type="checkbox" value="collection" bind:group={take} /> Put {things(movable.length)} in {collectionCount(movable)} {collectionCount(movable) === 1 ? 'collection' : 'collections'}</label>
+            {#if joining.length}
+              <label class="switch"><input type="checkbox" value="collection" bind:group={take} /> Put {things(joining.length)} in {collectionCount(joining)} {collectionCount(joining) === 1 ? 'collection' : 'collections'}</label>
+            {/if}
+            {#if leaving.length}
+              <label class="switch"><input type="checkbox" value="leave" bind:group={take} /> Take {things(leaving.length)} out of {leaving.length === 1 ? 'its collection' : 'their collections'}</label>
             {/if}
           </fieldset>
           {#if lines.length}

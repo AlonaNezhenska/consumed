@@ -39,8 +39,31 @@ create policy "own items"  on public.items  for all to authenticated
 create policy "own groups" on public.groups for all to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
 
+-- Signed-in people may use the tables; the rules above keep them to their own
+-- rows. Newer Supabase projects don't allow this unless it's said here.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.items, public.groups to authenticated;
+
 -- Nobody signed out can see anything.
 revoke all on public.items, public.groups from anon;
+
+-- Daily backups: dated copies of the whole library, one folder per person.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('backups', 'backups', false, 52428800, array['application/json'])
+on conflict (id) do nothing;
+
+drop policy if exists "own backups read"   on storage.objects;
+drop policy if exists "own backups write"  on storage.objects;
+drop policy if exists "own backups update" on storage.objects;
+drop policy if exists "own backups delete" on storage.objects;
+create policy "own backups read"   on storage.objects for select to authenticated
+  using (bucket_id = 'backups' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "own backups write"  on storage.objects for insert to authenticated
+  with check (bucket_id = 'backups' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "own backups update" on storage.objects for update to authenticated
+  using (bucket_id = 'backups' and (storage.foldername(name))[1] = auth.uid()::text);
+create policy "own backups delete" on storage.objects for delete to authenticated
+  using (bucket_id = 'backups' and (storage.foldername(name))[1] = auth.uid()::text);
 
 -- Covers: a private bucket, one folder per person (<user id>/<item id>).
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

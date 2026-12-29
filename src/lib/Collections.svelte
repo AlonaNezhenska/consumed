@@ -52,7 +52,7 @@
 
   async function make(e: SubmitEvent) {
     e.preventDefault();
-    if (!picked.length) return void (message = 'Pick at least one thing for it.');
+    if (picked.length < 2) return void (message = 'Pick at least two things for it.');
     const g = await createGroup(name.trim() || placeholder, picked);
     message = `Made “${g.name}”.`;
     making = false;

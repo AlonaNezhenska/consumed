@@ -177,4 +177,24 @@ describe('import fills empty details on things already here', () => {
     expect(p.ok && p.fresh.length).toBe(0);
     expect(p.ok && p.fills).toEqual([{ id: mine.id, patch: { words: 12000, creator: 'someone' } }]);
   });
+
+  it('brings in a notebook and collections for something here under another id', async () => {
+    const { previewImport } = await import('./portability');
+    const mine = {
+      id: '11111111-1111-4111-8111-111111111111', type: 'book', title: 'Dune', status: 'finished', dateFinished: '2026-12-10', tags: [], createdAt: 1, updatedAt: 1,
+    } as unknown as Parameters<typeof previewImport>[1][number];
+    const theirs = '22222222-2222-4222-8222-222222222222';
+    const other = '33333333-3333-4333-8333-333333333333';
+    const page = { id: '44444444-4444-4444-8444-444444444444', paper: 'dots', blocks: [], strokes: [] };
+    const file = JSON.stringify({ app: 'consumed', schemaVersion: 1, exportedAt: '2026-12-10', items: [
+      { id: theirs, type: 'book', title: 'Dune', status: 'finished', dateFinished: '2026-12-10', tags: [], notebook: [page] },
+      { id: other, type: 'book', title: 'Dune Messiah', status: 'finished', dateFinished: '2026-12-11', tags: [] },
+    ], groups: [{ id: '55555555-5555-4555-8555-555555555555', name: 'Sand', itemIds: [theirs, other], createdAt: 1, updatedAt: 1 }] });
+    const p = previewImport(file, [mine]);
+    expect(p.ok && p.fills).toEqual([{ id: mine.id, patch: { notebook: [page] } }]);
+    expect(p.ok && p.groups.map((g) => g.itemIds)).toEqual([[mine.id, other]]);
+    // One you already have is left alone.
+    const kept = previewImport(file, [{ ...mine, notebook: [{ ...page, paper: 'grid' }] } as typeof mine]);
+    expect(kept.ok && kept.fills).toEqual([]);
+  });
 });

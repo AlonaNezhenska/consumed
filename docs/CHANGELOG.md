@@ -1,5 +1,25 @@
 # Changelog
 
+## 29 December 2026
+
+- **Password sign-in:** choose a password under Settings → Account, then sign in with it on your phone and anywhere else. An emailed link still works the first time, or if you forget it.
+- **Backups by date:** a copy of the whole library is kept online for each of the last 14 days you used the app, and the first of every month. Look inside one and bring back what's missing, or everything as it was. Run `supabase/schema.sql` again to switch this on.
+- **Shelf decorations and your own shelves** are saved online too.
+- **On your phone without a computer:** the app can live at a permanent web address, and open in Expo Go from there. See `docs/PHONE.md`.
+- **Zoom:** pinch on a touchpad, or hold Ctrl and turn the mouse wheel, over the shelf or a notebook. There are − and + buttons too. Each remembers its size on your device.
+- **Doubles:** the Library offers to remove things that are in it twice, keeping your notes, ratings and covers.
+- **Collections:** one with a single thing in it isn't shown; the thing stands as itself. On genre shelves a collection now stands in each subgenre it has two or more things for.
+- **Spreadsheets:** a dash in the collection column takes a thing out of its collection.
+- **Fixed:** a new device shows your whole library as soon as you sign in. Covers follow, and carry on where they stopped if you close the app.
+- **Fixed:** an audiobook with a wide cover covered the text beside it under On the go.
+
+## 26 December 2026
+
+- **Not saved online:** every main page says so when your library is only in this browser, or when syncing fails, with the reason and when it was last saved. An empty library offers to sign in first.
+- **Fixed:** the database setup left out a permission that newer Supabase projects need, so nothing was saved online, and the app didn't say. Run `supabase/schema.sql` again if you set it up before today.
+- **Fixed:** importing a backup skipped the notebooks of things already in the library, and could leave them out of collections.
+- **Sign-in emails:** the message now says when you've reached the hourly limit.
+
 ## 23 December 2026
 
 - **Select many things:** drag a box over texts, photos, stickers and drawings, like a screenshot, or press Select (on a phone, draw the box with your finger or tap things). Copy and paste them on any page, in any notebook, in the same places; move them to another page; drag or delete them together. Ctrl+A, Ctrl+C, Ctrl+V and Delete work too.

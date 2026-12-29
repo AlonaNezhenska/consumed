@@ -11,7 +11,9 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.consumed.app",
       "entitlements": {
-        "com.apple.security.application-groups": ["group.com.consumed.app"]
+        "com.apple.security.application-groups": [
+          "group.com.consumed.app"
+        ]
       }
     },
     "android": {
@@ -28,7 +30,18 @@
       "favicon": "./assets/favicon.png"
     },
     "extra": {
-      "webUrl": "http://192.168.0.15:4174"
+      "webUrl": "https://consumed-library.expo.app",
+      "eas": {
+        "projectId": "f69ddc6d-8283-4f66-a048-47e9fd39eb27"
+      }
+    },
+    "runtimeVersion": "exposdk:58.0.0",
+    "plugins": [
+      "expo-status-bar"
+    ],
+    "owner": "alonan",
+    "updates": {
+      "url": "https://u.expo.dev/f69ddc6d-8283-4f66-a048-47e9fd39eb27"
     }
   }
 }

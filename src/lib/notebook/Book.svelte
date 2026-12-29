@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount, type Snippet } from 'svelte';
+  import ZoomButtons from '../ZoomButtons.svelte';
+  import { notebookZoom, wheelZoom } from '../zoom.svelte';
   import { coverHex, type CoverColor } from './notebookColor';
 
   /**
@@ -25,6 +27,7 @@
   }
   let { count, index = $bindable(), spread = 'auto', color = 'red', coverTitle, swipe = true, page, onoverview }: Props = $props();
 
+  let bookEl = $state<HTMLElement>();
   let width = $state(0);
   const twoUp = $derived(spread === 'two' || (spread === 'auto' && width >= 560));
   const step = $derived(twoUp ? 2 : 1);
@@ -78,7 +81,8 @@
     sy = e.clientY;
   }
   function up(e: PointerEvent) {
-    if (!swipe) return;
+    // Zoomed in, a swipe looks around the page.
+    if (!swipe || notebookZoom.value > 1) return;
     const dx = e.clientX - sx;
     if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(e.clientY - sy) * 1.5) turn(dx < 0 ? 'next' : 'prev');
   }
@@ -87,10 +91,13 @@
 <svelte:window onpointerdowncapture={settle} onkeydowncapture={settle} onkeydown={onKey} />
 
 <div class="wrap" bind:clientWidth={width}>
+  <div class="view" class:zoomed={notebookZoom.value > 1} data-zoom-scroll use:wheelZoom={{ zoom: notebookZoom, anchorOf: () => bookEl! }}>
   <div
+    bind:this={bookEl}
     class="book nb"
     class:two={twoUp}
     style:--leather={coverHex(color)}
+    style:--zoom={notebookZoom.value}
     role="region"
     aria-roledescription="notebook"
     aria-label={coverTitle}
@@ -138,6 +145,7 @@
     <span class="clip clip-l" aria-hidden="true"></span>
     <span class="clip clip-r" aria-hidden="true"></span>
   </div>
+  </div>
 
   <div class="nav">
     <button type="button" onclick={() => turn('prev')} disabled={!canPrev}>
@@ -151,6 +159,7 @@
     <button type="button" onclick={() => turn('next')} disabled={!canNext}>
       Next<span class="visually-hidden"> page</span> <span aria-hidden="true">›</span>
     </button>
+    <ZoomButtons zoom={notebookZoom} what="notebook" />
   </div>
   <p class="visually-hidden" role="status">{announce}</p>
 </div>
@@ -159,16 +168,28 @@
   /* Room for the binder clips, which stick out past the cover. */
   .wrap {
     width: 100%;
+  }
+
+  .view {
     padding: 0 24px;
     overflow-x: clip;
+  }
+
+  .view.zoomed {
+    padding-block: 4px 16px;
+    overflow: auto hidden;
+  }
+
+  .zoomed .book {
+    touch-action: pan-x pan-y;
   }
 
   .book {
     --leather: #7d1f24;
     position: relative;
     margin: 0 auto;
-    padding: 2.5%;
-    max-width: var(--book-one, 34rem);
+    padding: calc(2.5% * var(--zoom));
+    width: calc(min(100%, var(--book-one, 34rem)) * var(--zoom));
     border-radius: 14px;
     background: var(--leather);
     box-shadow: 0 18px 40px rgb(0 0 0 / 0.28), inset 0 0 0 2px rgb(255 255 255 / 0.08);
@@ -177,8 +198,8 @@
   }
 
   .book.two {
-    max-width: var(--book-two, 68rem);
-    padding: 2%;
+    width: calc(min(100%, var(--book-two, 68rem)) * var(--zoom));
+    padding: calc(2% * var(--zoom));
   }
 
 
@@ -391,8 +412,9 @@
   .nav {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     justify-content: center;
-    gap: var(--space-4);
+    gap: var(--space-2) var(--space-4);
     margin-top: var(--space-4);
   }
 

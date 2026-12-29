@@ -128,6 +128,7 @@ test('a series can be followed episode by episode', async ({ page }) => {
 test('collections and universes pages', async ({ page }) => {
   await page.goto('/#/library');
   await addItem(page, 'Spirited Away', 'Movie');
+  await addItem(page, 'Porco Rosso', 'Movie');
   await addItem(page, 'Dune', 'Book');
   await addItem(page, 'Dune Messiah', 'Book');
 
@@ -136,6 +137,10 @@ test('collections and universes pages', async ({ page }) => {
   const form = page.getByRole('form', { name: 'New collection' });
   await form.getByLabel('Name').fill('Ghibli nights');
   await form.getByRole('checkbox', { name: /Spirited Away/ }).check();
+  // One thing alone isn't a collection.
+  await form.getByRole('button', { name: /Make it/ }).click();
+  await expect(page.getByText('Pick at least two things for it.')).toBeVisible();
+  await form.getByRole('checkbox', { name: /Porco Rosso/ }).check();
   await form.getByRole('button', { name: /Make it/ }).click();
   await expect(page.getByRole('list', { name: 'Your collections' })).toContainText('Ghibli nights');
   await page.getByRole('button', { name: /Ghibli nights/ }).click();
@@ -269,4 +274,82 @@ test('on a phone, pressing and holding something on the shelf opens its menu', a
   await expect(page.getByRole('menuitem', { name: 'Select several…' })).toBeVisible();
   await page.getByRole('menuitem', { name: 'Open', exact: true }).click();
   await expect(page).toHaveURL(/#\/item\//);
+});
+
+test('an audiobook with a big cover stays in its place on the cards for what you’re reading', async ({ page }) => {
+  await page.goto('/#/library');
+  await addItem(page, 'Loud Book');
+  await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: 900, height: 600 });
+    canvas.getContext('2d')!.fillRect(0, 0, 900, 600);
+    const cover = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
+    const db = await new Promise<IDBDatabase>((r) => { const q = indexedDB.open('consumed'); q.onsuccess = () => r(q.result); });
+    await new Promise<void>((done) => {
+      const tx = db.transaction('items', 'readwrite');
+      const all = tx.objectStore('items').getAll();
+      all.onsuccess = () => { for (const i of all.result) tx.objectStore('items').put({ ...i, status: 'in_progress', audiobook: true, creator: 'Somebody', cover }); };
+      tx.oncomplete = () => done();
+    });
+    db.close();
+  });
+  await page.reload();
+  const card = page.locator('.now .card');
+  await expect(card.locator('.c-art')).toBeVisible();
+  await page.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>('.c-art')].every((i) => i.complete && i.naturalWidth));
+  const art = (await card.locator('.obj').boundingBox())!;
+  for (const other of ['.card-text', '.add-note']) expect(art.x + art.width).toBeLessThanOrEqual((await card.locator(other).boundingBox())!.x);
+  const inRow = (await page.locator('a[data-item] .obj').first().boundingBox())!;
+  expect(inRow.width).toBeLessThan(45);
+  await card.screenshot({ path: `test-results/card-${test.info().project.name}.png` });
+});
+
+test('Ctrl and the wheel (or a touchpad pinch) zooms the shelf and the notebook, and it is remembered', async ({ page }) => {
+  await page.goto('/#/library');
+  for (const t of ['Near One', 'Near Two', 'Near Three']) await addItem(page, t);
+  const wheel = async (el: ReturnType<typeof page.locator>, by: number, times = 5) => {
+    await el.scrollIntoViewIfNeeded();
+    const b = (await el.boundingBox())!;
+    const at = { x: b.x + b.width / 2, y: b.y + Math.min(b.height / 2, 80) };
+    await page.mouse.move(at.x, at.y);
+    await page.keyboard.down('Control');
+    for (let i = 0; i < times; i++) { await page.mouse.wheel(0, by); await page.waitForTimeout(60); }
+    await page.keyboard.up('Control');
+    return at;
+  };
+  const width = async (l: ReturnType<typeof page.locator>) => (await l.boundingBox())!.width;
+  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+  await page.goto('/#/shelf');
+  const book = page.locator('li[data-item] .book').first();
+  const before = await width(book);
+  await wheel(page.locator('li[data-item]').first(), -100);
+  expect(await width(book)).toBeGreaterThan(before * 1.3);
+  expect(await sideways()).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: `test-results/zoom-shelf-${test.info().project.name}.png` });
+  await page.reload();
+  expect(await width(book)).toBeGreaterThan(before * 1.3);
+  const shelfZoom = page.getByRole('group', { name: 'Zoom the shelf' });
+  await shelfZoom.getByRole('button', { name: /Back to 100%/ }).click();
+  await expect.poll(() => width(book)).toBeCloseTo(before, 0);
+
+  await page.goto('/#/library');
+  await page.getByRole('link', { name: /Near One/ }).click();
+  await page.getByRole('main').getByRole('button', { name: /notebook/i }).or(page.getByRole('main').getByRole('link', { name: /notebook/i })).first().click();
+  const pages = page.locator('.book');
+  await expect(pages).toBeVisible();
+  await page.waitForFunction(() => !document.querySelector('.cover'));
+  const small = await width(pages);
+  const spot = async (at: { x: number; y: number }) => { const b = (await pages.boundingBox())!; return [(at.x - b.x) / b.width, (at.y - b.y) / b.height] as const; };
+  await pages.scrollIntoViewIfNeeded();
+  const b = (await pages.boundingBox())!;
+  const was = await spot({ x: b.x + b.width / 2, y: b.y + 80 });
+  const at = await wheel(pages, -100);
+  expect(await width(pages)).toBeGreaterThan(small * 1.8);
+  const is = await spot(at);
+  expect(Math.abs(is[0] - was[0])).toBeLessThan(0.03);
+  expect(Math.abs(is[1] - was[1])).toBeLessThan(0.05);
+  expect(await sideways()).toBeLessThanOrEqual(0);
+  await page.screenshot({ path: `test-results/zoom-notebook-${test.info().project.name}.png` });
+  await wheel(pages, 100, 12);
+  expect(await width(pages)).toBeLessThan(small);
 });

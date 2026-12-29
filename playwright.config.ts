@@ -23,5 +23,7 @@ export default defineConfig({
     url: 'http://localhost:4180',
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
+    // A made-up database, so accounts show in tests and nothing real is ever reached.
+    env: { VITE_SUPABASE_URL: 'https://consumed-tests.supabase.co', VITE_SUPABASE_ANON_KEY: 'not-a-real-key-only-for-tests' },
   },
 });

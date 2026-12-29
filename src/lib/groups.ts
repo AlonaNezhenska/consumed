@@ -109,6 +109,8 @@ export function standStacks(
 ): Map<string, Stack> {
   const out = new Map<string, Stack>();
   const add = (group: Group, ids: string[], part: boolean) => {
+    // One thing alone is no stack: it stands there as itself, under its own title.
+    if (ids.length < 2) return;
     const first = ids.find((id) => shownIds.has(id));
     if (first) out.set(first, { group, ids, part });
   };
@@ -157,4 +159,14 @@ export function suggestName(titles: readonly string[]): string {
   // Only a whole-word start counts ("Adventure Time", not "Adv").
   const whole = shared.length >= 3 && (n === first.length || /[\s:,.\-–—(]/.test(first[n] ?? ''));
   return cleanName(whole ? shared : first.split(/[:(\-–—]/)[0], 'Collection');
+}
+
+/** Groups from the other copy, with members under the ids they have here. */
+export function realias(groups: Group[], aliases: ReadonlyMap<string, string>): Group[] {
+  if (!aliases.size) return groups;
+  return groups.map((g) => ({
+    ...g,
+    itemIds: [...new Set(g.itemIds.map((id) => aliases.get(id) ?? id))],
+    ...(g.coverFrom ? { coverFrom: aliases.get(g.coverFrom) ?? g.coverFrom } : {}),
+  }));
 }

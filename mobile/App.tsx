@@ -13,10 +13,10 @@ import { parseWidgetMessage, resolveWidgetLink, type WidgetSnapshot } from './wi
 
 /**
  * consumed on the phone: the web app, full screen.
- * The address comes from app.json → expo.extra.webUrl. While testing it is
- * your computer on the same Wi-Fi; later it can be the hosted site.
+ * The address comes from app.json → expo.extra.webUrl: the hosted site, so it
+ * works anywhere, without a computer. Your library is kept with your account.
  */
-const WEB_URL: string = (Constants.expoConfig?.extra?.webUrl as string) ?? 'http://192.168.0.15:4174';
+const WEB_URL: string = Constants.expoConfig?.extra?.webUrl as string;
 const ORIGIN = new URL(WEB_URL).origin;
 // Where a sign-in link sends you back to: this app (exp://…/--/ in Expo Go, consumed:// once installed).
 const RETURN_URL = `${Constants.linkingUri ?? 'consumed://'}auth`;
@@ -71,7 +71,7 @@ export default function App() {
           <View style={styles.offline}>
             <Text style={styles.title}>Can't reach consumed</Text>
             <Text style={styles.body}>
-              Make sure your computer is on, the app is running there, and your phone is on the same Wi-Fi.
+              Check your internet connection. Your library is safe: it’s saved with your account.
             </Text>
             {widget && (
               <View style={styles.widgetCard}>
@@ -104,6 +104,8 @@ export default function App() {
             onMessage={onMessage}
             injectedJavaScriptBeforeContentLoaded={TELL_WEB}
             onError={() => setFailed(true)}
+            // iPhones close a page left in the background for long; without this it comes back blank.
+            onContentProcessDidTerminate={() => web.current?.reload()}
             onHttpError={(e) => e.nativeEvent.statusCode >= 500 && setFailed(true)}
             javaScriptEnabled
             domStorageEnabled

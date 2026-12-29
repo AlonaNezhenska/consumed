@@ -230,9 +230,9 @@ test('a spreadsheet can update the genres of things you have, with Undo', async 
   const item = { id: '7d0b5d3e-1111-4222-8333-944455556661', type: 'book', title: 'Neuromancer', genre: 'Drama', tags: [], status: 'finished', dateFinished: '2026-01-01', createdAt: 1, updatedAt: 1 };
   await page.goto('/#/settings');
   const input = page.locator('input[type=file][accept*=json]');
-  await input.setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'consumed', schemaVersion: 4, items: [item] })) });
-  await page.getByRole('button', { name: 'Import 1 item' }).click();
-  await expect(toast(page)).toContainText('Imported 1 item');
+  await input.setInputFiles({ name: 'b.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ app: 'consumed', schemaVersion: 4, items: [item, { ...item, id: '7d0b5d3e-1111-4222-8333-944455556662', title: 'Count Zero' }] })) });
+  await page.getByRole('button', { name: 'Import 2 items' }).click();
+  await expect(toast(page)).toContainText('Imported 2 items');
 
   await input.setInputFiles({ name: 's.csv', mimeType: 'text/csv', buffer: Buffer.from('type,title,dateFinished,genre,collection\r\nbook,Neuromancer,2026-01-01,Cyberpunk,Sprawl\r\n') });
   // Nothing is taken from the file until you say so.
@@ -250,13 +250,22 @@ test('a spreadsheet can update the genres of things you have, with Undo', async 
   await expect(toast(page)).toContainText('Put 1 item back');
 
   // Only the collection this time: it has Undo as well.
-  await input.setInputFiles({ name: 's.csv', mimeType: 'text/csv', buffer: Buffer.from('type,title,dateFinished,collection\r\nbook,Neuromancer,2026-01-01,Sprawl\r\n') });
-  await page.getByRole('checkbox', { name: 'Put 1 item in 1 collection' }).check();
-  await page.getByRole('button', { name: 'Update 1 item' }).click();
-  await expect(toast(page)).toContainText('Updated 1 item');
+  await input.setInputFiles({ name: 's.csv', mimeType: 'text/csv', buffer: Buffer.from('type,title,dateFinished,collection\r\nbook,Neuromancer,2026-01-01,Sprawl\r\nbook,Count Zero,2026-01-01,Sprawl\r\n') });
+  await page.getByRole('checkbox', { name: 'Put 2 items in 1 collection' }).check();
+  await page.getByRole('button', { name: 'Update 2 items' }).click();
+  await expect(toast(page)).toContainText('Updated 2 items');
   await expect(toast(page).getByRole('button', { name: 'Undo' })).toBeVisible();
   await page.goto('/#/collections');
   await expect(page.getByRole('list', { name: 'Your collections' })).toContainText('Sprawl');
+
+  // A dash takes things out again, and what's left alone isn't a collection.
+  await page.goto('/#/settings');
+  await input.setInputFiles({ name: 's.csv', mimeType: 'text/csv', buffer: Buffer.from('type,title,collection\r\nbook,Neuromancer,-\r\n') });
+  await page.getByRole('checkbox', { name: 'Take 1 item out of its collection' }).check();
+  await page.getByRole('button', { name: 'Update 1 item' }).click();
+  await page.goto('/#/collections');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Your collections' })).toHaveCount(0);
   await page.goto('/#/shelf');
   await expect(page.getByRole('heading', { name: /^Drama/ })).toBeVisible();
 });

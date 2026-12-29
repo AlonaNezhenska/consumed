@@ -391,7 +391,8 @@
       <div class="picked-bar" role="region" aria-label="Selected">
         <span>{picked.length} selected</span>
         <button type="button" class="soft" disabled={busy} onclick={() => run(() => removeFromGroup(group.id, picked), picked.length === members.length ? 'Collection taken apart.' : 'Taken out of the collection.', picked.length === members.length ? close : undefined)}>Take out</button>
-        {#if picked.length < members.length}
+        <!-- One thing alone isn't a collection: taking it out is enough. -->
+        {#if picked.length > 1 && picked.length < members.length}
           <form class="split" onsubmit={(e) => { e.preventDefault(); void run(() => splitGroup(group.id, picked, splitName || suggestName(pickedTitles)), 'Made a new collection.', () => (splitName = '')); }}>
             <label class="visually-hidden" for="gv-split">Name for the new collection</label>
             <input id="gv-split" bind:value={splitName} placeholder={suggestName(pickedTitles)} maxlength="120" />
