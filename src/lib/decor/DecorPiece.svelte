@@ -1,79 +1,80 @@
 <script lang="ts">
   import { decorById } from './catalog';
+  import { glowOf, hueOf } from './glow';
+  import { DRAWN_SIZE, pixelDrawing, pixelGlyph, pixelPhoto, type Drawn } from './pixels';
+  import { SHEET, SPRITES } from './sprites';
+  import sheet from './sprites.webp';
   import type { Placed } from './store';
 
-  /** Draws one decoration. Sizing comes from the parent (font-size / width). */
+  /** Draws one decoration, always in pixels. Sizing comes from the parent (font-size / width). */
   interface Props {
-    piece: Pick<Placed, 'kind' | 'color' | 'text' | 'photo'>;
+    piece: Pick<Placed, 'kind'> & Partial<Placed>;
     motion?: boolean;
+    /** Fit into a small tile instead of its size on the shelf. */
+    fit?: boolean;
   }
-  let { piece, motion = false }: Props = $props();
+  let { piece, motion = false, fit = false }: Props = $props();
+
+  /** Sheet pixels to one em, so every sprite keeps the same pixel size. */
+  const PX_PER_EM = 56;
+  /** Things that shine all over. A candle or a lantern only shines from its flame. */
+  const HALO = new Set(['moon', 'crystal', 'neon', 'orb', 'fairy']);
 
   const def = $derived(decorById(piece.kind));
   const color = $derived(piece.color ?? def?.colors?.[0] ?? '#b08d57');
+  const glow = $derived(glowOf(def, piece));
 
-  /** A lighter and a darker shade, for drawn things like book stacks. */
-  function shade(hex: string, amt: number): string {
-    const n = parseInt(hex.slice(1), 16);
-    const f = (c: number) => Math.round(Math.min(255, Math.max(0, amt > 0 ? c + (255 - c) * amt : c * (1 + amt))));
-    return `rgb(${f((n >> 16) & 255)} ${f((n >> 8) & 255)} ${f(n & 255)})`;
-  }
+  const sprite = $derived.by(() => {
+    if (def?.render !== 'sprite' || !def.sprite) return null;
+    const [x, y, w, h] = SPRITES[def.sprite];
+    const k = fit ? 1.35 / Math.max(w, h) : (def.h ?? h / PX_PER_EM) / h; // em per sheet pixel
+    const em = (n: number) => `${(n * k).toFixed(4)}em`;
+    return { width: em(w), height: em(h), size: `${em(SHEET[0])} ${em(SHEET[1])}`, at: `${em(-x)} ${em(-y)}` };
+  });
+  const drawn = $derived(def && def.render in DRAWN_SIZE ? (def.render as Drawn) : null);
 
-  const BULBS = 11;
-  const STRANDS: [number, number][] = [[18, 70], [52, 46], [88, 82], [130, 58], [168, 76], [204, 40]];
+  /** Turning the picture's colour with its light. */
+  const hue = $derived(def?.glow?.recolor && !def.colors && piece.glowColour ? Math.round(hueOf(piece.glowColour) - hueOf(def.glow.color)) : 0);
+  const filter = $derived(
+    !def?.glow ? undefined
+    : !glow ? 'brightness(0.6) saturate(0.65)'
+    : `${hue ? `hue-rotate(${hue}deg) ` : ''}${HALO.has(glow.style) ? `drop-shadow(0 0 0.09em ${glow.color})` : ''}` || undefined,
+  );
+  const specks = $derived(!glow ? null : glow.style === 'potion' ? 'bubble' : glow.style === 'crystal' || glow.style === 'orb' ? 'spark' : null);
+
+  // Your photo in pixels: made here, the photo itself stays as it was.
+  let pixelled = $state<string | null>(null);
+  $effect(() => {
+    const src = piece.photo;
+    pixelled = null;
+    if (!src || !piece.photoPixel) return;
+    let current = true;
+    pixelPhoto(src).then((p) => current && (pixelled = p)).catch(() => {});
+    return () => (current = false);
+  });
+  const photo = $derived(piece.photo && piece.photoPixel ? pixelled : piece.photo);
 </script>
+
+{#snippet picture()}<span class="photo">{#if photo}<img src={photo} class:pix={piece.photoPixel} alt="" />{/if}</span>{/snippet}
 
 {#if def}
   <span class="piece r-{def.render}" class:moving={motion} data-motion={def.motion ?? ''} style:--c={color}>
-    {#if def.render === 'glyph'}
-      <span class="glyph">{def.glyph}</span>
-    {:else if def.render === 'lights'}
-      <svg viewBox="0 0 220 40" class="wide-svg">
-        <path d="M0 6 Q 55 34 110 10 T 220 6" fill="none" stroke="#3b3326" stroke-width="1.4" />
-        {#each Array.from({ length: BULBS }, (_, i) => i) as i (i)}
-          {@const t = (i + 0.5) / BULBS}
-          {@const x = t * 220}
-          {@const y = 6 + Math.sin(t * Math.PI * 2) * 11 + (t < 0.5 ? 6 : 2)}
-          <circle class="bulb" cx={x} cy={y + 4} r="3.6" fill={color} style:--i={i} />
-        {/each}
-      </svg>
-    {:else if def.render === 'garland'}
-      <svg viewBox="0 0 220 44" class="wide-svg">
-        <path d="M0 4 Q 110 30 220 4" fill="none" stroke="#5a4632" stroke-width="1.2" />
-        {#each Array.from({ length: 9 }, (_, i) => i) as i (i)}
-          {@const t = (i + 0.5) / 9}
-          {@const x = t * 220}
-          {@const y = 4 + 26 * 4 * t * (1 - t) * 0.92}
-          <path d={`M${x - 9} ${y} L${x + 9} ${y} L${x} ${y + 17} Z`} fill={i % 2 ? shade(color, 0.45) : color} />
-        {/each}
-      </svg>
-    {:else if def.render === 'ivy'}
-      <svg viewBox="0 0 220 90" class="wide-svg ivy-svg">
-        {#each STRANDS as [x, len], s (s)}
-          <g class="strand" style:--s={s} style:transform-origin={`${x}px 0px`}>
-            <path d={`M${x} 0 Q ${x + 6} ${len / 2} ${x - 2} ${len}`} fill="none" stroke={shade(color, -0.25)} stroke-width="1.2" />
-            {#each Array.from({ length: Math.floor(len / 13) }, (_, k) => k) as k (k)}
-              {@const ly = 8 + k * 13}
-              <path
-                d={`M${x} ${ly} q ${k % 2 ? 7 : -7} -3 ${k % 2 ? 10 : -10} 3 q ${k % 2 ? -4 : 4} 5 ${k % 2 ? -10 : 10} -3 z`}
-                fill={k % 3 === 0 ? shade(color, 0.2) : color}
-              />
-            {/each}
-          </g>
-        {/each}
-      </svg>
+    {#if sprite}
+      <span class="pix art sprite" style:width={sprite.width} style:height={sprite.height} style:background-image={`url("${sheet}")`} style:background-size={sprite.size} style:background-position={sprite.at} style:filter></span>
+    {:else if def.render === 'glyph' && def.glyph}
+      <img class="pix art glyph" src={pixelGlyph(def.glyph)} alt="" draggable="false" style:filter />
+    {:else if drawn}
+      <img class="pix art" class:wide-img={def.wide} class:solid-img={!def.wide} class:strand={drawn === 'ivy'} src={pixelDrawing(drawn, color)} width={DRAWN_SIZE[drawn][0]} height={DRAWN_SIZE[drawn][1]} alt="" draggable="false" style:filter />
     {:else if def.render === 'polaroid'}
       <span class="polaroid">
-        <span class="photo">{#if piece.photo}<img src={piece.photo} alt="" />{/if}</span>
+        {@render picture()}
         <span class="hand">{piece.text ?? ''}</span>
       </span>
     {:else if def.render === 'frame'}
-      <span class="frame">
-        <span class="photo">{#if piece.photo}<img src={piece.photo} alt="" />{/if}</span>
-      </span>
+      <span class="frame">{@render picture()}</span>
     {:else if def.render === 'postcard'}
       <span class="postcard">
-        <span class="photo">{#if piece.photo}<img src={piece.photo} alt="" />{/if}</span>
+        {@render picture()}
         <span class="pc-side"><span class="stamp"></span><span class="hand">{piece.text ?? ''}</span></span>
         <span class="pin"></span>
       </span>
@@ -81,65 +82,87 @@
       <span class="note"><span class="tape"></span><span class="hand">{piece.text ?? ''}</span></span>
     {:else if def.render === 'sign'}
       <span class="sign"><span class="plank">{piece.text ?? ''}</span><span class="post"></span></span>
-    {:else if def.render === 'bookends'}
-      <svg viewBox="0 0 40 60" class="solid-svg">
-        <path d="M4 60 V 8 Q 4 2 10 2 H 16 V 50 H 38 V 60 Z" fill={color} />
-        <path d="M6 58 V 9 Q 6 4 10 4 H 13 V 58 Z" fill={shade(color, 0.25)} />
-      </svg>
-    {:else if def.render === 'stack'}
-      <svg viewBox="0 0 60 42" class="solid-svg">
-        <rect x="6" y="30" width="50" height="11" rx="1.5" fill={color} />
-        <rect x="8" y="32.5" width="46" height="2" fill={shade(color, 0.5)} />
-        <rect x="2" y="18" width="48" height="11" rx="1.5" fill={shade(color, 0.35)} />
-        <rect x="4" y="20.5" width="44" height="2" fill={shade(color, 0.7)} />
-        <rect x="10" y="6" width="42" height="11" rx="1.5" fill={shade(color, -0.3)} />
-        <rect x="12" y="8.5" width="38" height="2" fill={shade(color, 0.3)} />
-      </svg>
-    {:else if def.render === 'box'}
-      <svg viewBox="0 0 60 44" class="solid-svg">
-        <rect x="4" y="10" width="52" height="34" rx="2" fill={color} />
-        <rect x="2" y="4" width="56" height="9" rx="2" fill={shade(color, -0.18)} />
-        <rect x="22" y="22" width="16" height="9" rx="1.5" fill={shade(color, 0.55)} />
-      </svg>
+    {/if}
+    {#if glow && def.glow && piece.uid}
+      <!-- Where the light comes from: LightLayer reads these places. -->
+      {#each def.glow.at as [x, y], k (k)}
+        <i class="src" data-light={piece.uid} data-k={k} style:left={`${x * 100}%`} style:top={`${y * 100}%`}></i>
+      {/each}
+      {#if specks && motion}
+        <span class="specks {specks}" aria-hidden="true" style:--g={glow.color}>{#each [0, 1, 2, 3] as n (n)}<i style:--n={n}></i>{/each}</span>
+      {/if}
     {/if}
   </span>
 {/if}
 
 <style>
   .piece {
+    position: relative;
     display: block;
     line-height: 1;
     user-select: none;
     -webkit-user-select: none;
   }
 
-  .glyph {
-    display: block;
-    font-size: 1em;
-    filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.25));
+  .pix {
+    image-rendering: pixelated;
   }
 
-  .wide-svg {
+  .art {
     display: block;
+  }
+
+  .sprite {
+    background-repeat: no-repeat;
+  }
+
+  .glyph {
+    width: 1.2em;
+    height: 1.2em;
+  }
+
+  .wide-img {
     width: 100%;
     height: auto;
-    overflow: visible;
   }
 
-  .solid-svg {
-    display: block;
+  .solid-img {
     width: 1.3em;
     height: auto;
-    filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.25));
   }
 
-  .bulb {
-    filter: drop-shadow(0 0 3px var(--c));
+  .src {
+    position: absolute;
+    width: 0;
+    height: 0;
+  }
+
+  /* Tiny square specks: bubbles in a potion, a sparkle on a crystal. */
+  .specks {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .specks i {
+    position: absolute;
+    left: calc(24% + var(--n) * 17%);
+    top: calc(14% + var(--n) * 13%);
+    width: 0.07em;
+    height: 0.07em;
+    background: color-mix(in srgb, var(--g) 35%, #fff);
+    opacity: 0;
+  }
+
+  .bubble i {
+    top: 72%;
   }
 
   /* ---------- Paper things ---------- */
   .hand {
-    font-family: 'Segoe Print', 'Bradley Hand', 'Marker Felt', 'Comic Sans MS', cursive;
+    font-family: ui-monospace, 'Cascadia Mono', Menlo, 'Courier New', monospace;
+    font-weight: 700;
+    letter-spacing: -0.04em;
     color: #2a2420;
     line-height: 1.05;
     overflow: hidden;
@@ -149,7 +172,10 @@
   .photo {
     display: block;
     overflow: hidden;
-    background: linear-gradient(160deg, #f6c98d, #d97a6c 55%, #6c5a8e);
+    /* A little sunset over hills, until there's a picture of yours. */
+    background:
+      linear-gradient(0deg, #2c2a3c 0 14%, #4c3f5c 14% 27%, transparent 27%),
+      linear-gradient(180deg, #5c4a7a 0 18%, #96607e 18% 36%, #cf7a68 36% 54%, #eba66a 54% 68%, #f6cf90 68%);
   }
 
   .photo img {
@@ -165,7 +191,7 @@
     width: 1.9em;
     padding: 0.12em 0.12em 0;
     background: #fdfcf8;
-    box-shadow: 0 2px 5px rgb(0 0 0 / 0.28);
+    box-shadow: 0 0 0 0.045em #1d120d;
   }
 
   .polaroid .photo {
@@ -185,10 +211,10 @@
     width: 1.6em;
     padding: 0.14em;
     background: var(--c);
-    border-radius: 2px;
     box-shadow:
-      inset 0 0 0 0.04em rgb(255 255 255 / 0.35),
-      0 2px 5px rgb(0 0 0 / 0.3);
+      inset 0.045em 0.045em 0 rgb(255 255 255 / 0.35),
+      inset -0.045em -0.045em 0 rgb(0 0 0 / 0.3),
+      0 0 0 0.045em #1d120d;
   }
 
   .frame .photo {
@@ -204,7 +230,7 @@
     height: 1.55em;
     padding: 0.1em;
     background: #fbf5e6;
-    box-shadow: 0 2px 5px rgb(0 0 0 / 0.28);
+    box-shadow: 0 0 0 0.045em #1d120d;
   }
 
   .postcard .photo {
@@ -238,9 +264,8 @@
     left: 50%;
     width: 0.18em;
     height: 0.18em;
-    border-radius: 50%;
-    background: radial-gradient(circle at 35% 35%, #ff8a8a, #b3202a);
-    box-shadow: 0 1px 1px rgb(0 0 0 / 0.4);
+    background: linear-gradient(135deg, #ff8a8a 0 45%, #b3202a 45%);
+    box-shadow: 0 0 0 0.04em #1d120d;
   }
 
   .note {
@@ -251,7 +276,7 @@
     height: 1.3em;
     padding: 0.1em;
     background: var(--c);
-    box-shadow: 0 2px 4px rgb(0 0 0 / 0.25);
+    box-shadow: 0 0 0 0.045em #1d120d;
   }
 
   .note .hand {
@@ -279,16 +304,15 @@
   .plank {
     max-width: 3.4em;
     padding: 0.12em 0.25em;
-    border-radius: 0.06em;
-    background: linear-gradient(180deg, var(--c), color-mix(in srgb, var(--c) 70%, #000));
+    background: linear-gradient(180deg, color-mix(in srgb, var(--c) 80%, #fff) 0 12%, var(--c) 12% 72%, color-mix(in srgb, var(--c) 70%, #000) 72%);
     color: #fbf1dc;
-    font-family: Georgia, 'Times New Roman', serif;
+    font-family: ui-monospace, 'Cascadia Mono', Menlo, 'Courier New', monospace;
     font-size: 0.28em;
-    font-style: italic;
+    font-weight: 700;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    box-shadow: 0 2px 4px rgb(0 0 0 / 0.3);
+    box-shadow: 0 0 0 0.16em #1d120d;
   }
 
   .post {
@@ -297,40 +321,31 @@
     background: color-mix(in srgb, var(--c) 60%, #000);
   }
 
-  /* ---------- Gentle movement (only when moving details are on) ---------- */
+  /* ---------- Gentle movement (only when moving details are on). Light moves in LightLayer. ---------- */
   @media (prefers-reduced-motion: no-preference) {
-    .moving[data-motion='flicker'] .glyph {
-      animation: flicker 2.6s ease-in-out infinite;
-    }
-    .moving[data-motion='glow'] .glyph {
-      animation: glow 4s ease-in-out infinite;
-    }
     .moving[data-motion='twinkle'] .glyph {
-      animation: twinkle 3s ease-in-out infinite;
+      animation: twinkle 3s steps(6) infinite;
     }
-    .moving[data-motion='sway'] .glyph {
+    .moving[data-motion='sway'] .art {
       transform-origin: 50% 100%;
       animation: sway 5s ease-in-out infinite;
     }
-    .moving .bulb {
-      animation: bulb 2.4s ease-in-out infinite;
-      animation-delay: calc(var(--i) * -0.37s);
+    .moving[data-motion='sway'] .strand {
+      transform-origin: 50% 0;
     }
-    .moving .strand {
-      animation: vine 6s ease-in-out infinite;
-      animation-delay: calc(var(--s) * -1.1s);
+    .specks i {
+      animation: spark 5.5s steps(8) infinite;
+      animation-delay: calc(var(--n) * -1.9s);
+    }
+    .bubble i {
+      animation: bubble 3.6s steps(12) infinite;
+      animation-delay: calc(var(--n) * -1.1s);
     }
   }
 
-  @keyframes flicker {
-    0%, 100% { filter: drop-shadow(0 0 6px rgb(255 190 90 / 0.9)); transform: scale(1); }
-    30% { filter: drop-shadow(0 0 3px rgb(255 170 80 / 0.6)); transform: scale(0.985, 1.01); }
-    55% { filter: drop-shadow(0 0 8px rgb(255 200 110 / 1)); transform: scale(1.01, 0.99); }
-  }
-
-  @keyframes glow {
-    0%, 100% { filter: drop-shadow(0 0 3px rgb(255 210 140 / 0.5)); }
-    50% { filter: drop-shadow(0 0 10px rgb(255 210 140 / 0.95)); }
+  :global(.asleep) .art,
+  :global(.asleep) .specks i {
+    animation-play-state: paused !important;
   }
 
   @keyframes twinkle {
@@ -339,17 +354,19 @@
   }
 
   @keyframes sway {
-    0%, 100% { transform: rotate(-2.5deg); }
-    50% { transform: rotate(2.5deg); }
+    0%, 100% { transform: rotate(-2deg); }
+    50% { transform: rotate(2deg); }
   }
 
-  @keyframes bulb {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.45; }
+  @keyframes spark {
+    0%, 78%, 100% { opacity: 0; transform: translateY(0); }
+    88% { opacity: 1; transform: translateY(-0.12em); }
   }
 
-  @keyframes vine {
-    0%, 100% { transform: rotate(-1.5deg); }
-    50% { transform: rotate(1.5deg); }
+  @keyframes bubble {
+    0% { opacity: 0; transform: translateY(0); }
+    20% { opacity: 0.9; }
+    80% { opacity: 0.7; }
+    100% { opacity: 0; transform: translateY(-0.75em); }
   }
 </style>

@@ -3,8 +3,13 @@
  * Each layout has a theme and, for every shelf, the pieces placed on it.
  */
 import { decorById, type ThemeId } from './catalog';
+import { GLOW_ANIMATIONS, GLOW_LIMITS, type GlowAnimation, type GlowSettings } from './glow';
 
-export interface Placed {
+/** How light the room is around the shelves. Lamps show best when it's darker. */
+export type Room = 'day' | 'evening' | 'night';
+export const ROOMS: readonly Room[] = ['day', 'evening', 'night'];
+
+export interface Placed extends GlowSettings {
   uid: string;
   /** Catalogue id. */
   kind: string;
@@ -22,6 +27,8 @@ export interface Placed {
   text?: string;
   /** A small photo of yours (data URL). */
   photo?: string;
+  /** Show the photo as pixel art. */
+  photoPixel?: boolean;
 }
 
 export interface Layout {
@@ -53,6 +60,8 @@ export interface DecorState {
   layouts: Record<string, Layout>;
   /** Fairy lights twinkle, candles flicker… */
   motion: boolean;
+  /** Left out: evening. */
+  room?: Room;
 }
 
 const KEY = 'consumed:shelf-decor';
@@ -90,6 +99,17 @@ export function cleanPlaced(p: unknown): Placed | null {
   if (typeof o.color === 'string' && HEX.test(o.color)) out.color = o.color;
   if (typeof o.text === 'string') out.text = o.text.slice(0, 60);
   if (typeof o.photo === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(o.photo) && o.photo.length < 200_000) out.photo = o.photo;
+  if (o.photoPixel === true) out.photoPixel = true;
+  // Only what you changed is kept; the rest follows the piece's own light.
+  if (decorById(o.kind)?.glow) {
+    if (o.glowEnabled === false) out.glowEnabled = false;
+    if (typeof o.glowColour === 'string' && HEX.test(o.glowColour)) out.glowColour = o.glowColour;
+    for (const k of ['glowIntensity', 'glowRadius', 'glowSpeed'] as const) {
+      const v = o[k];
+      if (typeof v === 'number' && Number.isFinite(v)) out[k] = clamp(v, GLOW_LIMITS[k][0], GLOW_LIMITS[k][1], 1);
+    }
+    if (o.glowAnimation !== 'own' && GLOW_ANIMATIONS.includes(o.glowAnimation as GlowAnimation)) out.glowAnimation = o.glowAnimation as GlowAnimation;
+  }
   return out;
 }
 
@@ -146,7 +166,7 @@ export function parseState(raw: string | null): DecorState {
     }
     if (Object.keys(layouts).length === 0) return defaultState();
     const active = typeof o.active === 'string' && layouts[o.active] ? o.active : Object.keys(layouts)[0]!;
-    return { active, layouts, motion: o.motion !== false };
+    return { active, layouts, motion: o.motion !== false, ...(o.room === 'day' || o.room === 'night' ? { room: o.room } : {}) };
   } catch {
     return defaultState();
   }
@@ -266,17 +286,21 @@ export function makePiece(kind: string, at?: { x: number; y: number; row?: numbe
   };
   if (def.colors) p.color = def.colors[0];
   if (def.text) p.text = def.text;
+  if (def.photo) p.photoPixel = true;
   return cleanPlaced(p);
 }
 
 /** The layout in use, created if it is missing. */
 export function current(s: DecorState): Layout {
-  return (s.layouts[s.active] ??= emptyLayout());
+  // Read back from the state, not the new object itself: only the state is watched for changes.
+  s.layouts[s.active] ??= emptyLayout();
+  return s.layouts[s.active]!;
 }
 
 export function addPiece(s: DecorState, shelf: string, piece: Placed): boolean {
   const l = current(s);
-  const list = (l.shelves[shelf] ??= []);
+  l.shelves[shelf] ??= [];
+  const list = l.shelves[shelf]!;
   if (list.length >= MAX_PER_SHELF) return false;
   list.push(piece);
   return true;
