@@ -1,7 +1,8 @@
 import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { createHash } from 'node:crypto';
-import { readdirSync } from 'node:fs';
+import { readdirSync, rmSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { lookup } from 'node:dns/promises';
 import { handleApi, isPublicHost } from './src/lib/search/api';
 
@@ -28,6 +29,18 @@ const csp = (): Plugin => ({
   ],
 });
 
+/** Your own list, for the test server only. Vite copies all of public/, so it's taken out of every build. */
+const PRIVATE_FILES = ['my-books.json'];
+const keepPrivate = (): Plugin => {
+  let out = 'dist';
+  return {
+    name: 'consumed-keep-private',
+    apply: 'build',
+    configResolved: (c) => void (out = resolve(c.root, c.build.outDir)),
+    closeBundle: () => PRIVATE_FILES.forEach((f) => rmSync(resolve(out, f), { force: true })),
+  };
+};
+
 /**
  * Writes dist/sw.js: precaches every built file so the app works fully
  * offline. Only same-origin GET requests are handled; lookup requests to
@@ -39,7 +52,7 @@ const serviceWorker = (): Plugin => ({
   name: 'consumed-sw',
   apply: 'build',
   generateBundle(_options, bundle) {
-    const publicFiles = readdirSync('public').filter((f) => !f.startsWith('_'));
+    const publicFiles = readdirSync('public').filter((f) => !f.startsWith('_') && !PRIVATE_FILES.includes(f));
     // index.html is added by Vite after this runs, so it's listed by hand.
     const files = [...new Set([...Object.keys(bundle), ...publicFiles, 'index.html'])].sort();
     const version = createHash('sha256').update(files.join('|')).digest('hex').slice(0, 12);
@@ -159,7 +172,7 @@ const searchApi = (): Plugin => {
 };
 
 export default defineConfig({
-  plugins: [svelte(), csp(), serviceWorker(), searchApi()],
+  plugins: [svelte(), csp(), serviceWorker(), keepPrivate(), searchApi()],
   test: {
     environment: 'node',
     setupFiles: ['fake-indexeddb/auto'],

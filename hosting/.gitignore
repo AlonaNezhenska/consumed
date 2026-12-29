@@ -1,0 +1,8 @@
+node_modules/
+.expo/
+dist/
+public/
+server/search.js
+expo-env.d.ts
+.env*
+server/page.js

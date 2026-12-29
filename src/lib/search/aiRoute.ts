@@ -35,6 +35,23 @@ const reply = (body: unknown, status = 200) =>
     headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' },
   });
 
+/**
+ * On a public address, Gemma answers only people signed in to the app, so
+ * nobody else can use up the key. Asked of Supabase each time; when it can't
+ * be checked, the answer is no.
+ */
+async function signedIn(req: Request, env: Record<string, string | undefined>, f: typeof fetch): Promise<boolean> {
+  const url = (env.VITE_SUPABASE_URL ?? '').trim();
+  const anon = (env.VITE_SUPABASE_ANON_KEY ?? '').trim();
+  const token = /^Bearer ([\w.-]{20,4000})$/.exec(req.headers.get('Authorization') ?? '')?.[1];
+  if (!token || !anon || !/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url)) return false;
+  try {
+    return (await f(`${url}/auth/v1/user`, { headers: { apikey: anon, Authorization: `Bearer ${token}` } })).ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function handleAI(req: Request, env: Record<string, string | undefined>, client: string, f: typeof fetch = fetch, retryWaits: readonly number[] = [0, 3_000], gemmaWaitMs = 40_000): Promise<Response> {
   if (req.method !== 'POST') return reply({ error: 'Not allowed.' }, 405);
   const key = serverAIKey(env);
@@ -44,6 +61,8 @@ export async function handleAI(req: Request, env: Record<string, string | undefi
   if (origin && origin !== new URL(req.url).origin) return reply({ error: 'Not allowed.' }, 403);
   if (!(req.headers.get('Content-Type') ?? '').startsWith('application/json')) return reply({ error: 'Send JSON.' }, 415);
   if (!perClient.take(client)) return reply({ error: 'Too many requests for now. Try again in a minute.' }, 429);
+
+  if (env.REQUIRE_SIGN_IN === '1' && !(await signedIn(req, env, f))) return reply({ error: 'Sign in under Settings → Account to use Gemma here.' }, 401);
 
   let prompt = '';
   let image: { mime_type: string; data: string } | null = null;

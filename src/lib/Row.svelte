@@ -282,6 +282,7 @@
   .icon {
     flex: none;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     place-items: center;
     width: 2.25rem;
   }

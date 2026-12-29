@@ -244,6 +244,12 @@ export async function listGroups(database: ConsumedDB = db): Promise<Group[]> {
   return all.filter((g) => !g.deletedAt);
 }
 
+/** The collections to show: one with a single thing left in it isn't one any more. */
+export async function listShownGroups(database: ConsumedDB = db): Promise<Group[]> {
+  const live = new Set((await listItems(database)).map((i) => i.id));
+  return (await listGroups(database)).filter((g) => g.itemIds.filter((id) => live.has(id)).length > 1);
+}
+
 /** Keeps groups consistent after items go away for good: see settle(). */
 async function tidyGroups(database: ConsumedDB, now = Date.now()): Promise<void> {
   const ids = new Set((await database.items.toCollection().primaryKeys()) as string[]);
@@ -331,13 +337,15 @@ export async function addToGroup(id: string, itemIds: readonly string[], databas
 export interface Filed { before?: Group; after: Group }
 
 /**
- * Puts things into collections by name, making the ones that aren't there yet.
+ * Puts things into collections by name, making the ones that aren't there yet. No name takes them out of theirs.
  * All or nothing. Returns what it changed, so it can be undone.
  */
 export async function fileAway(moves: readonly { id: string; to: string }[], database: ConsumedDB = db): Promise<Filed[]> {
   if (!moves.length) return [];
   const byName = new Map<string, { name: string; ids: string[] }>();
+  const out = moves.filter((m) => !m.to).map((m) => m.id);
   for (const { id, to } of moves) {
+    if (!to) continue;
     const name = cleanName(to);
     const entry = byName.get(fold(name)) ?? { name, ids: [] };
     entry.ids.push(id);
@@ -345,6 +353,7 @@ export async function fileAway(moves: readonly { id: string; to: string }[], dat
   }
   return database.transaction('rw', database.groups, database.items, async () => {
     const before = new Map((await listGroups(database)).map((g) => [g.id, g]));
+    if (out.length) await release(out, null, database, Date.now());
     for (const [key, { name, ids }] of byName) {
       const there = (await listGroups(database)).find((g) => fold(g.name) === key);
       if (new Set([...(there?.itemIds ?? []), ...ids]).size > MAX_GROUP_ITEMS) throw new Error('Too many things in one collection.');

@@ -2,7 +2,9 @@
 
 This folder wraps the `consumed` web app in a small Expo shell and includes native home-screen widget implementations for iOS and Android.
 
-## Running in Expo Go (fastest for testing)
+The app on your phone, without a computer: see [docs/PHONE.md](../docs/PHONE.md).
+
+## Running in Expo Go from your computer (for testing changes)
 
 1. Build and serve the web app on your computer:
    ```bash

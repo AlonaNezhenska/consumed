@@ -197,10 +197,47 @@ export function moveToMainShelves(s: DecorState, mainOf: (genre: string) => stri
   return s;
 }
 
+const AT_KEY = 'consumed:shelf-decor-at';
+
+/** When the decorations last changed here: 0 for never, 1 for some time before this was noted. */
+export function decorAt(): number {
+  try {
+    const at = Number(localStorage.getItem(AT_KEY));
+    if (Number.isFinite(at) && at > 0) return at;
+    const raw = localStorage.getItem(KEY);
+    return raw && raw !== JSON.stringify(defaultState()) ? 1 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function setDecorAt(at: number): void {
+  try {
+    localStorage.setItem(AT_KEY, String(at));
+  } catch {
+    /* not remembered */
+  }
+}
+
+/** Said when decorations arrive from another device, so an open shelf shows them. */
+export const DECOR_ARRIVED = 'consumed:decor-arrived';
+/** Said when you change them here, so they're sent online. */
+export const DECOR_CHANGED = 'consumed:decor-changed';
+const tell = (name: string) => void globalThis.window?.dispatchEvent(new Event(name));
+export const tellDecorChanged = () => tell(DECOR_ARRIVED);
+
 /** Returns false when the device has no room left (big photos). */
 export function saveDecor(s: DecorState): boolean {
   try {
-    localStorage.setItem(KEY, JSON.stringify(s));
+    const next = JSON.stringify(s);
+    const before = localStorage.getItem(KEY);
+    if (next === before) return true;
+    localStorage.setItem(KEY, next);
+    // Opening an undecorated shelf saves the plain one: that's no change of yours.
+    if (before !== null || next !== JSON.stringify(defaultState())) {
+      setDecorAt(Date.now());
+      tell(DECOR_CHANGED);
+    }
     return true;
   } catch {
     return false;

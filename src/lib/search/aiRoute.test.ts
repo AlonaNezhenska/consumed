@@ -21,6 +21,18 @@ describe('POST /api/ai', () => {
     expect((init.headers as Record<string, string>)['x-goog-api-key']).toBe(KEY);
   });
 
+  it('on a public address, answers only people signed in', async () => {
+    const live = { ...env, REQUIRE_SIGN_IN: '1', VITE_SUPABASE_URL: 'https://made-up.supabase.co', VITE_SUPABASE_ANON_KEY: 'public' };
+    const asked: string[] = [];
+    const f = (known: boolean) => vi.fn(async (u: string) => (asked.push(u), u.includes('/auth/v1/user') ? new Response('{}', { status: known ? 200 : 401 }) : gemma()())) as unknown as typeof fetch;
+    const q = (token?: string) => post({ prompt: 'Sort each item below into one category.' }, token ? { Authorization: `Bearer ${token}` } : {});
+    expect((await handleAI(q(), live, 'x1', f(true))).status).toBe(401);
+    expect((await handleAI(q('a-token-nobody-has-really'), live, 'x2', f(false))).status).toBe(401);
+    expect((await handleAI(q('a-token-nobody-has-really'), { ...live, VITE_SUPABASE_URL: '' }, 'x3', f(true))).status).toBe(401);
+    expect(asked.some((u) => u.includes('generativelanguage'))).toBe(false);
+    expect((await handleAI(q('a-token-nobody-has-really'), live, 'x4', f(true))).status).toBe(200);
+  });
+
   it('is not an open proxy', async () => {
     const f = gemma();
     expect((await handleAI(post({ prompt: 'Write me a poem' }), env, 'b', f as typeof fetch)).status).toBe(400);

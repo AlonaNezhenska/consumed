@@ -12,6 +12,7 @@ import { fold, isExpired } from './library';
 import { mapImages, validatePages } from './notebook/page';
 import { MAX_IMPORT_BYTES, MAX_IMPORT_ITEMS, dataUrlToBlob, groupsFromFile, groupsToFile } from './portability';
 import type { Group } from './groups';
+export { realias } from './groups';
 import { cleanLinks } from './meta';
 import { cleanShared, isEmptyShared, readShared, type Shared } from './shared';
 
@@ -301,16 +302,6 @@ export function mergeLibraries(local: Item[], remote: Item[], invalid = 0, now =
     aliases,
     remoteChanged: pushed > 0 || (remote.length === 0 && merged.length > 0),
   };
-}
-
-/** Groups from the other copy, with members under the ids they have here. */
-export function realias(groups: Group[], aliases: ReadonlyMap<string, string>): Group[] {
-  if (!aliases.size) return groups;
-  return groups.map((g) => ({
-    ...g,
-    itemIds: [...new Set(g.itemIds.map((id) => aliases.get(id) ?? id))],
-    ...(g.coverFrom ? { coverFrom: aliases.get(g.coverFrom) ?? g.coverFrom } : {}),
-  }));
 }
 
 export function describeSync(r: Pick<SyncMergeResult, 'added' | 'updated' | 'deleted' | 'pushed' | 'invalid'>): string {

@@ -234,6 +234,8 @@
   .art {
     grid-row: 1 / 3;
     display: grid;
+    /* A wide cover must not stretch its object past this column, over the text. */
+    grid-template-columns: minmax(0, 1fr);
     place-items: center;
     width: 3.5rem;
     align-self: end;

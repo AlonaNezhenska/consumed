@@ -125,9 +125,9 @@ describe('where collections stand', () => {
   const shelfOf = (id: string) => shelf[id] ?? '';
   const finished = new Set(['a', 'b', 'c']);
 
-  it('a stack on every shelf it has finished things for, each with its own', () => {
+  it('a stack on every shelf it has two or more finished things for; one alone stands as itself', () => {
     const at = standStacks([g], finished, finished, shelfOf);
-    expect([...at].map(([lead, s]) => [lead, s.ids, s.part])).toEqual([['a', ['a', 'c'], true], ['b', ['b'], true]]);
+    expect([...at].map(([lead, s]) => [lead, s.ids, s.part])).toEqual([['a', ['a', 'c'], true]]);
   });
 
   it('one whole stack when it all belongs on one shelf, or shelves are not by genre', () => {
