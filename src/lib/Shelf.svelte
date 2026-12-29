@@ -10,6 +10,8 @@
   import { navigate, routeHash } from './router.svelte';
   import Cover from './Cover.svelte';
   import MediaObject from './MediaObject.svelte';
+  import Spine from './Spine.svelte';
+  import { SPINE_GAP, packRows, spineSize } from './spines';
   import ZoomButtons from './ZoomButtons.svelte';
   import { shelfZoom, wheelZoom } from './zoom.svelte';
   import { DECOR, decorById, themeById, unlockState, type ThemeId } from './decor/catalog';
@@ -20,6 +22,7 @@
   import { tick } from 'svelte';
   import DecorLayer from './decor/DecorLayer.svelte';
   import DecorPanel from './decor/DecorPanel.svelte';
+  import LightLayer from './decor/LightLayer.svelte';
   import GroupView from './GroupView.svelte';
   import { addToGroup, combineGroups, createGroup } from './db';
   import { groupIndex, standStacks, suggestName, type Group, type Stack } from './groups';
@@ -332,6 +335,7 @@
   let target = $state<string | null>(null);
   let selected = $state<{ shelf: string; uid: string } | null>(null);
   let decorMessage = $state('');
+  let settingsAsked = $state(0);
 
   // Decorations from another device: show them, or the next change here would undo them.
   $effect(() => {
@@ -369,8 +373,21 @@
   const GAP = 28;
   const cols = $derived(Math.max(shelfZoom.value > 1 ? 1 : 2, Math.floor((wallWidth / shelfZoom.value - 24 + GAP) / (slot + GAP)) || 2));
 
-  function rowsOf<T>(list: T[]): T[][] {
-    const out: T[][] = [];
+  // --- Only the backs, like a real bookcase, or the covers facing you. Remembered on this device. ---
+  const LOOK_KEY = 'consumed.shelf.spines';
+  let spines = $state(readLook());
+  function readLook(): boolean {
+    try { return localStorage.getItem(LOOK_KEY) === '1'; } catch { return false; }
+  }
+  function setSpines(on: boolean) {
+    spines = on;
+    try { localStorage.setItem(LOOK_KEY, on ? '1' : '0'); } catch { /* kept for now only */ }
+  }
+  const sizeOf = (i: Item) => spineSize(i, stackAt.has(i.id), wallWidth < 600);
+
+  function rowsOf(list: Item[]): Item[][] {
+    if (spines) return packRows(list, (i) => sizeOf(i).w, Math.max(120, wallWidth / shelfZoom.value - 26));
+    const out: Item[][] = [];
     for (let i = 0; i < list.length; i += cols) out.push(list.slice(i, i + cols));
     return out.length ? out : [[]];
   }
@@ -385,14 +402,17 @@
     return [...m.entries()].sort((a, b) => (a[0] === '' ? -1 : b[0] === '' ? 1 : collator.compare(a[0], b[0]))).flatMap(([, l]) => l);
   }
   /** The stretches of coloured edge under one board. */
-  function edgesOf(row: Item[], genre: string): { sub: string; n: number; color: string }[] {
+  function edgesOf(row: Item[], genre: string): { sub: string; n: number; w: number; color: string }[] {
     if (groupBy !== 'genre' || !genre) return [];
-    const out: { sub: string; n: number; color: string }[] = [];
+    const out: { sub: string; n: number; w: number; color: string }[] = [];
     for (const i of row) {
       const sub = subOf(i);
       const last = out.at(-1);
-      if (last && last.sub === sub) last.n++;
-      else out.push({ sub, n: 1, color: genreColor(sub || genre, custom) });
+      const w = spines ? sizeOf(i).w + SPINE_GAP : 0;
+      if (last && last.sub === sub) {
+        last.n++;
+        last.w += w;
+      } else out.push({ sub, n: 1, w, color: genreColor(sub || genre, custom) });
     }
     return out;
   }
@@ -746,6 +766,9 @@
     <button type="button" class="decorate" aria-pressed={decorating} onclick={() => { selecting = false; if (decorating) decorating = false; else startDecorating(); }}>
       <span aria-hidden="true">✨</span> {decorating ? 'Done decorating' : 'Decorate'}
     </button>
+    <button type="button" class="decorate" aria-pressed={spines} onclick={() => setSpines(!spines)}>
+      <span aria-hidden="true">📚</span> Book spines
+    </button>
     <ZoomButtons zoom={shelfZoom} what="shelf" />
   </div>
   {#if filterCount && !filtersOpen}
@@ -873,6 +896,8 @@
       onsaveas={(name) => { if (!saveLayoutAs(decor, name)) decorMessage = 'You can keep up to 12 layouts.'; }}
       ondeletelayout={(name) => { deleteLayout(decor, name); selected = null; }}
       onmotion={(on) => (decor.motion = on)}
+      onroom={(room) => { if (room === 'evening') delete decor.room; else decor.room = room; }}
+      {settingsAsked}
       ondone={() => { decorating = false; selected = null; }}
     />
   {/if}
@@ -916,6 +941,7 @@
       <div
         class="shelf-box"
         class:decorating
+        class:spines
         class:target={decorating && targetId === id}
         style:--wall={th.wall}
         style:--wood={th.wood}
@@ -940,7 +966,7 @@
             {#if edges.length}
               <div class="edges">
                 {#each edges as e, k (k)}
-                  <span class="edge" style:--n={e.n} style:background-color={e.color} style:color={inkOn(e.color)} title={e.sub || undefined}>{#if e.sub}<span class="e-name">{e.sub}</span>{/if}</span>
+                  <span class="edge" style:--n={e.n} style:width={spines ? `${e.w}px` : undefined} style:background-color={e.color} style:color={inkOn(e.color)} title={e.sub || undefined}>{#if e.sub}<span class="e-name">{e.sub}</span>{/if}</span>
                 {/each}
               </div>
             {/if}
@@ -956,6 +982,7 @@
               onmove={(uid, patch) => updatePiece(decor, id, uid, patch)}
               onremove={(uid) => { removePiece(decor, id, uid); selected = null; }}
               onduplicate={(uid) => duplicate(id, uid)}
+              onsettings={(uid) => { selected = { shelf: id, uid }; target = id; settingsAsked++; }}
             />
             <ul class="row">
               {#each rowItems as item (item.id)}
@@ -987,6 +1014,9 @@
                       onpointercancel={cancelBookDrag}
                       onkeydown={(e) => bookKey(e, item, id, ordered)}
                     >
+                      {#if spines}
+                      <Spine title={stack.group.name} type={(coverOf ?? item).type} seed={stack.group.id} cover={stack.group.cover ?? coverOf?.cover} size={sizeOf(item)} count={ms.length} />
+                      {:else}
                       <span class="stack" aria-hidden="true">
                         {#each ms.filter((m) => m.id !== coverOf?.id).slice(0, 2) as b, k (b.id)}
                           <span class="behind" style:--k={k + 1}><MediaObject of={b} type={b.type} title={b.title} cover={b.cover} seed={b.id} /></span>
@@ -1000,9 +1030,10 @@
                           </span>
                         {/if}
                       </span>
+                      {/if}
                       <span class="caption">{stack.group.name}</span>
                       <span class="visually-hidden">, {stack.part ? `${ms.length} of the ${stack.group.itemIds.length} in this collection` : `a collection of ${ms.length}`}: {ms.map((m) => m.title).join(', ')}.{selecting ? '' : stack.part ? ' Opens the whole collection.' : ' Opens the collection.'}</span>
-                      <span class="badge count-badge" class:digital={!PAPER.has((coverOf ?? item).type)} aria-hidden="true">{#if PAPER.has((coverOf ?? item).type)}{ms.length}{:else}{String(ms.length).padStart(3, '0')}{/if}</span>
+                      {#if !spines}<span class="badge count-badge" class:digital={!PAPER.has((coverOf ?? item).type)} aria-hidden="true">{#if PAPER.has((coverOf ?? item).type)}{ms.length}{:else}{String(ms.length).padStart(3, '0')}{/if}</span>{/if}
                     </button>
                   {:else}
                   <a
@@ -1022,7 +1053,9 @@
                     onpointercancel={cancelBookDrag}
                     onkeydown={(e) => bookKey(e, item, id, ordered)}
                   >
-                    {#if item.type !== 'book' || isManga(item)}
+                    {#if spines}
+                      <Spine title={item.title} by={item.creator} type={item.type} seed={item.id} cover={item.cover} size={sizeOf(item)} />
+                    {:else if item.type !== 'book' || isManga(item)}
                       <!-- Everything that isn't a book stands as its own object: tapes, cartridges, cassettes, records… -->
                       <span class="thing"><MediaObject of={item} type={item.type} title={item.title} cover={item.cover} seed={item.id} /></span>
                     {:else if item.cover}
@@ -1054,9 +1087,11 @@
               onmove={(uid, patch) => updatePiece(decor, id, uid, patch)}
               onremove={(uid) => { removePiece(decor, id, uid); selected = null; }}
               onduplicate={(uid) => duplicate(id, uid)}
+              onsettings={(uid) => { selected = { shelf: id, uid }; target = id; settingsAsked++; }}
             />
           </div>
         {/each}
+        <LightLayer {pieces} room={decor.room ?? 'evening'} motion={decor.motion} layoutKey={`${cols} ${rows.length} ${decorating} ${shelfZoom.value} ${spines}`} />
       </div>
     </section>
   {/each}
@@ -1443,6 +1478,62 @@
   /* A genre's shelf: the front edge is its colour, a shade for each subgenre, with the name on it. */
   .shelf-row.coloured {
     margin-bottom: 1.6rem;
+  }
+
+  /* ---------- Only the backs: things stand close together, each as thick as it is ---------- */
+  .spines {
+    --decor-size: 1.25;
+  }
+
+  .spines .row {
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+    padding-bottom: 0;
+  }
+
+  .spines .row > li:not(.empty-board) {
+    flex: none;
+  }
+
+  .spines .edges {
+    display: flex;
+    gap: 0;
+  }
+
+  .spines .edge {
+    flex: none;
+    margin: 0;
+  }
+
+  .spines .caption {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .spines .badge {
+    top: 0.2rem;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+
+  .spines .book:hover {
+    transform: translateY(-8px);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .spines .book {
+      transition: transform 0.15s ease;
+    }
+  }
+
+  /* In lamplight the boards end with the shelf, where the light does. */
+  .shelf-box:has(> :global(.light)) .shelf-row::after {
+    left: 0;
+    right: 0;
   }
 
   .shelf-row.coloured::after {
@@ -1904,7 +1995,7 @@
     }
 
     /* Everything else steps back while a group is open in your hand. */
-    .wall:has(.stack-btn:hover) .row > li:not(:has(.stack-btn:hover)) {
+    .wall:not(:has(.spines)):has(.stack-btn:hover) .row > li:not(:has(.stack-btn:hover)) {
       opacity: 0.4;
     }
   }

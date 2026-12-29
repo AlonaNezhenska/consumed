@@ -22,8 +22,10 @@
     onmove: (uid: string, patch: Partial<Placed>) => void;
     onremove: (uid: string) => void;
     onduplicate: (uid: string) => void;
+    /** Opens the settings of a piece: its colour, words, photo and light. */
+    onsettings: (uid: string) => void;
   }
-  let { pieces, layer, shelf, row, editing, motion, selected, onselect, onmove, onremove, onduplicate }: Props = $props();
+  let { pieces, layer, shelf, row, editing, motion, selected, onselect, onmove, onremove, onduplicate, onsettings }: Props = $props();
 
   const mine = $derived(pieces.filter((p) => p.layer === layer));
 
@@ -117,6 +119,8 @@
     }
   }
 
+  const chosen = $derived(mine.find((p) => p.uid === selected && decorById(p.kind)));
+
   const CORNERS = ['nw', 'ne', 'sw', 'se'] as const;
 </script>
 
@@ -168,15 +172,6 @@
             </span>
           {/if}
         </button>
-        {#if selected === p.uid}
-          <div class="mini" class:above={def.hangs} style:left={`${p.x}%`} style:top={`${p.y}%`}>
-            <button type="button" onclick={() => onmove(p.uid, { layer: p.layer === 'front' ? 'back' : 'front' })}>
-              {p.layer === 'front' ? 'Behind' : 'In front'}
-            </button>
-            <button type="button" onclick={() => onduplicate(p.uid)}>Copy</button>
-            <button type="button" class="danger" onclick={() => onremove(p.uid)}>Remove</button>
-          </div>
-        {/if}
       {:else}
         <span
           class="placed"
@@ -194,12 +189,31 @@
   {/each}
 </div>
 
+{#if editing && chosen}
+  {@const p = chosen}
+  {@const def = decorById(p.kind)!}
+  <!-- Beside the layer, not in it, so the light of the shelf doesn't fall on it. -->
+  <div class="mini" class:above={def.hangs} style:left={`${p.x}%`} style:--x={`${p.x}%`} style:top={`${p.y}%`}>
+    <button type="button" onclick={() => onmove(p.uid, { layer: p.layer === 'front' ? 'back' : 'front' })}>
+      {p.layer === 'front' ? 'Behind' : 'In front'}
+    </button>
+    {#if def.glow}
+      <button type="button" onclick={() => onmove(p.uid, { glowEnabled: p.glowEnabled === false })}>{p.glowEnabled === false ? 'Light on' : 'Light off'}</button>
+    {/if}
+    {#if def.glow || def.colors || def.photo || def.text !== undefined}
+      <button type="button" onclick={() => onsettings(p.uid)}>Settings</button>
+    {/if}
+    <button type="button" onclick={() => onduplicate(p.uid)}>Copy</button>
+    <button type="button" class="danger" onclick={() => onremove(p.uid)}>Remove</button>
+  </div>
+{/if}
+
 <style>
   .decor-layer {
     position: absolute;
     inset: 0;
     pointer-events: none;
-    --u: clamp(26px, 5.5vw, 42px);
+    --u: calc(clamp(32px, 7vw, 56px) * var(--decor-size, 1));
   }
 
   .decor-layer.back {
@@ -337,13 +351,15 @@
     border-radius: 999px;
     background: var(--surface);
     box-shadow: 0 4px 14px rgb(0 0 0 / 0.2);
-    transform: translate(-50%, 0.9rem);
+    /* By as much as it is along the shelf, so it never runs off either end. */
+    transform: translate(calc(var(--x) * -1), 0.9rem);
+    max-width: 100%;
     pointer-events: auto;
     white-space: nowrap;
   }
 
   .mini.above {
-    transform: translate(-50%, calc(-100% - 0.6rem));
+    transform: translate(calc(var(--x) * -1), calc(-100% - 0.6rem));
   }
 
   .mini button {
@@ -356,6 +372,12 @@
     font: inherit;
     font-size: var(--text-sm);
     cursor: pointer;
+  }
+
+  @media (max-width: 40rem) {
+    .mini button {
+      padding: 0 0.55rem;
+    }
   }
 
   .mini button:hover,

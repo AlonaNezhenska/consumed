@@ -3,7 +3,8 @@
     DECOR, GROUP_LABELS, THEMES, decorById, unlockState, type DecorGroup, type Progress, type ThemeId,
   } from './catalog';
   import DecorPiece from './DecorPiece.svelte';
-  import type { DecorState, Placed } from './store';
+  import { GLOW_COLOURS, GLOW_LIMITS, OWN_LABEL, glowOf, type GlowAnimation } from './glow';
+  import { ROOMS, type DecorState, type Placed, type Room } from './store';
 
   /**
    * The decorating ribbon: a slim toolbar across the top of the shelves, like
@@ -30,32 +31,48 @@
     ondeletelayout: (name: string) => void;
     onmotion: (on: boolean) => void;
     ondone: () => void;
+    onroom: (room: Room) => void;
+    /** Goes up when a piece's settings are asked for from the shelf. */
+    settingsAsked: number;
   }
   let {
     decor, progress, targetLabel, targetTheme, selected, message,
     onadd, ondrop, onpatch, onphoto, ontheme, onthemeset,
-    onlayout, onsaveas, ondeletelayout, onmotion, ondone,
+    onlayout, onsaveas, ondeletelayout, onmotion, ondone, onroom, settingsAsked,
   }: Props = $props();
 
   type Tab = DecorGroup | 'themes' | 'layouts' | 'piece';
   const TABS: { id: Tab; label: string }[] = [
-    { id: 'cozy', label: GROUP_LABELS.cozy },
-    { id: 'collectibles', label: GROUP_LABELS.collectibles },
-    { id: 'personal', label: GROUP_LABELS.personal },
-    { id: 'accessories', label: GROUP_LABELS.accessories },
+    ...(Object.keys(GROUP_LABELS) as DecorGroup[]).map((id) => ({ id, label: GROUP_LABELS[id] })),
     { id: 'themes', label: 'Themes' },
     { id: 'layouts', label: 'Layouts' },
   ];
-  let tab = $state<Tab>('cozy');
+  let tab = $state<Tab>('lighting');
+  let tabsEl = $state<HTMLElement>();
+  // On a phone the tabs run on past the edge: bring the open one into view.
+  $effect(() => {
+    void tab;
+    const el = tabsEl?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (el && tabsEl) tabsEl.scrollLeft = el.offsetLeft - tabsEl.offsetLeft - (tabsEl.clientWidth - el.offsetWidth) / 2;
+  });
   let newName = $state('');
 
   const selDef = $derived(selected ? decorById(selected.kind) : undefined);
   /** Only pieces with a colour, words or a photo have anything to set. */
-  const pieceTab = $derived(!!selDef && (!!selDef.colors || selDef.text !== undefined || !!selDef.photo));
+  const pieceTab = $derived(!!selDef && (!!selDef.colors || selDef.text !== undefined || !!selDef.photo || !!selDef.glow));
+  const light = $derived(selected && selDef?.glow ? { def: selDef.glow, on: selected.glowEnabled !== false, color: glowOf(selDef, { ...selected, glowEnabled: true })!.color } : null);
+  const ANIMATIONS: { id: GlowAnimation; label: string }[] = [
+    { id: 'steady', label: 'Steady' }, { id: 'pulse', label: 'Pulse' }, { id: 'flicker', label: 'Flicker' }, { id: 'twinkle', label: 'Twinkle' }, { id: 'shift', label: 'Drifting colours' },
+  ];
+  const SLIDERS = [['glowIntensity', 'Brightness'], ['glowRadius', 'Reach'], ['glowSpeed', 'Speed']] as const;
+  const ROOM_LABELS: Record<Room, string> = { day: 'Day', evening: 'Evening', night: 'Night' };
+  $effect(() => {
+    if (settingsAsked) tab = 'piece';
+  });
   const activeTheme = $derived(decor.layouts[decor.active]?.theme);
 
   $effect(() => {
-    if (tab === 'piece' && !pieceTab) tab = 'cozy';
+    if (tab === 'piece' && !pieceTab) tab = selDef?.group ?? 'lighting';
   });
 
   // Drag a tile onto any board; a plain tap adds it to the chosen shelf.
@@ -102,7 +119,7 @@
 
 <section class="ribbon" aria-label="Decorate your shelves">
   <div class="top">
-    <div class="tabs" role="tablist" aria-label="Decorating">
+    <div class="tabs" role="tablist" aria-label="Decorating" bind:this={tabsEl}>
       {#each TABS as t (t.id)}
         <button type="button" role="tab" class="tab" aria-selected={tab === t.id} onclick={() => (tab = t.id)}>{t.label}</button>
       {/each}
@@ -117,7 +134,7 @@
 
   <div class="strip" role="tabpanel">
     {#if tab === 'piece' && selected && selDef}
-      <div class="group">
+      <div class="group settings">
         {#if selDef.colors}
           <span class="label">Colour</span>
           <span class="swatches" role="radiogroup" aria-label="Colour">
@@ -158,6 +175,42 @@
               e.currentTarget.value = '';
             }}
           />
+          <label class="check"><input type="checkbox" checked={selected.photoPixel === true} onchange={(e) => onpatch({ photoPixel: e.currentTarget.checked })} /> Pixel art</label>
+        {/if}
+        {#if light}
+          <fieldset class="light">
+            <legend class="visually-hidden">Light</legend>
+            <label class="check"><input type="checkbox" role="switch" checked={light.on} onchange={(e) => onpatch({ glowEnabled: e.currentTarget.checked })} /> Light</label>
+            {#if light.on}
+              {#each SLIDERS as [key, label] (key)}
+                {#if key !== 'glowSpeed' || (selected.glowAnimation ?? 'own') !== 'steady'}
+                  <label class="slide">
+                    <span class="label">{label}</span>
+                    <input type="range" min={GLOW_LIMITS[key][0]} max={GLOW_LIMITS[key][1]} step="0.05" value={selected[key] ?? 1} oninput={(e) => onpatch({ [key]: Number(e.currentTarget.value) })} />
+                  </label>
+                {/if}
+              {/each}
+              <label class="slide">
+                <span class="label">Movement</span>
+                <select value={selected.glowAnimation ?? 'own'} onchange={(e) => onpatch({ glowAnimation: e.currentTarget.value as GlowAnimation })}>
+                  <option value="own">{OWN_LABEL[light.def.style]}</option>
+                  {#each ANIMATIONS as a (a.id)}<option value={a.id}>{a.label}</option>{/each}
+                </select>
+              </label>
+              {#if !selDef.colors}
+                <span class="label">Light colour</span>
+                <span class="swatches" role="radiogroup" aria-label="Light colour">
+                  {#each [[light.def.color, 'Its own colour'], ...GLOW_COLOURS] as [c, name], n (n)}
+                    <button type="button" class="sw" role="radio" aria-checked={light.color === c} aria-label={name} style:background={c} onclick={() => onpatch({ glowColour: n === 0 ? undefined : c })}></button>
+                  {/each}
+                  <label class="sw sw-any">
+                    <span class="visually-hidden">Any light colour</span>
+                    <input type="color" value={light.color} oninput={(e) => onpatch({ glowColour: e.currentTarget.value })} />
+                  </label>
+                </span>
+              {/if}
+            {/if}
+          </fieldset>
         {/if}
       </div>
     {:else if tab === 'themes'}
@@ -200,6 +253,12 @@
           <input type="checkbox" checked={decor.motion} onchange={(e) => onmotion(e.currentTarget.checked)} />
           Moving details
         </label>
+        <label class="slide">
+          <span class="label">Room</span>
+          <select value={decor.room ?? 'evening'} onchange={(e) => onroom(e.currentTarget.value as Room)}>
+            {#each ROOMS as r (r)}<option value={r}>{ROOM_LABELS[r]}</option>{/each}
+          </select>
+        </label>
       </div>
     {:else}
       <ul class="tiles">
@@ -218,7 +277,7 @@
               onpointercancel={() => { start = null; ghost = null; }}
               onclick={() => u.open && tileClick(d.id)}
             >
-              <span class="tile-art" class:wide-art={d.wide}><DecorPiece piece={{ kind: d.id }} /></span>
+              <span class="tile-art" class:wide-art={d.wide}><DecorPiece piece={{ kind: d.id }} fit /></span>
               <span class="tile-name">{d.name}</span>
               {#if !u.open}<span class="lock" aria-hidden="true">🔒</span>{/if}
             </button>
@@ -229,7 +288,7 @@
   </div>
 
   <p class="status" role="status">
-    {#if message}{message}{:else}Adding to <strong>{targetLabel}</strong> · tap a piece to add it, or drag it onto any shelf.{/if}
+    {#if message}{message}{:else if tab !== 'piece'}Adding to <strong>{targetLabel}</strong> · tap a piece to add it, or drag it onto any shelf.{/if}
   </p>
 </section>
 
@@ -456,6 +515,42 @@
     height: 100%;
     opacity: 0;
     cursor: pointer;
+  }
+
+  .settings,
+  .light {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .light {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-3);
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .slide {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .slide input {
+    width: 7rem;
+    min-height: var(--target);
+    accent-color: var(--accent);
+  }
+
+  .slide select {
+    min-height: var(--target);
+    padding: 0 var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
   }
 
   .words {

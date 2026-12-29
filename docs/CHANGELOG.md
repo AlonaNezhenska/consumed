@@ -1,5 +1,15 @@
 # Changelog
 
+## 30 December 2026
+
+- **Pixel-art decorations:** about 75 new pieces (lamps, crystals, potions, plants, creatures, furniture and more), and the old ones redrawn to match. Everything you placed stays where it was.
+- **Real light:** candles, lanterns, crystals, fairy lights, neon signs and other lamps light the books and boards around them, each in its own way. While decorating, tap one and choose Settings for its brightness, reach, movement, speed and colour.
+- **Room:** Day, Evening or Night, under Decorate → Layouts. Lamps show best at night.
+- **Book spines:** press Book spines on the shelf to see only the backs, like a real bookcase, in the colours of their covers. Things stand taller and closer together there.
+- **Bigger decorations** on every shelf, and bigger still beside the spines.
+- **Your photos as pixel art**, in a polaroid, frame or postcard. Untick Pixel art to see the photo as it is.
+- **Fixed:** the first decoration added to an empty shelf wasn't shown or saved.
+
 ## 29 December 2026
 
 - **Password sign-in:** choose a password under Settings → Account, then sign in with it on your phone and anywhere else. An emailed link still works the first time, or if you forget it.
